@@ -12,6 +12,7 @@ struct SheetHost: View {
             case .importWizard(let u): ImportWizard(url: u)
             case .exportDialog(let t): ExportDialog(table: t)
             case .findReplace(let t): FindReplaceSheet(table: t)
+            case .wizard(let k): WizardSheet(kind: k)
             case .documenter: TextReport(title: "Database Documenter") { try DatabaseTools(project: $0).documentation() }
             case .stats: StatsSheet()
             case .integrity: TextReport(title: "Integrity Check") { p in
@@ -219,5 +220,76 @@ struct PrefsSheet: View {
             Text("Version 0.1 (development) — see docs/STATUS.md for what is and isn't implemented.").font(.caption)
             Spacer().frame(height: 30)
         }.padding(16).frame(width: 460, height: 220)
+    }
+}
+
+
+/// Form / Report / Query Wizard: pick a table and fields, then build the object.
+struct WizardSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+    let kind: String
+    @State private var table = ""
+    @State private var chosen: [String] = []
+    @State private var groupBy = ""
+    @State private var layout = "Columnar"
+    @State private var name = ""
+    var tables: [String] { (try? app.project?.tableNames()) ?? [] }
+    var fields: [FieldDef] { (try? app.project?.loadTable(table).fields) ?? [] }
+    var heading: String { kind == "form" ? "Form Wizard" : (kind == "report" ? "Report Wizard" : "Simple Query Wizard") }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack { Text(heading).font(.system(size: 12)); Spacer() }.padding(.horizontal, 10).frame(height: 30).background(Color(hex: 0xEBF1DD))
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Which fields do you want on your \(kind)?").font(.system(size: 13))
+                HStack(spacing: 8) { Text("Tables:").font(.system(size: 12)); AccessPicker(selection: $table, options: tables.map { ($0, $0) }, width: 200) }
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) { Text("Available Fields:").font(.system(size: 12))
+                        ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(fields.filter { !chosen.contains($0.name) }) { f in
+                            Text(f.name).font(.system(size: 12)).padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 20).contentShape(Rectangle()).onTapGesture(count: 2) { chosen.append(f.name) } } } }
+                            .frame(width: 190, height: 150).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1)) }
+                    VStack(spacing: 6) {
+                        flat(">") { if let f = fields.first(where: { !chosen.contains($0.name) }) { chosen.append(f.name) } }
+                        flat(">>") { chosen = fields.map(\.name) }
+                        flat("<") { _ = chosen.popLast() }
+                        flat("<<") { chosen = [] }
+                    }.padding(.top, 22)
+                    VStack(alignment: .leading, spacing: 4) { Text("Selected Fields:").font(.system(size: 12))
+                        ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(chosen, id: \.self) { n in
+                            Text(n).font(.system(size: 12)).padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading).frame(height: 20).contentShape(Rectangle()).onTapGesture(count: 2) { chosen.removeAll { $0 == n } } } } }
+                            .frame(width: 190, height: 150).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1)) }
+                }
+                if kind == "form" { HStack(spacing: 8) { Text("Layout:").font(.system(size: 12)); AccessPicker(selection: $layout, options: [("Columnar", "Columnar"), ("Tabular", "Tabular"), ("Datasheet", "Datasheet")], width: 160) } }
+                if kind == "report" { HStack(spacing: 8) { Text("Group by:").font(.system(size: 12)); AccessPicker(selection: $groupBy, options: [("(none)", "")] + chosen.map { ($0, $0) }, width: 200) } }
+                HStack(spacing: 8) { Text(kind == "form" ? "Form title:" : (kind == "report" ? "Report title:" : "Query title:")).font(.system(size: 12)); TextField("", text: $name).textFieldStyle(.plain).padding(.horizontal, 5).frame(width: 240, height: 22).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1)) }
+                HStack { Spacer(); flat("Cancel", w: 90) { dismiss() }; flat("Finish", w: 90, primary: true, enabled: !chosen.isEmpty && !name.isEmpty) { finish() } }
+            }.padding(16)
+        }.frame(width: 560).background(Color(hex: 0xF0F0F0)).onAppear { table = tables.first ?? ""; name = "" }
+        .onChange(of: table) { _ in chosen = []; name = table }
+    }
+    func flat(_ t: String, w: CGFloat = 34, primary: Bool = false, enabled: Bool = true, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) { Text(t).font(.system(size: 12)).foregroundColor(enabled ? Theme.text : Theme.textDisabled).frame(width: w, height: 24).background(Color(white: 0.98)).overlay(Rectangle().stroke(primary ? Color.black.opacity(0.75) : Color(white: 0.72), lineWidth: primary ? 1.5 : 1)) }.buttonStyle(.plain).disabled(!enabled)
+    }
+    func unique(_ k: ObjectKind, _ base: String) -> String {
+        let ex = ((try? app.project?.objects(k)) ?? []).map(\.name); var n = base; var i = 2; while ex.contains(n) { n = "\(base) \(i)"; i += 1 }; return n
+    }
+    func finish() {
+        guard let p = app.project, let def = try? p.loadTable(table) else { return }
+        let picked = chosen.compactMap { n in def.fields.first { $0.name == n } }
+        do {
+            switch kind {
+            case "form":
+                var f = FormDef.generate(for: TableDef(name: def.name, fields: picked)); f.title = name; f.recordSource = table
+                if layout == "Datasheet" { f.defaultView = "Datasheet" } else if layout == "Tabular" { f.defaultView = "Continuous Forms" }
+                let n = unique(.form, name); try p.saveObject(.form, name: n, definition: f.json()); app.navVersion += 1; dismiss(); app.openDoc(.form(n))
+            case "report":
+                var r = ReportDef.generate(for: TableDef(name: def.name, fields: picked)); r.recordSource = table; r.title = name; r.groupBy = groupBy
+                let w = 532.0 / Double(max(picked.count, 1)); for i in r.columns.indices { r.columns[i].width = w }
+                let n = unique(.report, name); try p.saveObject(.report, name: n, definition: r.json()); app.navVersion += 1; dismiss(); app.openDoc(.report(n))
+            default:
+                var q = QueryDef(); q.tables = [table]; q.fields = picked.map { QueryField(table: table, field: $0.name) }
+                let n = unique(.query, name); try p.saveObject(.query, name: n, definition: QueryDefBox(def: q).json()); app.navVersion += 1; dismiss(); app.openDoc(.query(n))
+            }
+        } catch { app.showError(error) }
     }
 }

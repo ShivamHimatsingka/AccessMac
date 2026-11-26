@@ -526,4 +526,14 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(q.tables, ["Orders"]); XCTAssertEqual(q.fields.first?.field, "Total"); XCTAssertEqual(q.type, .select)
         XCTAssertEqual(try q.generateSQL().sql, "SELECT \"Orders\".\"Total\" FROM \"Orders\"")
     }
+
+    func testWizardStyleObjectsFromFieldSubsets() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3)
+        let def = try p.loadTable("Customers"); let picked = def.fields.filter { ["Name", "Country"].contains($0.name) }
+        let f = FormDef.generate(for: TableDef(name: "Customers", fields: picked))
+        XCTAssertEqual(Set(f.controls.filter { !$0.field.isEmpty }.map(\.field)), ["Name", "Country"])
+        let r = ReportDef.generate(for: TableDef(name: "Customers", fields: picked)); XCTAssertEqual(r.columns.map(\.field), ["Name", "Country"])
+        var q = QueryDef(); q.tables = ["Customers"]; q.fields = picked.map { QueryField(table: "Customers", field: $0.name) }
+        XCTAssertEqual(try QueryRunner(project: p).run(q).columns, ["Name", "Country"])
+    }
 }

@@ -58,6 +58,9 @@ extension AppState {
             let t: String
             if case .datasheet(let n)? = activeDoc?.kind { t = n } else if tables.count == 1 { t = tables[0] } else { guard let s = pickTable(tables, "Select the table or query that the report is based on") else { return }; t = s }
             createReportForTable(t)
+        case "new.formwizard": sheet = .wizard("form")
+        case "new.reportwizard": sheet = .wizard("report")
+        case "new.querywizard": sheet = .wizard("query")
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)
         case "tools.relationships": openDoc(.relationships)

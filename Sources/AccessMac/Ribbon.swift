@@ -130,11 +130,11 @@ struct RibbonView: View {
         case "Create":
             return [
                 RGroup(title: "Templates", cols: [.large(RItem("new.formtemplate", "Form Templates", "square.grid.2x2", menu: FormDef.templates.map { RItem("new.formtpl:" + $0.name, $0.name, "rectangle.and.pencil.and.ellipsis") }))]),
-                RGroup(title: "Tables", cols: [.large(RItem("new.table", "Table", "tablecells.badge.ellipsis")), .smalls([RItem("new.tabledesign", "Table Design", "ruler")])]),
-                RGroup(title: "Queries", cols: [.large(RItem("new.query", "Query Design", "rectangle.and.text.magnifyingglass")), .smalls([RItem("new.sql", "SQL Query", "chevron.left.forwardslash.chevron.right")])]),
-                RGroup(title: "Forms", cols: [.large(RItem("new.form", "Form", "rectangle.and.pencil.and.ellipsis")), .smalls([RItem("new.formdesign", "Form Design", "ruler"), RItem("new.blankform", "Blank Form", "rectangle")])]),
-                RGroup(title: "Reports", cols: [.large(RItem("new.report", "Report", "doc.text.below.ecg")), .smalls([RItem("new.reportdesign", "Report Design", "ruler"), RItem("new.blankreport", "Blank Report", "doc")])]),
-                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .smalls([RItem("new.module", "Script (JavaScript)", "curlybraces")])]),
+                RGroup(title: "Tables", cols: [.large(RItem("new.table", "Table", "tablecells.badge.ellipsis")), .large(RItem("new.tabledesign", "Table Design", "ruler"))]),
+                RGroup(title: "Queries", cols: [.large(RItem("new.querywizard", "Query Wizard", "wand.and.stars")), .large(RItem("new.query", "Query Design", "rectangle.and.text.magnifyingglass")), .large(RItem("new.sql", "SQL Query", "chevron.left.forwardslash.chevron.right"))]),
+                RGroup(title: "Forms", cols: [.large(RItem("new.form", "Form", "rectangle.and.pencil.and.ellipsis")), .large(RItem("new.formdesign", "Form Design", "ruler")), .large(RItem("new.blankform", "Blank Form", "rectangle")), .smalls([RItem("new.formwizard", "Form Wizard", "wand.and.stars")])]),
+                RGroup(title: "Reports", cols: [.large(RItem("new.report", "Report", "doc.text.below.ecg")), .large(RItem("new.reportdesign", "Report Design", "ruler")), .large(RItem("new.blankreport", "Blank Report", "doc")), .smalls([RItem("new.reportwizard", "Report Wizard", "wand.and.stars")])]),
+                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .large(RItem("new.module", "Script", "curlybraces"))]),
             ]
         case "External Data":
             return [

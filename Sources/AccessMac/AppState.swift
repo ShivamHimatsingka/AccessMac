@@ -57,7 +57,7 @@ final class AppState: ObservableObject, MacroHost {
     let scriptEngine: ScriptEngine? = nil
 
     struct AlertInfo: Identifiable { let id = UUID(); var title: String; var message: String; var primary: String = "OK"; var action: (() -> Void)? = nil; var cancel = false }
-    enum SheetKind: Identifiable { case newTable, importWizard(URL), exportDialog(String), findReplace(String), backup, backupRestore, documenter, stats, integrity, dependencies(String), indexes(String), duplicates(String), planner, relEdit(Int64), prefs, about
+    enum SheetKind: Identifiable { case newTable, wizard(String), importWizard(URL), exportDialog(String), findReplace(String), backup, backupRestore, documenter, stats, integrity, dependencies(String), indexes(String), duplicates(String), planner, relEdit(Int64), prefs, about
         var id: String { "\(self)" } }
 
     private init() { loadRecent() }
