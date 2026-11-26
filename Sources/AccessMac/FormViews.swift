@@ -144,11 +144,18 @@ struct FormDocView: View {
     func load() {
         guard !loaded, let p = app.project else { return }; loaded = true
         if let o = try? p.object(.form, name) { def = FormDef.from(json: o.definition) }
+        if let v = ProcessInfo.processInfo.environment["ACCESSMAC_FORMVIEW"], !design { def.defaultView = v }      // automation: force a default view
         let r = FormRuntime(project: p, name: name, def: def, app: app); r.onError = { app.showError($0) }; rt = r
         controller.save = { save() }
         controller.refresh = { r.reload() }
         controller.perform = { cmd in DispatchQueue.main.async { handle(cmd) } }
         if !design { r.runEvent("OnOpen"); r.runEvent("OnLoad") }
+    }
+    @State private var splitCache: TableGridModel?
+    @State private var splitSeen = -1
+    func splitModel(_ rt: FormRuntime, _ td: TableData) -> TableGridModel {
+        if let m = splitCache { if splitSeen != rt.splitVersion { m.reload(); DispatchQueue.main.async { splitSeen = rt.splitVersion } }; return m }
+        let m = TableGridModel(td: td); DispatchQueue.main.async { splitCache = m; splitSeen = rt.splitVersion }; return m
     }
     func save() { try? app.project?.saveObject(.form, name: name, definition: def.json()); rt?.def = def; app.statusText = "Form '\(name)' saved."; app.navVersion += 1 }
 
@@ -157,6 +164,17 @@ struct FormDocView: View {
         VStack(spacing: 0) {
             switch rt.def.defaultView {
             case "Datasheet": if let td = rt.td { GridRepresentable(model: TableGridModel(td: td), version: 0) } else { Text("Datasheet requires a table record source.") }
+            case "Split Form":
+                // top: the form for the current record; bottom: a datasheet of all records — selecting a row moves the form to it
+                ScrollView([.horizontal, .vertical]) {
+                    let d = rt.def; let z = CGFloat(app.zoom); let g: CGFloat = d.recordSelectors ? 24 : 0; let hh: CGFloat = d.showHeader ? CGFloat(d.headerHeight) : 0
+                    canvas(rt, live: true, showData: true).scaleEffect(z, anchor: .topLeading).frame(width: (CGFloat(d.width) + g) * z, height: (CGFloat(d.height) + hh) * z, alignment: .topLeading).padding(12)
+                }.defaultScrollAnchor(.topLeading).background(Theme.docBg).frame(minHeight: 160, idealHeight: 280)
+                Rectangle().fill(Theme.ribbonBorder).frame(height: 4)
+                if let td = rt.td {
+                    GridRepresentable(model: splitModel(rt, td), version: rt.splitVersion, onSelect: { r, _ in if r >= 0, r < rt.ids.count, r != rt.idx, !rt.isNew { rt.go(r) } }, onError: { app.showError($0) })
+                        .frame(minHeight: 120)
+                } else { Text("Split Form requires a table record source.").foregroundColor(.secondary).frame(maxWidth: .infinity, minHeight: 80) }
             case "Continuous Forms":
                 ScrollView { LazyVStack(spacing: 0) { ForEach(Array(rt.ids.enumerated()), id: \.offset) { i, _ in
                     ContinuousRow(rt: rt, index: i).frame(height: contentHeight(rt.def)).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } } }.background(Color.white)
@@ -484,7 +502,7 @@ struct PropertySheet: View {
         row("Record Source") { AccessPicker(selection: $def.recordSource, options: [("(none)", "")] + tables.map { ($0, $0) }) }
             .onChange(of: def.recordSource) { _ in rt.def = def; rt.bindSource() }
         row("Title") { tf($def.title) }
-        row("Default View") { AccessPicker(selection: $def.defaultView, options: ["Single Form", "Continuous Forms", "Datasheet"].map { ($0, $0) }) }
+        row("Default View") { AccessPicker(selection: $def.defaultView, options: ["Single Form", "Continuous Forms", "Datasheet", "Split Form"].map { ($0, $0) }) }
         row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
         row("Width") { num($def.width) }; row("Height") { num($def.height) }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }

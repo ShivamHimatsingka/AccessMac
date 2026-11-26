@@ -78,3 +78,10 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * New actions: OpenTable, Requery, SaveRecord, DeleteRecord, CancelEvent, RunMenuCommand (Save/Undo/Redo/Copy/Paste/Cut/Select All/Refresh/New Record/Delete Record), Beep, QuitAccess, CloseWindow.
 * `If` conditions, `RunSQL` and `SetValue` expressions use the Access SQL dialect (`=[Qty]*[Price]`, `Nz`, `IIf`, `Like`, `&`).
 * Not yet: SetProperty / GoToControl on live forms, data macros (table events), embedded macros stored on form events by Access itself.
+
+## Gap-closing pass (functional)
+* **Forms:** conditional formatting (Format ▸ Conditional Formatting, Access expressions), events OnCurrent/BeforeInsert/AfterInsert/OnDelete/AfterDelete (CancelEvent cancels), SetProperty (Visible/Enabled/Caption/ForeColor/BackColor) and GoToControl macro actions, **Split Form** default view, number formats.
+* **Tables:** data macros (BeforeChange, BeforeDelete, AfterInsert, AfterUpdate, AfterDelete; SetField/RaiseError; transactional), Lookup fields, Input Mask + Caption, linked tables (CSV/TSV/Excel/XML/JSON/SQLite: read-only, refreshable, convertible).
+* **Reports:** Group On intervals, Sort Descending, Hide Details, page break after group.
+* **Application:** startup form + AutoExec macro (⇧ bypasses), Startup Options, Filter by Form, Access syntax in datasheet filters, XML/HTML export, XML import, datasheet shortcuts (⌘; date, ⇧⌘; time, ⌘' copy above, ⌘+ new, ⌘− delete, F2 edit).
+* **Still missing:** database password/encryption, frozen datasheet columns, row height, multi-level report grouping, running sum, SetProperty on every control property, Report Themes, free-form report designer, VBA (JavaScript scripting instead).

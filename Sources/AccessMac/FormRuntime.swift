@@ -25,6 +25,7 @@ final class FormRuntime: ObservableObject {
     @Published var filter = ""
     @Published var tabPage: [UUID: String] = [:]
     @Published var overrides: [String: [String: String]] = [:]      // SetProperty: control name → property → value
+    @Published var splitVersion = 0                               // bumps when records change (Split Form datasheet reload)
     @Published var focusControl: String?                           // GoToControl
     private var inCurrent = false
     var td: TableData?
@@ -77,6 +78,7 @@ final class FormRuntime: ObservableObject {
     }
 
     func reload(keep: Int64? = nil) {
+        splitVersion += 1
         if let td = td {
             td.filter = [filter, def.filter].filter { !$0.isEmpty }.joined(separator: " AND ")
             td.sorts = def.orderBy.isEmpty ? [] : [SortSpec(field: def.orderBy)]
@@ -128,7 +130,7 @@ final class FormRuntime: ObservableObject {
         }
         if runEvent("BeforeUpdate") { objectWillChange.send(); return }       // the macro cancelled the update
         if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); return }
-        do { try td?.update(rowid: ids[idx], field: field, text: text); loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
+        do { try td?.update(rowid: ids[idx], field: field, text: text); splitVersion += 1; loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
         catch { onError(error); objectWillChange.send() }
     }
     /// Inserts a pending new record.
