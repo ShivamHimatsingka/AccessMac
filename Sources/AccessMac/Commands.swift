@@ -233,6 +233,10 @@ extension AppState {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)); exit(0)
             }
         }
+        if let i = a.firstIndex(of: "--size"), a.indices.contains(i + 1) {      // render at an exact logical window size (for pixel comparison)
+            let wh = a[i + 1].split(separator: "x").compactMap { Double($0) }
+            if wh.count == 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if let w = NSApp.windows.first(where: { $0.isVisible }) { w.setContentSize(NSSize(width: wh[0], height: wh[1])) } } }
+        }
         if a.contains("--backstage") { showBackstage = true }
         defer { if let t = ProcessInfo.processInfo.environment["ACCESSMAC_RIBBON"] { ribbonTab = t } }
         if let i = a.firstIndex(of: "--autoform"), a.indices.contains(i + 1) { createFormForTable(a[i + 1]) }
