@@ -815,4 +815,19 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try td2.insert(["Qty": "9"])); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Line").intValue, 1)
         try p.setDataMacro(table: "Line", event: "AfterInsert", nil); XCTAssertNil(p.dataMacro(table: "Line", event: "AfterInsert"))
     }
+
+    func testXMLAndHTMLExportImport() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accxml-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Pets", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Pet Name", type: .shortText), FieldDef(name: "Note", type: .longText)]))
+        try p.db.execute("INSERT INTO Pets([Pet Name], Note) VALUES ('Rex','a < b & \"c\"'),('Tom', NULL)")
+        let xml = FileManager.default.temporaryDirectory.appendingPathComponent("pets-\(UUID().uuidString).xml"), html = xml.deletingPathExtension().appendingPathExtension("html")
+        try ImportExport.exportXML(project: p, table: "Pets", to: xml); try ImportExport.exportHTML(project: p, table: "Pets", to: html)
+        let x = try String(contentsOf: xml, encoding: .utf8)
+        XCTAssertTrue(x.contains("<Pet_x0020_Name>Rex</Pet_x0020_Name>")); XCTAssertTrue(x.contains("a &lt; b &amp; &quot;c&quot;")); XCTAssertFalse(x.contains("<Note></Note>"))
+        XCTAssertTrue(try String(contentsOf: html, encoding: .utf8).contains("<th>Pet Name</th>"))
+        XCTAssertEqual(try ImportExport.importXML(project: p, url: xml, table: "Pets2"), 2)
+        let back = try p.db.query("SELECT * FROM Pets2")
+        XCTAssertEqual(back.columns.count, 3); XCTAssertEqual(back.rows.map { $0[1].description }, ["Rex", "Tom"]); XCTAssertEqual(back.rows[0][2].description, "a < b & \"c\"")
+        XCTAssertEqual(ImportExport.xmlUnname(ImportExport.xmlName("Order #1 / né")), "Order #1 / né")
+    }
 }

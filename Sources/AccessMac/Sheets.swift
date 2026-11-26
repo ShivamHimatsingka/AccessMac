@@ -194,7 +194,7 @@ struct ExportDialog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { Text("Export").font(.headline)
             Picker("Table", selection: $table) { ForEach((try? app.project?.tableNames()) ?? [], id: \.self) { Text($0).tag($0) } }.frame(width: 320)
-            Picker("Format", selection: $fmt) { Text("Text / CSV").tag("export.csv"); Text("Tab-separated").tag("export.tsv"); Text("Excel (.xlsx)").tag("export.xlsx"); Text("JSON").tag("export.json"); Text("SQLite database (whole project)").tag("export.sqlite") }.frame(width: 320)
+            Picker("Format", selection: $fmt) { Text("Text / CSV").tag("export.csv"); Text("Tab-separated").tag("export.tsv"); Text("Excel (.xlsx)").tag("export.xlsx"); Text("JSON").tag("export.json"); Text("HTML document").tag("export.html"); Text("XML file").tag("export.xml"); Text("SQLite database (whole project)").tag("export.sqlite") }.frame(width: 320)
             HStack { Spacer(); Button("Cancel") { dismiss() }; Button("Export…") { go() }.keyboardShortcut(.defaultAction) }
         }.padding(16).frame(width: 400, height: 200).onAppear { fmt = app.exportFormat; if table.isEmpty { table = ((try? app.project?.tableNames()) ?? []).first ?? "" } }
     }
@@ -204,7 +204,7 @@ struct ExportDialog: View {
         guard sp.runModal() == .OK, let u = sp.url else { return }
         do {
             switch ext { case "csv": try ImportExport.exportDelimited(project: p, table: table, to: u); case "tsv": try ImportExport.exportDelimited(project: p, table: table, to: u, delimiter: "\t")
-            case "xlsx": try ImportExport.exportXLSX(project: p, table: table, to: u); case "json": try ImportExport.exportJSON(project: p, table: table, to: u); default: try ImportExport.exportSQLite(project: p, to: u) }
+            case "xlsx": try ImportExport.exportXLSX(project: p, table: table, to: u); case "json": try ImportExport.exportJSON(project: p, table: table, to: u); case "html": try ImportExport.exportHTML(project: p, table: table, to: u); case "xml": try ImportExport.exportXML(project: p, table: table, to: u); default: try ImportExport.exportSQLite(project: p, to: u) }
             dismiss(); app.info("Exported to \(u.lastPathComponent).", title: "Export")
         } catch { app.showError(error) }
     }

@@ -316,3 +316,69 @@ final class SheetParser: NSObject, XMLParserDelegate {
         if e == "row" { rows.append(row) }
     }
 }
+
+// MARK: HTML and XML (Access "Export ▸ XML File / HTML Document")
+extension ImportExport {
+    static func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;") }
+    /// Access encodes characters that are illegal in XML names as `_xHHHH_` (a space becomes `_x0020_`).
+    public static func xmlName(_ s: String) -> String {
+        var out = ""
+        for (i, u) in s.unicodeScalars.enumerated() {
+            let ok = (u.properties.isAlphabetic || u == "_" || (i > 0 && (u.properties.numericType != nil || u == "-" || u == ".")))
+            out += ok ? String(u) : String(format: "_x%04X_", u.value)
+        }
+        return out.isEmpty ? "_" : out
+    }
+    public static func xmlUnname(_ s: String) -> String {
+        var out = ""; var i = s.startIndex
+        while i < s.endIndex {
+            if s[i...].hasPrefix("_x"), let e = s.index(i, offsetBy: 6, limitedBy: s.endIndex), e < s.endIndex, s[e] == "_", let v = UInt32(s[s.index(i, offsetBy: 2)..<e], radix: 16), let u = UnicodeScalar(v) { out.unicodeScalars.append(u); i = s.index(after: e) }
+            else { out.append(s[i]); i = s.index(after: i) }
+        }
+        return out
+    }
+    public static func exportHTML(headers: [String], rows: [[DBValue]], title: String, to url: URL) throws {
+        var h = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>\(esc(title))</title><style>table{border-collapse:collapse;font-family:Calibri,Helvetica,sans-serif}th,td{border:1px solid #bbb;padding:2px 8px}th{background:#dfe3e8}</style></head><body>\n<h2>\(esc(title))</h2>\n<table>\n<tr>" + headers.map { "<th>\(esc($0))</th>" }.joined() + "</tr>\n"
+        for r in rows { h += "<tr>" + r.map { "<td>\(esc($0.description))</td>" }.joined() + "</tr>\n" }
+        h += "</table>\n</body></html>\n"
+        try h.write(to: url, atomically: true, encoding: .utf8)
+    }
+    public static func exportXML(headers: [String], rows: [[DBValue]], rowName: String, to url: URL) throws {
+        let rn = xmlName(rowName); var x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<dataroot>\n"
+        for r in rows {
+            x += "<\(rn)>"
+            for (i, h) in headers.enumerated() where !r[i].isNull { let n = xmlName(h); x += "<\(n)>\(esc(r[i].description))</\(n)>" }
+            x += "</\(rn)>\n"
+        }
+        x += "</dataroot>\n"; try x.write(to: url, atomically: true, encoding: .utf8)
+    }
+    public static func exportHTML(project: Project, table: String, to url: URL) throws {
+        let r = try project.db.query("SELECT * FROM \(quoteIdent(table))"); try exportHTML(headers: r.columns, rows: r.rows, title: table, to: url)
+    }
+    public static func exportXML(project: Project, table: String, to url: URL) throws {
+        let r = try project.db.query("SELECT * FROM \(quoteIdent(table))"); try exportXML(headers: r.columns, rows: r.rows, rowName: table, to: url)
+    }
+
+    /// Reads `<dataroot><Row><Field>…</Field></Row>…</dataroot>` (or any two-level XML) into headers and rows.
+    public static func parseXML(url: URL) throws -> (headers: [String], rows: [[String]]) {
+        final class P: NSObject, XMLParserDelegate {
+            var depth = 0; var headers: [String] = []; var rows: [[String: String]] = []; var cur: [String: String] = [:]; var field = ""; var text = ""
+            func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+                depth += 1; if depth == 2 { cur = [:] } else if depth == 3 { field = ImportExport.xmlUnname(e); text = "" }
+            }
+            func parser(_ p: XMLParser, foundCharacters s: String) { if depth == 3 { text += s } }
+            func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) {
+                if depth == 3 { cur[field] = text; if !headers.contains(field) { headers.append(field) } } else if depth == 2 { rows.append(cur) }
+                depth -= 1
+            }
+        }
+        let parser = XMLParser(contentsOf: url) ?? XMLParser(data: Data()); let d = P(); parser.delegate = d
+        guard parser.parse(), !d.headers.isEmpty else { throw DBError("The XML file doesn't contain any records (expected <dataroot><Table><Field>…).") }
+        return (d.headers, d.rows.map { r in d.headers.map { r[$0] ?? "" } })
+    }
+    public static func importXML(project: Project, url: URL, table: String) throws -> Int {
+        let (h, rows) = try parseXML(url: url)
+        let exists = (try? project.tableNames().contains { $0.caseInsensitiveCompare(table) == .orderedSame }) ?? false
+        return try importRows(project: project, headers: h, body: rows, table: table, createTable: !exists, mapping: nil)
+    }
+}

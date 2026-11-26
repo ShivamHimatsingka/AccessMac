@@ -81,6 +81,11 @@ extension AppState {
         case "tools.indexes": if let t = tableForTools("Manage indexes for which table?") { sheet = .indexes(t) }
         case "tools.duplicates": if let t = tableForTools("Find duplicates in which table?") { sheet = .duplicates(t) }
         case "import.csv", "import.tsv", "import.xlsx", "import.json": importFile(id)
+        case "import.xml":
+            let o = NSOpenPanel(); o.title = "Import XML"; o.allowedContentTypes = [UTType.xml]
+            if o.runModal() == .OK, let u = o.url, let p = project {
+                do { let name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent); let n = try ImportExport.importXML(project: p, url: u, table: name); navVersion += 1; info("Imported \(n) records into \(name).", title: "Import XML") } catch { showError(error) }
+            }
         case "import.sqlite":
             let p = NSOpenPanel(); p.title = "Import SQLite database"
             if p.runModal() == .OK, let u = p.url, let proj = project { do { let n = try ImportExport.importSQLite(project: proj, url: u); navVersion += 1; info("Imported \(n.count) table(s): \(n.joined(separator: ", ")).\nRelationships were preserved where present.") } catch { showError(error) } }
@@ -90,7 +95,7 @@ extension AppState {
             guard AccessBridge.isAvailable || ImportExport.mdbToolsAvailable else { info(AccessBridge.missingReason); return }
             do { let n = try ImportExport.importAccessFile(project: proj, url: u); navVersion += 1; info("Imported \(n.count) table(s) from the Access file.\n\n" + ImportExport.lastAccessWarnings.joined(separator: "\n"), title: "Access import") } catch { showError(error) }
         case "export.accdb", "export.mdb": exportAccess(id == "export.mdb" ? "mdb" : "accdb")
-        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.sqlite": exportFormat = id; sheet = .exportDialog(currentTableName() ?? "")
+        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.html", "export.xml", "export.sqlite": exportFormat = id; sheet = .exportDialog(currentTableName() ?? "")
         case "find": if let t = currentTableName() { activeController?.perform?("find") ; _ = t } 
         case "replace": if let t = currentTableName() { sheet = .findReplace(t) } else { info("Open a table first.") }
         case "view.datasheet":

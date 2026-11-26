@@ -181,7 +181,17 @@ final class GridTableView: NSTableView {
     var menuProvider: ((Int, Int) -> [MenuEntry])?
     var dataWidth: CGFloat { tableColumns.reduce(0) { $0 + $1.width + intercellSpacing.width } }
     override func drawGrid(inClipRect r: NSRect) { super.drawGrid(inClipRect: r.intersection(NSRect(x: 0, y: r.minY, width: dataWidth, height: r.height))) }
+    /// Access datasheet shortcuts (⌘ stands for Ctrl): ⌘; date, ⇧⌘; time, ⌘' copy from the record above, ⌘+ new record, ⌘- delete record, F2 edit cell.
+    var onShortcut: ((String) -> Bool)?
     override func keyDown(with e: NSEvent) {
+        let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift), ch = e.charactersIgnoringModifiers ?? ""
+        if currentEditor() == nil || e.keyCode == 120 {
+            var tag: String? = nil
+            if e.keyCode == 120 { tag = "f2" }
+            else if cmd, ch == ";" { tag = shift ? "time" : "date" } else if cmd, ch == ":" { tag = "time" }
+            else if cmd, ch == "'" { tag = "above" } else if cmd, ch == "+" || (cmd && shift && ch == "=") || (cmd && ch == "=") { tag = "new" } else if cmd, ch == "-" { tag = "delete" }
+            if let t = tag, onShortcut?(t) == true { return }
+        }
         if e.keyCode == 51 || e.keyCode == 117, selectedRowIndexes.count > 0, currentEditor() == nil { onDelete?(); return }
         super.keyDown(with: e)
     }
@@ -221,7 +231,7 @@ struct GridRepresentable: NSViewRepresentable {
         let hv = AccessHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24)); tv.headerView = hv
         tv.selectionHighlightStyle = .regular
         let c = context.coordinator; GridCoordinator.last = c; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
-        tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
+        tv.onShortcut = { [weak c] in c?.shortcut($0) ?? false }; tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
         tv.menuProvider = { [weak c] r, col in c?.contextEntries(r, col) ?? [] }
         hv.onRightClick = { [weak c] col in c?.headerMenu(col) }
         sv.documentView = tv; c.parent = self; c.rebuildColumns(); coordinatorHook?(c)
@@ -238,6 +248,27 @@ struct GridRepresentable: NSViewRepresentable {
 final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     nonisolated(unsafe) static weak var last: GridCoordinator?      // automation hook target (--lookup-pick)
     /// Automation: choose a Lookup list item for a cell exactly as the dropdown would.
+    /// Datasheet keyboard shortcuts; returns true when handled.
+    func shortcut(_ tag: String) -> Bool {
+        guard let t = table, model.editable else { return false }
+        let row = t.selectedRow, col = currentCol
+        switch tag {
+        case "date", "time":
+            guard row >= 0, col < model.columnTitles.count else { return false }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = tag == "date" ? "yyyy-MM-dd" : "HH:mm:ss"
+            commit(row: row, col: col, text: f.string(from: Date())); return true
+        case "above":
+            guard row > 0, !model.isNewRow(row - 1) || true else { return false }
+            commit(row: row, col: col, text: model.rawText(row - 1, col)); return true
+        case "new": if model.rowCount > 0 { let r = model.rowCount - 1; t.selectRowIndexes([r], byExtendingSelection: false); t.scrollRowToVisible(r) }; return true
+        case "delete": if row >= 0, !model.isNewRow(row) { onDeleteRows?([row]); return true }; return false
+        case "f2":
+            guard row >= 0 else { return false }
+            if let ci = (0..<t.tableColumns.count).first(where: { colIndex(t.tableColumns[$0]) == col }) { t.editColumn(ci, row: row, with: nil, select: true); return true }
+            return false
+        default: return false
+        }
+    }
     func pickLookup(row: Int, col: Int, value: String) {
         guard let l = model.lookup(col), let o = l.options.first(where: { $0.value == value || $0.display == value }) else { return }
         commit(row: row, col: col, text: o.value)
