@@ -203,6 +203,7 @@ struct RibbonView: View {
                                               .smalls([RItem("design.insert", "Insert Rows", "plus.rectangle.on.rectangle"), RItem("design.delete", "Delete Rows", "minus.rectangle"), RItem("design.up", "Move Up", "arrow.up")]),
                                               .smalls([RItem("save", "Save", "square.and.arrow.down"), RItem("design.down", "Move Down", "arrow.down")])]),
                 RGroup(title: "Show/Hide", cols: [.large(RItem("design.props", "Property Sheet", "list.bullet.rectangle")), .large(RItem("design.indexes", "Indexes", "list.number"))]),
+                RGroup(title: "Field, Record & Table Events", cols: [.large(RItem("design.dmmenu", "Create Data Macros", "gearshape.2", menu: Project.dataMacroEvents.map { RItem("design.dm:" + $0, $0.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression), "gearshape") }))]),
                 RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
             ]
         case "Query Design":

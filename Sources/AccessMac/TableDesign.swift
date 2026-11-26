@@ -11,6 +11,7 @@ struct TableDesignView: View {
     @State private var loaded = false
     @State private var dirty = false
     @State private var showProps = false
+    @State private var dmEvent: String?
     @State private var showBuilder = false
     @State private var builderText = ""
 
@@ -62,6 +63,7 @@ struct TableDesignView: View {
         }
         .onAppear { load(); wire() }.onChange(of: dirty) { controller.dirty = $0 }
         .sheet(isPresented: $showBuilder) { builderSheet }
+        .sheet(isPresented: Binding(get: { dmEvent != nil }, set: { if !$0 { dmEvent = nil } })) { DataMacroSheet(table: table, event: dmEvent ?? "AfterInsert", isPresented: Binding(get: { dmEvent != nil }, set: { if !$0 { dmEvent = nil } })).environmentObject(app) }
     }
 
     /// Table-level Property Sheet (Table Design ▸ Show/Hide ▸ Property Sheet).
@@ -179,6 +181,7 @@ struct TableDesignView: View {
                 case "design.down": if let i = selIndex, i < rows.count - 1 { rows.swapAt(i, i + 1); dirty = true }
                 case "design.indexes": app.sheet = .indexes(table)
                 case "design.props": showProps.toggle()
+                case let c where c.hasPrefix("design.dm:"): dmEvent = String(c.dropFirst(10))
                 case "design.builder": if let i = selIndex { builderText = rows[i].f.validationRule; showBuilder = true }
                 case "design.test":
                     guard let p = app.project else { return }

@@ -7,6 +7,7 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case ifBlock = "If", loop = "Loop", onError = "OnError", comment = "Comment", setVariable = "SetLocalVar", stop = "StopMacro", runMacro = "RunMacro"
     case openTable = "OpenTable", requery = "Requery", saveRecord = "SaveRecord", deleteRecord = "DeleteRecord", cancelEvent = "CancelEvent"
     case setProperty = "SetProperty", goToControl = "GoToControl"
+    case setField = "SetField", raiseError = "RaiseError"       // data macros (table events)
     case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
     public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
 }
@@ -73,6 +74,9 @@ public final class MacroEngine {
     public private(set) var log: [String] = []
     /// Set by CancelEvent: the event that started the macro (BeforeUpdate, OnClick…) should be cancelled.
     public private(set) var cancelled = false
+    /// Data macros: the record being changed (`Field`, and `Old.Field` for updates/deletes) and the SetField results.
+    public var record: [String: String] = [:]
+    public private(set) var fieldWrites: [String: String] = [:]
     private var stopped = false
     private var depth = 0
     public init(project: Project, host: MacroHost? = nil) { self.project = project; self.host = host }
@@ -81,7 +85,7 @@ public final class MacroEngine {
         guard let o = try project.object(.macro, name) else { throw DBError("Macro '\(name)' not found.") }
         try run(MacroDef.from(json: o.definition))
     }
-    public func run(_ m: MacroDef) throws { stopped = false; cancelled = false; try exec(m.steps) }
+    public func run(_ m: MacroDef) throws { stopped = false; cancelled = false; fieldWrites = [:]; try exec(m.steps) }
 
     /// Substitute [Name] with control values / variables; returns text.
     func expand(_ s: String) -> String {
@@ -89,7 +93,7 @@ public final class MacroEngine {
         while i < s.endIndex {
             if s[i] == "[", let e = s[i...].firstIndex(of: "]") {
                 let n = String(s[s.index(after: i)..<e])
-                out += variables[n] ?? host?.controlValue(n) ?? ""
+                out += variables[n] ?? record[n] ?? host?.controlValue(n) ?? ""
                 i = s.index(after: e)
             } else { out.append(s[i]); i = s.index(after: i) }
         }
@@ -100,7 +104,7 @@ public final class MacroEngine {
         var sql = "", params: [DBValue] = [], i = c.startIndex
         while i < c.endIndex {
             if c[i] == "[", let e = c[i...].firstIndex(of: "]") {
-                let n = String(c[c.index(after: i)..<e]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                let n = String(c[c.index(after: i)..<e]); let v = variables[n] ?? record[n] ?? host?.controlValue(n) ?? ""
                 sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : .text(v)); i = c.index(after: e)
             } else { sql.append(c[i]); i = c.index(after: i) }
         }
@@ -114,7 +118,7 @@ public final class MacroEngine {
         var sql = "", params: [DBValue] = [], i = text.startIndex
         while i < text.endIndex {
             if text[i] == "[", let end = text[i...].firstIndex(of: "]") {
-                let n = String(text[text.index(after: i)..<end]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                let n = String(text[text.index(after: i)..<end]); let v = variables[n] ?? record[n] ?? host?.controlValue(n) ?? ""
                 sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : .text(v)); i = text.index(after: end)
             } else { sql.append(text[i]); i = text.index(after: i) }
         }
@@ -129,6 +133,8 @@ public final class MacroEngine {
             case .comment: break
             case .openTable: host?.openTable(expand(s.args["table"] ?? ""))
             case .requery: host?.requery()
+            case .setField: let n = s.args["field"] ?? ""; let v = try evalExpression(s.args["value"] ?? ""); fieldWrites[n] = v; record[n] = v
+            case .raiseError: throw DBError(expand(s.args["message"] ?? "The operation was cancelled by a data macro."))
             case .setProperty: host?.setProperty(item: expand(s.args["item"] ?? ""), property: s.args["property"] ?? "", value: try evalExpression(s.args["value"] ?? ""))
             case .goToControl: host?.goToControl(expand(s.args["control"] ?? ""))
             case .saveRecord: host?.saveRecord()
@@ -154,7 +160,7 @@ public final class MacroEngine {
                 var out = "", params: [DBValue] = [], i = sql.startIndex
                 while i < sql.endIndex {
                     if sql[i] == "[", let e = sql[i...].firstIndex(of: "]") {
-                        let n = String(sql[sql.index(after: i)..<e]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                        let n = String(sql[sql.index(after: i)..<e]); let v = variables[n] ?? record[n] ?? host?.controlValue(n) ?? ""
                         out += "?"; params.append(.text(v)); i = sql.index(after: e)
                     } else { out.append(sql[i]); i = sql.index(after: i) }
                 }
@@ -194,5 +200,20 @@ public final class MacroEngine {
                 catch { variables["ErrorDescription"] = (error as? DBError)?.message ?? "\(error)"; try exec(s.elseChildren) }
             }
         }
+    }
+}
+
+
+public extension Project {
+    static let dataMacroEvents = ["BeforeChange", "BeforeDelete", "AfterInsert", "AfterUpdate", "AfterDelete"]
+    /// A table's data macro (Access "Create Data Macros"): runs inside the same transaction as the change; RaiseError rolls it back.
+    func dataMacro(table: String, event: String) -> MacroDef? {
+        guard let j = try? db.scalar("SELECT json FROM _mx_layout WHERE key=?", [.text("datamacro:\(table):\(event)")]), !j.isNull else { return nil }
+        let m = MacroDef.from(json: j.description); return m.steps.isEmpty ? nil : m
+    }
+    func setDataMacro(table: String, event: String, _ m: MacroDef?) throws {
+        let key = "datamacro:\(table):\(event)"
+        if let m = m, !m.steps.isEmpty { try db.execute("INSERT OR REPLACE INTO _mx_layout(key, json) VALUES(?,?)", [.text(key), .text(m.json())]) }
+        else { try db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(key)]) }
     }
 }

@@ -407,6 +407,7 @@ final class AccessKitTests: XCTestCase {
         let formJSON = try doc.project.object(.form, "Customer Details")!.definition
         let macroJSON = try doc.project.object(.macro, "Open Customers")!.definition
         try doc.project.setFolder(.table, "Products", folder: "Catalog")
+        try doc.project.setDataMacro(table: "Customers", event: "AfterInsert", MacroDef(steps: [MacroStep(.comment, ["text": "audit"])]))
         try doc.project.db.execute("INSERT INTO Customers(Company,Contact,Email) VALUES('Zed Co','Zed Z','z@z.z')")
         XCTAssertTrue(doc.isDirty)
         var expectedNames: [ObjectKind: [String]] = [:]
@@ -425,6 +426,7 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try re.project.object(.form, "Customer Details")!.definition, formJSON)       // forms live inside the accdb
         XCTAssertEqual(try re.project.object(.macro, "Open Customers")!.definition, macroJSON)
         XCTAssertEqual(try re.project.objects(.table).first { $0.name == "Products" }?.folder, "Catalog")
+        XCTAssertEqual(re.project.dataMacro(table: "Customers", event: "AfterInsert")?.steps.first?.args["text"], "audit")     // data macros live in the accdb
         let cu = try re.project.loadTable("Customers")
         XCTAssertEqual(cu.fields.first { $0.name == "Company" }!.description, "Legal name")
         XCTAssertEqual(cu.fields.first { $0.name == "Contact" }!.validationRule, "length(Contact) > 2")
@@ -787,5 +789,30 @@ final class AccessKitTests: XCTestCase {
         let h = H(); let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accsp-\(UUID().uuidString).sqlite"))
         try MacroEngine(project: p, host: h).run(MacroDef(steps: [MacroStep(.setProperty, ["item": "Notes", "property": "Visible", "value": "=IIf([Qty]>5,'Yes','No')"]), MacroStep(.goToControl, ["control": "Notes"])]))
         XCTAssertEqual(h.calls, ["prop:Notes.Visible=Yes", "goto:Notes"])
+    }
+
+    func testDataMacros() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdm-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Line", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Qty", type: .integer), FieldDef(name: "Price", type: .double),
+                                                          FieldDef(name: "Total", type: .double), FieldDef(name: "Status", type: .shortText)]))
+        try p.createTable(TableDef(name: "Audit", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "What", type: .shortText)]))
+        try p.setDataMacro(table: "Line", event: "BeforeChange", MacroDef(steps: [MacroStep(.setField, ["field": "Total", "value": "=Nz([Qty],0)*Nz([Price],0)"])]))
+        try p.setDataMacro(table: "Line", event: "AfterInsert", MacroDef(steps: [MacroStep(.runSQL, ["sql": "INSERT INTO Audit(What) VALUES('inserted ' || [ID])"])]))
+        try p.setDataMacro(table: "Line", event: "BeforeDelete", MacroDef(steps: [MacroStep(.ifBlock, ["condition": "[Status] = 'Locked'"], children: [MacroStep(.raiseError, ["message": "Locked lines can't be deleted."])])]))
+        let td = try TableData(project: p, table: "Line")
+        let id = try td.insert(["Qty": "3", "Price": "2.5", "Status": "Open"])
+        XCTAssertEqual(try p.db.scalar("SELECT Total FROM Line WHERE rowid=\(id)").doubleValue, 7.5)          // BeforeChange computed it
+        XCTAssertEqual(try p.db.scalar("SELECT What FROM Audit").description, "inserted 1")                      // AfterInsert ran
+        try td.update(rowid: id, field: "Qty", text: "4")
+        XCTAssertEqual(try p.db.scalar("SELECT Total FROM Line WHERE rowid=\(id)").doubleValue, 10)           // recomputed on update
+        let id2 = try td.insert(["Qty": "1", "Price": "1", "Status": "Locked"])
+        XCTAssertThrowsError(try td.delete(rowids: [id2])) { XCTAssertTrue("\($0)".contains("Locked lines")) }
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Line").intValue, 2)                                 // the delete was rolled back
+        try td.delete(rowids: [id]); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Line").intValue, 1)
+        // RaiseError in an AfterInsert macro rolls the insert back
+        try p.setDataMacro(table: "Line", event: "AfterInsert", MacroDef(steps: [MacroStep(.raiseError, ["message": "no inserts"])]))
+        let td2 = try TableData(project: p, table: "Line")
+        XCTAssertThrowsError(try td2.insert(["Qty": "9"])); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Line").intValue, 1)
+        try p.setDataMacro(table: "Line", event: "AfterInsert", nil); XCTAssertNil(p.dataMacro(table: "Line", event: "AfterInsert"))
     }
 }

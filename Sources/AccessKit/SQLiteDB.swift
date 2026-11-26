@@ -160,9 +160,17 @@ public final class SQLiteDB {
     }
 
     /// Run `body` inside a transaction; rolls back on error.
+    private var txDepth = 0
+    /// Runs `body` atomically; nested calls become savepoints, so a failure rolls back only the inner work.
     public func transaction<T>(_ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
-        try execute("BEGIN IMMEDIATE")
+        if txDepth > 0 {
+            let sp = "sp\(txDepth)"; txDepth += 1; defer { txDepth -= 1 }
+            try execute("SAVEPOINT \(sp)")
+            do { let v = try body(); try execute("RELEASE \(sp)"); return v }
+            catch { _ = try? execute("ROLLBACK TO \(sp)"); _ = try? execute("RELEASE \(sp)"); throw error }
+        }
+        try execute("BEGIN IMMEDIATE"); txDepth = 1; defer { txDepth = 0 }
         do { let v = try body(); try execute("COMMIT"); return v }
         catch { _ = try? execute("ROLLBACK"); throw error }
     }

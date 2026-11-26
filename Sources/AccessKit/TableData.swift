@@ -12,8 +12,23 @@ public final class TableData {
     public var sorts: [SortSpec] = []
     public var search: String = ""
 
+    private var dataMacros: [String: MacroDef] = [:]
     public init(project: Project, table: String) throws {
         self.project = project; self.table = table; self.def = try project.loadTable(table)
+        for e in Project.dataMacroEvents { if let m = project.dataMacro(table: table, event: e) { dataMacros[e] = m } }
+    }
+    private func fetchRow(_ rowid: Int64) -> [String: String] {
+        guard let r = try? project.db.query("SELECT * FROM \(quoteIdent(table)) WHERE rowid=?", [.int(rowid)]), let row = r.rows.first else { return [:] }
+        var out: [String: String] = [:]; for (i, c) in r.columns.enumerated() { out[c] = row[i].description }; return out
+    }
+    /// Runs a table-event data macro; returns the SetField results.
+    private func runDataMacro(_ event: String, new: [String: String], old: [String: String]?) throws -> [String: String] {
+        guard let m = dataMacros[event] else { return [:] }
+        let eng = MacroEngine(project: project, host: nil)
+        var rec = new.isEmpty ? (old ?? [:]) : new; for (k, v) in old ?? [:] { rec["Old." + k] = v }
+        eng.record = rec
+        try eng.run(m)
+        return eng.fieldWrites
     }
     public func reloadDef() throws { def = try project.loadTable(table) }
 
@@ -110,6 +125,12 @@ public final class TableData {
     // MARK: edits
     @discardableResult
     public func insert(_ values: [String: String]) throws -> Int64 {
+        if !dataMacros.isEmpty { return try project.db.transaction { try insertCore(values) } }
+        return try insertCore(values)
+    }
+    private func insertCore(_ values0: [String: String]) throws -> Int64 {
+        var values = values0
+        for (k, v) in try runDataMacro("BeforeChange", new: values, old: nil) { values[k] = v }
         var cols: [String] = [], params: [DBValue] = []
         for f in def.fields where f.type != .calculated {
             if let t = values[f.name] { cols.append(quoteIdent(f.name)); params.append(try coerce(t, for: f)) }
@@ -119,21 +140,41 @@ public final class TableData {
             : "INSERT INTO \(quoteIdent(table))(\(cols.joined(separator: ","))) VALUES(\(cols.map { _ in "?" }.joined(separator: ",")))"
         do { try project.db.execute(sql, params.isEmpty ? [] : params); if params.isEmpty { /* no params path ok */ } }
         catch { throw friendly(error) }
-        return project.db.lastInsertRowID
+        let newID = project.db.lastInsertRowID
+        _ = try runDataMacro("AfterInsert", new: fetchRow(newID), old: nil)
+        return newID
     }
 
     public func update(rowid: Int64, field: String, text: String) throws {
+        if !dataMacros.isEmpty { try project.db.transaction { try updateCore(rowid: rowid, field: field, text: text) }; return }
+        try updateCore(rowid: rowid, field: field, text: text)
+    }
+    private func updateCore(rowid: Int64, field: String, text: String) throws {
+        let old = dataMacros.isEmpty ? [:] : fetchRow(rowid)
+        var newRow = old; newRow[field] = text
+        let writes = try runDataMacro("BeforeChange", new: newRow, old: old)
+        defer { }
         guard let f = def.fields.first(where: { $0.name == field }) else { throw DBError("Unknown field \(field)") }
         guard f.type != .calculated else { throw DBError("'\(field)' is a calculated field and can't be edited.") }
         let v = try coerce(text, for: f)
         do { try project.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(field))=? WHERE rowid=?", [v, .int(rowid)]) }
         catch { throw friendly(error) }
+        for (k, val) in writes where k != field {        // SetField from a BeforeChange macro
+            guard let wf = def.fields.first(where: { $0.name == k }), wf.type != .calculated else { continue }
+            do { try project.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(k))=? WHERE rowid=?", [try coerce(val, for: wf), .int(rowid)]) } catch { throw friendly(error) }
+        }
+        if !dataMacros.isEmpty { _ = try runDataMacro("AfterUpdate", new: fetchRow(rowid), old: old) }
     }
 
     public func delete(rowids: [Int64]) throws {
         do {
             try project.db.transaction {
-                for id in rowids { try project.db.execute("DELETE FROM \(quoteIdent(table)) WHERE rowid=?", [.int(id)]) }
+                for id in rowids {
+                    let old = dataMacros.isEmpty ? [:] : fetchRow(id)
+                    _ = try runDataMacro("BeforeDelete", new: [:], old: old)
+                    try project.db.execute("DELETE FROM \(quoteIdent(table)) WHERE rowid=?", [.int(id)])
+                    _ = try runDataMacro("AfterDelete", new: [:], old: old)
+                }
             }
         } catch { throw friendly(error) }
     }

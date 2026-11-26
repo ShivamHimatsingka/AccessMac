@@ -65,7 +65,7 @@ struct StepList: View {
         .ifBlock: [("condition", "Condition")], .loop: [("count", "Repeat Count"), ("var", "Counter variable"), ("while", "While condition (optional)")], .onError: [],
         .comment: [("text", "Comment")], .setVariable: [("name", "Name"), ("value", "Value")], .stop: [], .runMacro: [("macro", "Macro Name")],
         .setProperty: [("item", "Control Name"), ("property", "Property (Visible, Enabled, Caption, ForeColor, BackColor)"), ("value", "Value")], .goToControl: [("control", "Control Name")],
-        .openTable: [("table", "Table Name")], .requery: [], .saveRecord: [], .deleteRecord: [], .cancelEvent: [], .beep: [], .quitAccess: [],
+        .openTable: [("table", "Table Name")], .setField: [("field", "Field Name"), ("value", "Value (expression)")], .raiseError: [("message", "Error Message")], .requery: [], .saveRecord: [], .deleteRecord: [], .cancelEvent: [], .beep: [], .quitAccess: [],
         .runMenuCommand: [("command", "Command (Save, Undo, Redo, Copy, Paste, Select All, Refresh, New Record, Delete Record)")], .closeWindow: [("type", "Object Type (optional)"), ("name", "Object Name (blank = this window)")]]
 
     func summary(_ s: MacroStep) -> String {
@@ -148,5 +148,41 @@ struct ModuleDocView: View {
     func run() {
         controller.save?()
         do { output = try app.runScriptWithConsent(name: name, source: src); if output.isEmpty { output = "(finished, no output)" }; app.navVersion += 1 } catch { output = "Error: \((error as? DBError)?.message ?? "\(error)")" }
+    }
+}
+
+
+/// Table Design ▸ Create Data Macros: edits one table-event macro (BeforeChange, BeforeDelete, AfterInsert, AfterUpdate, AfterDelete).
+struct DataMacroSheet: View {
+    @EnvironmentObject var app: AppState
+    let table: String; let event: String; @Binding var isPresented: Bool
+    @State private var def = MacroDef()
+    @State private var sel: UUID?
+    var hint: String {
+        switch event {
+        case "BeforeChange": return "Runs before a record is added or changed. Use SetField to change values; [Field] is the new value, [Old.Field] the previous one. RaiseError cancels the change."
+        case "BeforeDelete": return "Runs before a record is deleted. RaiseError cancels the delete; [Field] holds the record being deleted."
+        default: return "Runs after the change in the same transaction. RaiseError undoes the whole change. Use RunSQL to update other tables."
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(table): \(event)").font(.headline)
+            Text(hint).font(.caption).foregroundColor(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    StepList(steps: $def.steps, sel: $sel, level: 0, app: app)
+                    AccessMenuButton(entries: { [MacroActionType.setField, .raiseError, .runSQL, .ifBlock, .onError, .setVariable, .loop, .comment, .stop].map { a in MenuEntry(title: a.rawValue, action: { def.steps.append(MacroStep(a)) }) } }) {
+                        HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) }
+                            .padding(.horizontal, 6).frame(width: 260, height: 26).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+                    }.padding(.top, 6)
+                }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            }.background(Color.white).frame(width: 620, height: 320).overlay(Rectangle().stroke(Color(white: 0.8)))
+            HStack {
+                Button("Delete Macro") { try? app.project?.setDataMacro(table: table, event: event, nil); app.statusText = "Data macro deleted."; isPresented = false }
+                Spacer(); Button("Cancel") { isPresented = false }
+                Button("Save") { do { try app.project?.setDataMacro(table: table, event: event, def); app.statusText = "Data macro saved."; isPresented = false } catch { app.showError(error) } }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(14).onAppear { def = app.project?.dataMacro(table: table, event: event) ?? MacroDef() }
     }
 }
