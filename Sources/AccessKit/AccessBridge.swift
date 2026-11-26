@@ -145,7 +145,7 @@ public enum AccessBridge {
                     if compatible { live.type = sf.type }
                     live.description = sf.description.isEmpty ? live.description : sf.description
                     live.defaultValue = sf.defaultValue; live.validationRule = sf.validationRule; live.validationText = sf.validationText
-                    live.format = sf.format; live.indexed = sf.indexed; live.unique = sf.unique; live.maxLength = sf.maxLength
+                    live.format = sf.format; live.indexed = sf.indexed; live.unique = sf.unique; live.maxLength = sf.maxLength; live.lookupSource = sf.lookupSource; live.limitToList = sf.limitToList
                     merged.append(live)
                 }
                 for f in fields where !merged.contains(where: { $0.name == f.name }) { merged.append(f) }   // columns added in Access later

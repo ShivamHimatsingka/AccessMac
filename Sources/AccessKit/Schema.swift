@@ -32,6 +32,8 @@ public struct FieldDef: Codable, Equatable, Identifiable {
     public var format: String = ""
     public var maxLength: Int = 255
     public var calculation: String = ""         // for .calculated: SQL expression (generated column)
+    public var lookupSource: String = ""        // Lookup: value list "a;b;c", "Table.Field", "Table" (id, name) or a SELECT (bound column first)
+    public var limitToList = true               // Lookup: only values from the list are accepted
     public init(name: String, type: FieldType, description: String = "", isPrimaryKey: Bool = false, required: Bool = false,
                 unique: Bool = false, indexed: Bool = false, defaultValue: String = "", validationRule: String = "",
                 validationText: String = "", format: String = "", calculation: String = "") {
@@ -39,7 +41,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         self.required = required; self.unique = unique; self.indexed = indexed; self.defaultValue = defaultValue
         self.validationRule = validationRule; self.validationText = validationText; self.format = format; self.calculation = calculation
     }
-    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation }
+    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation, lookupSource, limitToList }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name); type = try c.decode(FieldType.self, forKey: .type)
@@ -54,6 +56,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
         maxLength = try c.decodeIfPresent(Int.self, forKey: .maxLength) ?? 255
         calculation = try c.decodeIfPresent(String.self, forKey: .calculation) ?? ""
+        lookupSource = try c.decodeIfPresent(String.self, forKey: .lookupSource) ?? ""; limitToList = try c.decodeIfPresent(Bool.self, forKey: .limitToList) ?? true
     }
 }
 

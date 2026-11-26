@@ -67,3 +67,9 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * `[Forms]![Name]![Control]` (also `Forms!Name!Control.Value`) in queries resolves against open forms (prompts/errors if the form is not open) and in form calculated controls.
 * Known gaps: DROP CONSTRAINT, multi-column CREATE INDEX is not tracked in Design view, `Reports!` / `Me!` / `Screen.` references, `Forms!` refs in the live form
   path are only covered by unit tests of the query side.
+
+## Lookup fields
+* A field's **Row Source** (Table Design ▸ Field Properties) turns it into a Lookup: value list `a;b;c`, `Table.Field`, `Table` (first column stored, second shown) or a `SELECT`
+  (first column stored, second shown). **Limit To List** rejects other values ("The text you entered isn't an item in the list.").
+* Datasheet shows the display text, and clicking a lookup cell opens the list; typing a display text stores the bound value. Properties are saved in the .accdb with the field metadata.
+* Not yet: multi-column dropdown widths, Lookup properties imported from a real Access file's field properties, lookups in forms bound to the field.

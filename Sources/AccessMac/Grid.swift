@@ -48,8 +48,10 @@ protocol GridModel: AnyObject {
     func sortBy(col: Int, ascending: Bool?)
     func isNewRow(_ row: Int) -> Bool
     var hasSubdatasheet: Bool { get }
+    /// Lookup fields: the list to choose from (and whether typing is limited to it).
+    func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)?
 }
-extension GridModel { var hasSubdatasheet: Bool { false } }
+extension GridModel { var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
 
 /// Lazy, chunk-cached model over a table (handles 100k+ rows).
 final class TableGridModel: GridModel {
@@ -60,7 +62,16 @@ final class TableGridModel: GridModel {
     var onEdit: ((Int64, String, String) -> Void)?   // for undo (rowid, field, old text)
 
     init(td: TableData) { self.td = td; reload() }
-    func reload() { cache = [:]; count = (try? td.count()) ?? 0 }
+    private var lookups: [Int: (options: [LookupOption], limit: Bool, map: [String: String])] = [:]
+    func reload() {
+        cache = [:]; count = (try? td.count()) ?? 0
+        lookups = [:]
+        for (i, f) in td.def.fields.enumerated() where !f.lookupSource.isEmpty && f.type != .calculated {
+            let o = td.project.lookupOptions(f); if o.isEmpty { continue }
+            lookups[i] = (o, f.limitToList, Dictionary(o.map { ($0.value, $0.display) }, uniquingKeysWith: { a, _ in a }))
+        }
+    }
+    func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { lookups[col].map { ($0.options, $0.limit) } }
     var columnTitles: [String] { td.def.fields.map(\.name) }
     var rowCount: Int { count + (editable ? 1 : 0) }
     var editable: Bool { true }
@@ -74,7 +85,12 @@ final class TableGridModel: GridModel {
     }
     func rowid(_ row: Int) -> Int64? { guard row < count else { return nil }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.ids.indices.contains(i) ? c.ids[i] : nil }
     func value(_ row: Int, _ col: Int) -> DBValue { guard row < count else { return .null }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.rows.indices.contains(i) ? c.rows[i][col] : .null }
-    func cell(_ row: Int, _ col: Int) -> String { row >= count ? "" : ValueFormat.display(value(row, col), td.def.fields[col]) }
+    func cell(_ row: Int, _ col: Int) -> String {
+        guard row < count else { return "" }
+        let v = value(row, col)
+        if let l = lookups[col], !v.isNull { return l.map[v.description] ?? v.description }
+        return ValueFormat.display(v, td.def.fields[col])
+    }
     func rawText(_ row: Int, _ col: Int) -> String { let v = value(row, col); if td.def.fields[col].type == .boolean { return v.isNull ? "" : (v.intValue == 0 ? "No" : "Yes") }; return v.description }
     func isBool(_ col: Int) -> Bool { td.def.fields[col].type == .boolean }
     func isNumeric(_ col: Int) -> Bool { td.def.fields[col].type.isNumeric }
@@ -204,7 +220,7 @@ struct GridRepresentable: NSViewRepresentable {
         tv.columnAutoresizingStyle = .noColumnAutoresizing; tv.allowsColumnSelection = false; tv.focusRingType = .none
         let hv = AccessHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24)); tv.headerView = hv
         tv.selectionHighlightStyle = .regular
-        let c = context.coordinator; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
+        let c = context.coordinator; GridCoordinator.last = c; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
         tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
         tv.menuProvider = { [weak c] r, col in c?.contextEntries(r, col) ?? [] }
         hv.onRightClick = { [weak c] col in c?.headerMenu(col) }
@@ -220,6 +236,12 @@ struct GridRepresentable: NSViewRepresentable {
 }
 
 final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    nonisolated(unsafe) static weak var last: GridCoordinator?      // automation hook target (--lookup-pick)
+    /// Automation: choose a Lookup list item for a cell exactly as the dropdown would.
+    func pickLookup(row: Int, col: Int, value: String) {
+        guard let l = model.lookup(col), let o = l.options.first(where: { $0.value == value || $0.display == value }) else { return }
+        commit(row: row, col: col, text: o.value)
+    }
     var parent: GridRepresentable!; weak var table: GridTableView?; var builtVersion = -1
     var currentCol = 0
     var model: GridModel { parent.model }
@@ -290,7 +312,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             iv.contentTintColor = on ? Theme.ns(0x005FB8) : Theme.ns(0x8A8A8A); return iv
         }
         let f = field(); f.drawsBackground = false; f.font = cellFont
-        f.isEditable = model.editable
+        f.isEditable = model.editable && !(model.lookup(ci)?.limit ?? false)
         let text = model.cell(row, ci)
         if model.isLink(ci) && !text.isEmpty {
             f.attributedStringValue = NSAttributedString(string: text, attributes: [.font: cellFont, .foregroundColor: Theme.ns(0x0563C1), .underlineStyle: NSUnderlineStyle.single.rawValue])
@@ -314,7 +336,11 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if col == 0, row >= 0, parent.rowMarkers, model.hasSubdatasheet, !model.isNewRow(row) { onMarkerClick?(row, t.frameOfCell(atColumn: 0, row: row), t); return }
         if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
-                let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") } }
+                let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") }
+            else if model.editable, let l = model.lookup(ci), l.limit || t.clickedRow == row, !l.options.isEmpty {       // Lookup field: choose from the list
+                let cur = model.rawText(row, ci)
+                let items = l.options.prefix(300).map { o in var e = MenuEntry(title: o.display); e.checked = (o.value == cur); e.action = { [weak self] in self?.commit(row: row, col: ci, text: o.value) }; return e }
+                AccessMenuController.shared.show(Array(items), topLeft: NSEvent.mouseLocation) } }
     }
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let f = obj.object as? NSTextField, let t = table else { return }

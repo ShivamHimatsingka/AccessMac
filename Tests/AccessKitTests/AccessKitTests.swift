@@ -402,6 +402,7 @@ final class AccessKitTests: XCTestCase {
         // a design change with metadata Access can't hold natively
         var t = try doc.project.loadTable("Customers"); t.fields[1].description = "Legal name"; t.fields[2].validationRule = "length(Contact) > 2"; t.fields[2].validationText = "Too short"; t.fields[2].format = ">"
         t.fields.append(FieldDef(name: "NameLen", type: .calculated, calculation: "length(Company)"))
+        t.fields[3].lookupSource = "UK;USA;Canada"; t.fields[3].limitToList = false    // a Lookup property must survive the accdb round trip too
         try doc.project.alterTable("Customers", to: t)
         let formJSON = try doc.project.object(.form, "Customer Details")!.definition
         let macroJSON = try doc.project.object(.macro, "Open Customers")!.definition
@@ -429,6 +430,7 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(cu.fields.first { $0.name == "Contact" }!.validationRule, "length(Contact) > 2")
         XCTAssertEqual(cu.fields.first { $0.name == "Contact" }!.format, ">")
         XCTAssertEqual(cu.fields.first { $0.name == "NameLen" }?.type, .calculated)
+        XCTAssertEqual(cu.fields[3].lookupSource, "UK;USA;Canada"); XCTAssertFalse(cu.fields[3].limitToList)
         XCTAssertEqual(try re.project.db.scalar("SELECT NameLen FROM Customers WHERE Company='Zed Co'").intValue, 6)
         XCTAssertThrowsError(try TableData(project: re.project, table: "Customers").insert(["Company": "X", "Contact": "ab"]))   // validation survived
         // the user-visible table list does not include app-internal tables
@@ -714,5 +716,31 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try QueryRunner(project: p).run(q).rows.map { $0[0].description }, ["1", "3"])
         q.rawSQL = "SELECT ID FROM Emp WHERE Dept = [Forms]![Closed]![Dept]"
         XCTAssertThrowsError(try QueryRunner(project: p).run(q))      // that form is not open
+    }
+
+    func testLookupFields() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acclk-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Cat", fields: [FieldDef(name: "CatID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "CatName", type: .shortText)]))
+        try p.db.execute("INSERT INTO Cat(CatName) VALUES ('Fruit'),('Veg')")
+        try p.createTable(TableDef(name: "Item", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Size", type: .shortText),
+                                                          FieldDef(name: "CatID", type: .integer)]))
+        var d = try p.loadTable("Item")
+        d.fields[1].lookupSource = "\"Small\";\"Medium\";\"Large\""; d.fields[2].lookupSource = "Cat"
+        try p.alterTable("Item", to: d)
+        let back = try p.loadTable("Item")
+        XCTAssertEqual(back.fields[1].lookupSource, "\"Small\";\"Medium\";\"Large\""); XCTAssertTrue(back.fields[1].limitToList)   // round-trips through the field metadata
+        XCTAssertEqual(p.lookupOptions(back.fields[1]).map(\.value), ["Small", "Medium", "Large"])
+        XCTAssertEqual(p.lookupOptions(back.fields[2]), [LookupOption(value: "1", display: "Fruit"), LookupOption(value: "2", display: "Veg")])
+        XCTAssertEqual(p.lookupOptions(FieldDef(name: "x", type: .shortText, calculation: "")).count, 0)
+        var f = FieldDef(name: "q", type: .integer); f.lookupSource = "SELECT CatID, CatName FROM Cat ORDER BY CatName DESC"
+        XCTAssertEqual(p.lookupOptions(f).map(\.display), ["Veg", "Fruit"])
+        // typing a display text stores the bound value; values outside the list are rejected when Limit To List is on
+        let td = try TableData(project: p, table: "Item")
+        _ = try td.insert(["Size": "Medium", "CatID": "Veg"])
+        XCTAssertEqual(try p.db.scalar("SELECT CatID FROM Item").description, "2")
+        XCTAssertThrowsError(try td.insert(["Size": "Huge"]))
+        d = try p.loadTable("Item"); d.fields[1].limitToList = false; try p.alterTable("Item", to: d)
+        let td2 = try TableData(project: p, table: "Item")
+        XCTAssertNoThrow(try td2.insert(["Size": "Huge"]))
     }
 }

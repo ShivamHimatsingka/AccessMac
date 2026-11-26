@@ -55,7 +55,14 @@ public final class TableData {
     // MARK: validation
     /// Convert user text to a DBValue appropriate for the field, or throw a friendly error.
     public func coerce(_ text: String, for f: FieldDef) throws -> DBValue {
-        let t = text.trimmingCharacters(in: .whitespaces)
+        var t = text.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty, !f.lookupSource.isEmpty, f.type != .calculated {       // Lookup field: accept a stored value or its displayed text
+            let opts = project.lookupOptions(f)
+            if !opts.isEmpty {
+                if let o = opts.first(where: { $0.value == t }) ?? opts.first(where: { $0.display.caseInsensitiveCompare(t) == .orderedSame }) { t = o.value }
+                else if f.limitToList { throw DBError("The text you entered isn't an item in the list.\n\nSelect an item from the list, or enter text that matches one of the listed items.") }
+            }
+        }
         if t.isEmpty {
             if f.required && f.type != .autoNumber { throw DBError("Field '\(f.name)' cannot contain a Null value because the Required property is set to True.") }
             return .null
@@ -164,5 +171,38 @@ public enum DateParsing {
             }
         }
         return nil
+    }
+}
+
+
+/// A Lookup field choice: `value` is what is stored, `display` what the datasheet shows (they differ for Table/Query lookups with an ID column).
+public struct LookupOption: Equatable { public var value: String; public var display: String
+    public init(value: String, display: String) { self.value = value; self.display = display } }
+
+extension Project {
+    /// The choices of a Lookup field (Row Source): a value list, `Table.Field`, a table (first column bound, second displayed) or a SELECT.
+    public func lookupOptions(_ f: FieldDef, limit: Int = 2000) -> [LookupOption] {
+        let src = f.lookupSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !src.isEmpty else { return [] }
+        func rows(_ sql: String) -> [LookupOption] {
+            let t = AccessSQL.translate(sql, knownColumns: knownColumnNames())
+            guard t.parameters.isEmpty, let r = try? db.query(t.sql + (t.sql.uppercased().contains(" LIMIT ") ? "" : " LIMIT \(limit)")) else { return [] }
+            return r.rows.compactMap { row in
+                guard let v = row.first, !v.isNull else { return nil }
+                return LookupOption(value: v.description, display: row.count > 1 ? row[1].description : v.description) }
+        }
+        if src.uppercased().hasPrefix("SELECT") { return rows(src) }
+        if src.contains(";") {
+            return src.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }.filter { !$0.isEmpty }.map { LookupOption(value: $0, display: $0) }
+        }
+        let names = (try? tableNames()) ?? []
+        if src.contains("."), case let parts = src.split(separator: ".", maxSplits: 1).map(String.init), let t = names.first(where: { $0.caseInsensitiveCompare(parts[0]) == .orderedSame }) {
+            return rows("SELECT DISTINCT \(quoteIdent(parts[1])) FROM \(quoteIdent(t)) WHERE \(quoteIdent(parts[1])) IS NOT NULL ORDER BY 1")
+        }
+        if let t = names.first(where: { $0.caseInsensitiveCompare(src) == .orderedSame }), let d = try? loadTable(t) {
+            let cols = d.fields.prefix(2).map { quoteIdent($0.name) }
+            return rows("SELECT \(cols.joined(separator: ", ")) FROM \(quoteIdent(t)) ORDER BY \(cols.last ?? "1")")
+        }
+        return []
     }
 }
