@@ -236,7 +236,7 @@ final class AppState: ObservableObject, MacroHost {
         case .tableDesign: return ["Table Design"]
         case .query, .sql: return ["Query Design"]
         case .formDesign, .form: return ["Form Design", "Arrange", "Format"]
-        case .report: return ["Report Design"]
+        case .report: return ["Report Design", "Page Setup"]
         case .relationships: return ["Relationships Design"]
         case .macro: return ["Macro Design"]
         case .module: return ["Script"]

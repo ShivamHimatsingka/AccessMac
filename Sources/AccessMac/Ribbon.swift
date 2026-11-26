@@ -68,7 +68,7 @@ struct RibbonView: View {
                         Spacer(minLength: 0)
                         Text(g.title).font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.bottom, 3)
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(minWidth: CGFloat(g.title.count) * 6.4 + 14, maxHeight: .infinity)
                     Rectangle().fill(Theme.ribbonBorder).frame(width: 1).padding(.vertical, 6)
                 }
                 Spacer(minLength: 0)
@@ -217,13 +217,19 @@ struct RibbonView: View {
                                                              RItem("query.return", "Return: \(top == 0 ? "All" : String(top))", "line.3.horizontal.decrease", menu: [0, 5, 25, 100].map { RItem("query.top:\($0)", $0 == 0 ? "All" : "\($0)", "number") })])]),
                 RGroup(title: "Show/Hide", cols: [.large(RItem("query.totals", "Totals", "sum")), .large(RItem("query.params", "Parameters", "brackets")), .smalls([RItem("query.distinct", "Unique Values", "line.3.horizontal.decrease"), RItem("query.tablenames", "Table Names", "list.bullet.rectangle")])]),
             ]
-        case "Form Design", "Report Design":
+        case "Form Design", "Report Design", "Page Setup":
             let controls: [(String, String)] = [("Text Box", "textformat.abc"), ("Label", "character"), ("Button", "button.programmable"), ("Combo Box", "chevron.up.chevron.down"), ("Check Box", "checkmark.square"), ("Option Group", "circle.inset.filled"), ("Date Picker", "calendar"), ("Image", "photo"), ("Subform", "rectangle.split.2x1"), ("List Box", "list.bullet"), ("Tab Control", "rectangle.topthird.inset.filled"), ("Navigation", "arrow.left.arrow.right"), ("Calculated", "function")]
             if tab == "Report Design" {
                 return [
-                    RGroup(title: "Views", cols: [.large(RItem("report.preview", "Print Preview", "doc.text.magnifyingglass"))]),
-                    RGroup(title: "Grouping & Totals", cols: [.large(RItem("report.group", "Group & Sort", "list.bullet.indent")), .smalls([RItem("report.addcol", "Add Column", "plus.rectangle"), RItem("report.delcol", "Remove Column", "minus.rectangle"), RItem("report.cond", "Conditional Format", "paintpalette")])]),
-                    RGroup(title: "Page Setup", cols: [.large(RItem("report.orient", "Orientation", "rectangle.landscape.rotate")), .smalls([RItem("report.pagenum", "Page Numbers", "number"), RItem("report.date", "Date and Time", "clock")])]),
+                    RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("report.layout", "Layout View", "square.grid.2x2"), RItem("report.preview", "Print Preview", "doc.text.magnifyingglass"), RItem("report.design", "Design View", "ruler")]))]),
+                    RGroup(title: "Grouping & Totals", cols: [.large(RItem("report.group", "Group & Sort", "list.bullet.indent"))]),
+                    RGroup(title: "Header / Footer", cols: [.large(RItem("report.pagenum", "Page Numbers", "number")), .smalls([RItem("report.date", "Date and Time", "clock")])]),
+                    RGroup(title: "Tools", cols: [.large(RItem("report.addcol", "Add Existing Fields", "plus.rectangle")), .smalls([RItem("report.delcol", "Remove Column", "minus.rectangle"), RItem("report.cond", "Conditional Format", "paintpalette")])]),
+                ]
+            }
+            if tab == "Page Setup" {
+                return [
+                    RGroup(title: "Page Layout", cols: [.large(RItem("report.orient", "Orientation", "rectangle.landscape.rotate"))]),
                     RGroup(title: "Output", cols: [.large(RItem("export.pdf", "Export PDF", "doc.richtext")), .large(RItem("report.print", "Print", "printer")), .large(RItem("save", "Save", "square.and.arrow.down"))]),
                 ]
             }

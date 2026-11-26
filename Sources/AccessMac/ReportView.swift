@@ -193,6 +193,8 @@ struct ReportDocView: View {
         controller.perform = { cmd in DispatchQueue.main.async {
             switch cmd {
             case "report.preview": render(); mode = 1
+            case "report.layout": mode = 0
+            case "report.design": mode = 2
             case "report.group": mode = 2
             case "report.addcol": addColumn()
             case "report.delcol": _ = def.columns.popLast()
