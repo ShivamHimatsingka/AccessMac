@@ -296,6 +296,8 @@ struct FormDocView: View {
         switch cmd {
         case "view.layout": layoutMode = true
         case "view.design": layoutMode = false
+        case let g where g.hasPrefix("goto:"):
+            switch g.dropFirst(5) { case "First": rt?.go(0); case "Last": rt?.go((rt?.ids.count ?? 1) - 1); case "Next": rt?.go((rt?.idx ?? 0) + 1); case "Previous": rt?.go((rt?.idx ?? 0) - 1); case "New": rt?.newRecord(); default: break }
         case "form.fieldlist": showFields.toggle()
         case "form.props": showProps.toggle()
         case "form.taborder": showTabOrder = true

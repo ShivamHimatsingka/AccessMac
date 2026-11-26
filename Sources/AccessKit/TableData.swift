@@ -34,6 +34,14 @@ public final class TableData {
         return Int(try project.db.scalar("SELECT COUNT(*) FROM \(quoteIdent(table))\(w)", p).intValue ?? 0)
     }
 
+    /// Aggregate (SUM/AVG/COUNT/MIN/MAX) over the currently filtered/searched rows, for the datasheet Totals row.
+    public func aggregate(_ fn: String, field: String) throws -> DBValue {
+        let allowed = ["SUM", "AVG", "COUNT", "MIN", "MAX"]; guard allowed.contains(fn.uppercased()) else { throw DBError("Unknown total function") }
+        guard def.fields.contains(where: { $0.name == field }) else { throw DBError("Unknown field") }
+        let (w, p) = whereClause()
+        return try project.db.scalar("SELECT \(fn.uppercased())(\(quoteIdent(field))) FROM \(quoteIdent(table))\(w)", p)
+    }
+
     /// Returns rows as [rowid] + field values.
     public func fetch(offset: Int = 0, limit: Int = 1000) throws -> (ids: [Int64], rows: [[DBValue]]) {
         let (w, p) = whereClause()

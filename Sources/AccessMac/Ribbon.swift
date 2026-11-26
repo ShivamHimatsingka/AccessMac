@@ -117,8 +117,11 @@ struct RibbonView: View {
                 RGroup(title: "Sort & Filter", cols: [.smalls([RItem("sort.asc", "Ascending", "arrow.up"), RItem("sort.desc", "Descending", "arrow.down"), RItem("sort.clear", "Remove Sort", "xmark.circle")]),
                                                       .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3"), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
                 RGroup(title: "Records", cols: [.large(RItem("record.refresh", "Refresh All", "arrow.clockwise")),
-                                                .smalls([RItem("record.new", "New", "plus.rectangle"), RItem("save", "Save", "square.and.arrow.down"), RItem("record.delete", "Delete", "trash")])]),
-                RGroup(title: "Find", cols: [.large(RItem("find", "Find", "magnifyingglass")), .smalls([RItem("replace", "Replace", "arrow.left.arrow.right")])]),
+                                                .smalls([RItem("record.new", "New", "plus.rectangle"), RItem("save", "Save", "square.and.arrow.down"), RItem("record.delete", "Delete", "trash")]),
+                                                .smalls([RItem("record.totals", "Totals", "sum")])]),
+                RGroup(title: "Find", cols: [.large(RItem("find", "Find", "magnifyingglass")), .smalls([RItem("replace", "Replace", "arrow.left.arrow.right"),
+                    RItem("goto.menu", "Go To", "arrow.right", menu: [RItem("goto:First", "First", "backward.end"), RItem("goto:Previous", "Previous", "arrowtriangle.left"), RItem("goto:Next", "Next", "arrowtriangle.right"), RItem("goto:Last", "Last", "forward.end"), RItem("goto:New", "New", "plus.rectangle")]),
+                    RItem("select.all", "Select All", "checkmark.rectangle")])]),
             ]
         case "Create":
             return [

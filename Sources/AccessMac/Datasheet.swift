@@ -10,6 +10,8 @@ final class DatasheetVM: ObservableObject {
     @Published var selRow = -1
     @Published var selCol = 0
     @Published var filterText = ""
+    @Published var totalsOn = false
+    @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
     @Published var search = ""
     var coord: GridCoordinator?
     var undoStack: [(Int64, String, String)] = []
@@ -19,6 +21,7 @@ final class DatasheetVM: ObservableObject {
         self.project = project; self.table = table
         model = TableGridModel(td: try TableData(project: project, table: table))
         model.onEdit = { [weak self] id, f, old in self?.undoStack.append((id, f, old)); self?.redoStack = [] }
+        if ProcessInfo.processInfo.environment["ACCESSMAC_TOTALS"] != nil { totalsOn = true; if let n = model.td.def.fields.first(where: { $0.type.isNumeric && !$0.isPrimaryKey }) { totalFn[n.name] = "SUM" } }
     }
     func reload() { try? model.td.reloadDef(); model.reload(); version += 1; tick += 1 }
     func refreshOnly() { model.reload(); tick += 1 }
@@ -86,11 +89,32 @@ struct DatasheetBody: View {
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                               })
                 .id(vm.version)
+            if vm.totalsOn { totalsRow }
             navigator
         }
         .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
         .onAppear { wire() }
         .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
+    }
+
+    /// Access's Totals row: one cell per column; click a cell to pick Sum / Average / Count / Minimum / Maximum.
+    var totalsRow: some View {
+        let cols: [(Int, CGFloat)] = (vm.coord?.table?.tableColumns ?? []).compactMap { c in
+            guard !c.isHidden, c.identifier.rawValue.hasPrefix("c"), let i = Int(c.identifier.rawValue.dropFirst()) else { return nil }; return (i, c.width + 1) }
+        let marker: CGFloat = 23
+        let fns: [(String, String)] = [("None", ""), ("Sum", "SUM"), ("Average", "AVG"), ("Count", "COUNT"), ("Minimum", "MIN"), ("Maximum", "MAX")]
+        return HStack(spacing: 0) {
+            Text("Total").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.groupLabel).frame(width: marker + 4, height: 22, alignment: .leading).padding(.leading, 2)
+            ForEach(cols, id: \.0) { (i, w) in
+                let f = vm.model.td.def.fields[i]
+                let fn = vm.totalFn[f.name] ?? ""
+                let val: String = fn.isEmpty ? "" : ((try? vm.model.td.aggregate(fn, field: f.name)).map { ValueFormat.display($0, f.type == .boolean ? FieldDef(name: f.name, type: .double) : (fn == "COUNT" ? FieldDef(name: f.name, type: .integer) : f)) } ?? "")
+                AccessMenuButton(entries: { fns.map { (t, k) in MenuEntry(title: t, checked: fn == k, action: { vm.totalFn[f.name] = k; vm.tick += 1 }) } }, minWidth: 130) {
+                    HStack(spacing: 2) { Spacer(minLength: 0); Text(val).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1) }.padding(.horizontal, 4).frame(width: w - 2, height: 22).contentShape(Rectangle())
+                }.frame(width: w, height: 22).overlay(alignment: .trailing) { Rectangle().fill(Theme.gridLine).frame(width: 1) }
+            }
+            Spacer(minLength: 0)
+        }.frame(height: 22).background(Color(hex: 0xEDEFF2)).overlay(alignment: .top) { Rectangle().fill(Color(white: 0.6)).frame(height: 1) }
     }
 
     var navigator: some View {
@@ -145,6 +169,7 @@ struct DatasheetBody: View {
     }
 
     func wire() {
+        if let t = vm.coord?.table { NotificationCenter.default.addObserver(forName: NSTableView.columnDidResizeNotification, object: t, queue: .main) { _ in if vm.totalsOn { vm.tick += 1 } } }
         controller.perform = { cmd in
             DispatchQueue.main.async {
                 switch cmd {
@@ -157,6 +182,8 @@ struct DatasheetBody: View {
                 case "record.new": goto(vm.total)
                 case "record.delete": vm.coord?.deleteSelected()
                 case "record.refresh": vm.reload()
+                case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
+                case "select.all": vm.coord?.table?.selectAll(nil)
                 case "copy": vm.coord?.copySelection()
                 case "cut": vm.coord?.copySelection(); vm.coord?.clearSelectedCells()
                 case "paste": vm.coord?.paste()

@@ -487,4 +487,17 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try AccessDocument.open(url: d.appendingPathComponent("x.macdb")))   // no other storage format
         XCTAssertThrowsError(try AccessDocument.create(at: d.appendingPathComponent("x.sqlite")))
     }
+
+    func testDatasheetTotals() throws {
+        let p = try newProject(); try seedSales(p, customers: 4, orders: 20)
+        let o = try TableData(project: p, table: "Orders")
+        XCTAssertEqual(try o.aggregate("COUNT", field: "OrderID").intValue, 20)
+        let all = try o.aggregate("SUM", field: "Total").doubleValue ?? 0
+        o.filter = "CustomerID = 1"                       // totals follow the active filter
+        let some = try o.aggregate("SUM", field: "Total").doubleValue ?? 0
+        XCTAssertGreaterThan(all, some); XCTAssertEqual(try o.aggregate("COUNT", field: "OrderID").intValue, 5)
+        XCTAssertEqual(try o.aggregate("MAX", field: "CustomerID").intValue, 1)
+        XCTAssertThrowsError(try o.aggregate("DROP", field: "Total"))      // only whitelisted functions
+        XCTAssertThrowsError(try o.aggregate("SUM", field: "Nope\"; DROP TABLE Orders; --"))
+    }
 }
