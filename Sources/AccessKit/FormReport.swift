@@ -183,9 +183,12 @@ public struct ReportDef: Codable, Equatable {
     public var showPageNumbers = true, showDate = true
     public var conditional: [ConditionalFormat] = []
     public var grandTotals = true
+    public var hideDetails = false              // show only group headers/footers and totals
+    public var groupInterval = ""              // "", firstLetter, year, quarter, month, day
+    public var sortDescending = false
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, chartField }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, chartField }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -193,6 +196,7 @@ public struct ReportDef: Codable, Equatable {
         landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
+        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false
     }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }
@@ -209,7 +213,9 @@ public enum ReportEngine {
     public struct Line { public enum Kind { case groupHeader, detail, groupFooter, grandTotal }; public var kind: Kind; public var cells: [String]; public var colors: [String?] }
     /// Builds the logical lines (grouping, sorting, aggregates, conditional formatting) for a report.
     public static func layout(project: Project, report: ReportDef, filter: String = "") throws -> [Line] {
-        let order = [report.groupBy, report.sortBy].filter { !$0.isEmpty }.map { quoteIdent($0) }
+        var order = [report.groupBy].filter { !$0.isEmpty }.map { quoteIdent($0) }
+        if report.groupInterval == "firstLetter", !report.groupBy.isEmpty { order = ["UPPER(\(quoteIdent(report.groupBy)))"] }
+        if !report.sortBy.isEmpty { order.append(quoteIdent(report.sortBy) + (report.sortDescending ? " DESC" : "")) }
         let sql = "SELECT * FROM \(quoteIdent(report.recordSource))" + (filter.isEmpty ? "" : " WHERE \(filter)") + (order.isEmpty ? "" : " ORDER BY " + order.joined(separator: ", "))
         let r = try project.db.query(sql)
         func idx(_ f: String) -> Int? { r.columns.firstIndex(of: f) }
@@ -230,11 +236,22 @@ public enum ReportEngine {
         var lines: [Line] = []
         var groups: [(key: String, rows: [[DBValue]])] = []
         if let g = idx(report.groupBy), !report.groupBy.isEmpty {
-            for row in r.rows { let k = row[g].description; if groups.last?.key == k { groups[groups.count - 1].rows.append(row) } else { groups.append((k, [row])) } }
+            func groupKey(_ v: DBValue) -> String {
+                let t = v.description
+                switch report.groupInterval {
+                case "firstLetter": return t.isEmpty ? "" : String(t.prefix(1)).uppercased()
+                case "year": return String(t.prefix(4))
+                case "quarter": if t.count >= 7, let m = Int(t.dropFirst(5).prefix(2)) { return "\(t.prefix(4)) Q\((m - 1) / 3 + 1)" }; return t
+                case "month": return String(t.prefix(7))
+                case "day": return String(t.prefix(10))
+                default: return t
+                }
+            }
+            for row in r.rows { let k = groupKey(row[g]); if groups.last?.key == k { groups[groups.count - 1].rows.append(row) } else { groups.append((k, [row])) } }
         } else { groups = [("", r.rows)] }
         for g in groups {
             if !report.groupBy.isEmpty { lines.append(Line(kind: .groupHeader, cells: ["\(report.groupBy): \(g.key)"], colors: [])) }
-            for row in g.rows {
+            for row in (report.hideDetails ? [] : g.rows) {
                 var colors: [String?] = []
                 let cells = report.columns.map { c -> String in
                     let i = idx(c.field); let v = i.map { row[$0] } ?? .null
@@ -242,7 +259,10 @@ public enum ReportEngine {
                     return fmt(v, c) }
                 lines.append(Line(kind: .detail, cells: cells, colors: colors))
             }
-            if report.columns.contains(where: { !$0.aggregate.isEmpty }) && !report.groupBy.isEmpty { lines.append(Line(kind: .groupFooter, cells: totals(g.rows), colors: [])) }
+            if !report.groupBy.isEmpty && (report.columns.contains(where: { !$0.aggregate.isEmpty }) || report.hideDetails) {
+                var f = totals(g.rows); if report.hideDetails, !report.columns.contains(where: { !$0.aggregate.isEmpty }) { f = report.columns.indices.map { $0 == 0 ? "\(g.rows.count) records" : "" } }
+                lines.append(Line(kind: .groupFooter, cells: f, colors: []))
+            }
         }
         if report.grandTotals && report.columns.contains(where: { !$0.aggregate.isEmpty }) { lines.append(Line(kind: .grandTotal, cells: totals(r.rows), colors: [])) }
         return lines

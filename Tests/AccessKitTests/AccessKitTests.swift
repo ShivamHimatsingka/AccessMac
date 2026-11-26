@@ -856,4 +856,22 @@ final class AccessKitTests: XCTestCase {
         XCTAssertNoThrow(try TableData(project: p, table: "LinkedPets").insert(["Name": "Zed"]))           // an unlinked table is editable again
         XCTAssertTrue(LinkedTables.sourceChanged(LinkInfo(path: csv.path, kind: "csv", refreshed: 0)))
     }
+
+    func testReportGroupIntervalsHideDetailsAndSortDirection() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrep-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Cust", type: .shortText), FieldDef(name: "Day", type: .dateTime), FieldDef(name: "Amt", type: .double)]))
+        try p.db.execute("INSERT INTO S(Cust,Day,Amt) VALUES ('apple','2025-01-05',10),('Avocado','2025-02-07',5),('Banana','2025-04-01',7),('beet','2025-04-20',3)")
+        var r = ReportDef(); r.recordSource = "S"; r.groupBy = "Cust"; r.groupInterval = "firstLetter"; r.sortBy = "Amt"
+        r.columns = [ReportColumn(field: "Cust", header: "Cust"), { var c = ReportColumn(field: "Amt", header: "Amt"); c.aggregate = "sum"; return c }()]
+        var lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertEqual(lines.filter { $0.kind == .groupHeader }.map { $0.cells[0] }, ["Cust: A", "Cust: B"])
+        XCTAssertEqual(lines.filter { $0.kind == .groupFooter }.map { $0.cells[1] }, ["15.00", "10.00"])
+        r.sortDescending = true; lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertEqual(lines.filter { $0.kind == .detail }.map { $0.cells[1] }, ["10.00", "5.00", "7.00", "3.00"])
+        r.hideDetails = true; lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertTrue(lines.filter { $0.kind == .detail }.isEmpty); XCTAssertEqual(lines.filter { $0.kind == .groupFooter }.count, 2)
+        r.groupBy = "Day"; r.groupInterval = "quarter"; r.hideDetails = false; r.columns = [ReportColumn(field: "Day", header: "Day")]
+        XCTAssertEqual(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .groupHeader }.map { $0.cells[0] }, ["Day: 2025 Q1", "Day: 2025 Q2"])
+        XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).groupInterval, "")        // old reports still load
+    }
 }

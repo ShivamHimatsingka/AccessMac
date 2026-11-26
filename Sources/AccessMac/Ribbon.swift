@@ -227,7 +227,7 @@ struct RibbonView: View {
             if tab == "Report Design" {
                 return [
                     RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("report.layout", "Layout View", "square.grid.2x2"), RItem("report.preview", "Print Preview", "doc.text.magnifyingglass"), RItem("report.design", "Design View", "ruler")]))]),
-                    RGroup(title: "Grouping & Totals", cols: [.large(RItem("report.group", "Group & Sort", "list.bullet.indent"))]),
+                    RGroup(title: "Grouping & Totals", cols: [.large(RItem("report.group", "Group & Sort", "list.bullet.indent")), .large(RItem("report.hidedetails", "Hide Details", "eye.slash"))]),
                     RGroup(title: "Header / Footer", cols: [.large(RItem("report.pagenum", "Page Numbers", "number")), .smalls([RItem("report.date", "Date and Time", "clock")])]),
                     RGroup(title: "Tools", cols: [.large(RItem("report.addcol", "Add Existing Fields", "plus.rectangle")), .smalls([RItem("report.delcol", "Remove Column", "minus.rectangle"), RItem("report.cond", "Conditional Format", "paintpalette")])]),
                 ]

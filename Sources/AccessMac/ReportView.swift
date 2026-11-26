@@ -152,6 +152,9 @@ struct ReportDocView: View {
             row("Record Source") { AccessPicker(selection: Binding(get: { def.recordSource }, set: { n in
                 guard n != def.recordSource else { return }
                 def.recordSource = n; loadFields(); def.columns = ReportDef.generate(for: (try? app.project?.loadTable(n)) ?? TableDef(name: "", fields: [])).columns; def.groupBy = ""; def.sortBy = ""; def.conditional = [] }), options: tables.map { ($0, $0) }) }
+            row("Group On") { AccessPicker(selection: $def.groupInterval, options: [("Each Value", ""), ("First Letter", "firstLetter"), ("Year", "year"), ("Quarter", "quarter"), ("Month", "month"), ("Day", "day")]) }
+            row("Sort Descending") { Toggle("", isOn: $def.sortDescending).labelsHidden() }
+            row("Hide Details") { Toggle("", isOn: $def.hideDetails).labelsHidden() }
             row("Group By") { AccessPicker(selection: $def.groupBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Sort By") { AccessPicker(selection: $def.sortBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Orientation") { Picker("", selection: $def.landscape) { Text("Portrait").tag(false); Text("Landscape").tag(true) }.pickerStyle(.segmented).labelsHidden() }
@@ -194,6 +197,7 @@ struct ReportDocView: View {
             switch cmd {
             case "report.preview": render(); mode = 1
             case "report.layout": mode = 0
+            case "report.hidedetails": def.hideDetails.toggle(); if mode == 1 { render() }
             case "report.design": mode = 2
             case "report.group": mode = 2
             case "report.addcol": addColumn()
