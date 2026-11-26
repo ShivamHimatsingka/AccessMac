@@ -223,6 +223,7 @@ extension AppState {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)); exit(0)
             }
         }
+        if a.contains("--backstage") { showBackstage = true }
         if let i = a.firstIndex(of: "--autoform"), a.indices.contains(i + 1) { createFormForTable(a[i + 1]) }
         if let i = a.firstIndex(of: "--doc"), a.indices.contains(i + 1) {
             let parts = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)

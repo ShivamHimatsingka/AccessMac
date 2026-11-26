@@ -6,7 +6,7 @@ struct ContentView: View {
     @State private var navWidth: CGFloat = 240
 
     var body: some View {
-        Group { if app.project == nil { StartScreen() } else { mainBody } }
+        Group { if app.project == nil { StartScreen() } else if app.showBackstage { Backstage() } else { mainBody } }
         .onChange(of: app.alert?.id) { _ in
             guard let a = app.alert else { return }
             DispatchQueue.main.async {
@@ -41,7 +41,6 @@ struct ContentView: View {
                         Workspace()
                     }.background(Theme.docBg)
                 }
-                if app.showBackstage { Backstage().transition(.identity) }
             }
             StatusBar()
         }
@@ -197,41 +196,62 @@ struct StatusBar: View {
     }
 }
 
-/// File menu "Backstage" view: red rail + white content, like Access.
+/// File menu "Backstage": light rail with icons (Home, New, Open, Info, Save, Save As, Print, Close, Options), like Access 365.
 struct Backstage: View {
     @EnvironmentObject var app: AppState
-    @State private var page = "info"
+    @State private var page = "home"
+    var greeting: String { let h = Calendar.current.component(.hour, from: Date()); return h < 12 ? "Good morning" : (h < 18 ? "Good afternoon" : "Good evening") }
+    func item(_ id: String, _ title: String, _ icon: String, action: (() -> Void)? = nil) -> some View {
+        HStack(spacing: 10) { Image(systemName: icon).font(.system(size: 14, weight: .light)).frame(width: 20); Text(title).font(.system(size: 13)) }
+            .foregroundColor(Theme.text).padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 38)
+            .overlay(page == id ? Rectangle().stroke(Color.black, lineWidth: 2) : nil).contentShape(Rectangle())
+            .onTapGesture { if let a = action { a() } else { page = id } }
+    }
     var body: some View {
         HStack(spacing: 0) {
-            AccessRail(items: [RailItem(id: "info", title: "Info", icon: nil), RailItem(id: "new", title: "New", icon: nil), RailItem(id: "open", title: "Open", icon: nil),
-                               RailItem(id: "saveas", title: "Save As", icon: nil), RailItem(id: "close", title: "Close", icon: nil)],
-                       bottom: [RailItem(id: "options", title: "Options", icon: nil)], selected: $page, iconStyle: false, onBack: { app.showBackstage = false }) { id in
-                switch id {
-                case "new": app.showBackstage = false; app.newDatabase()
-                case "open": app.showBackstage = false; app.openDatabase()
-                case "close": app.showBackstage = false; app.closeDatabase()
-                case "options": app.showBackstage = false; app.sheet = .prefs
-                default: break }
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                Text(page == "saveas" ? "Save As" : "Info").font(.system(size: 28, weight: .semibold)).foregroundColor(Theme.text)
-                if let d = app.document {
-                    Text(d.url.lastPathComponent).font(.system(size: 18)).foregroundColor(Theme.text)
-                    Text(d.url.path).font(.system(size: 12)).foregroundColor(Theme.groupLabel).textSelection(.enabled)
-                    let sz = ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0
-                    Text("Size \(ByteCountFormatter.string(fromByteCount: sz, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: "")) format  •  \(d.isDirty ? "Unsaved changes" : "All changes saved")").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
-                    Divider()
-                    if page == "saveas" {
-                        HStack(spacing: 12) { Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
-                    } else {
-                        HStack(spacing: 12) { Button("Compact and Repair Database") { app.showBackstage = false; app.command("tools.compact") }; Button("Database Statistics") { app.showBackstage = false; app.sheet = .stats } }
-                    }
-                }
-                Divider()
-                Text("Recent").font(.system(size: 15)).foregroundColor(Theme.text)
-                ForEach(app.recent.prefix(8), id: \.self) { u in Button { app.open(url: u) } label: { VStack(alignment: .leading) { Text(u.lastPathComponent).font(.system(size: 13)); Text(u.deletingLastPathComponent().path).font(.system(size: 11)).foregroundColor(Theme.groupLabel) } }.buttonStyle(.plain) }
+            VStack(alignment: .leading, spacing: 2) {
+                Button { app.showBackstage = false } label: { Image(systemName: "arrow.left.circle").font(.system(size: 24, weight: .light)).foregroundColor(Theme.text) }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 40).padding(.bottom, 18)
+                item("home", "Home", "house"); item("new", "New", "plus.circle"); item("open", "Open", "folder")
+                Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 14).padding(.vertical, 8)
+                item("info", "Info", "info.circle"); item("save", "Save", "square.and.arrow.down", action: { app.showBackstage = false; app.saveActive() })
+                item("saveas", "Save As", "square.and.arrow.down.on.square"); item("print", "Print", "printer"); item("close", "Close", "xmark", action: { app.showBackstage = false; app.closeDatabase() })
                 Spacer()
-            }.padding(.horizontal, 48).padding(.top, 44).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.white)
+                Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 14)
+                item("options", "Options", "slider.horizontal.3", action: { app.showBackstage = false; app.sheet = .prefs })
+                Spacer().frame(height: 14)
+            }.frame(width: 190).frame(maxHeight: .infinity).background(LinearGradient(colors: [Color(hex: 0xEFEEE8), Color(hex: 0xE4EAE0)], startPoint: .top, endPoint: .bottom))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(page == "home" ? greeting : (page == "new" ? "New" : (page == "open" ? "Open" : (page == "saveas" ? "Save As" : (page == "print" ? "Print" : "Info"))))).font(.system(size: 26, weight: .semibold)).foregroundColor(Theme.text).padding(.leading, 44).padding(.top, 28).frame(height: 84, alignment: .topLeading)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        switch page {
+                        case "home": HomeSections.newSection(app: app); HomeSections(page: "home", pills: true)
+                        case "new": HomeSections.newSection(app: app)
+                        case "open": HomeSections(page: "open", pills: true)
+                        case "info": infoPage
+                        case "saveas":
+                            HStack(spacing: 12) { Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
+                            Text("Databases are Microsoft Access files (.accdb / .mdb); a backup is simply another Access file.").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
+                        case "print":
+                            Text("Open a report and use Print on the Report Design ribbon, or export it as PDF.").font(.system(size: 13)).foregroundColor(Theme.text)
+                        default: EmptyView()
+                        }
+                    }.padding(.horizontal, 44).padding(.bottom, 30)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0xF7F7F7))
+        }
+    }
+    @ViewBuilder var infoPage: some View {
+        if let d = app.document {
+            let sz = ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0
+            Text(d.url.deletingPathExtension().lastPathComponent).font(.system(size: 20)).foregroundColor(Theme.text)
+            Text(d.url.path).font(.system(size: 12)).foregroundColor(Theme.groupLabel).textSelection(.enabled)
+            Text("\(ByteCountFormatter.string(fromByteCount: sz, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: "")) file format  •  \(d.isDirty ? "Unsaved changes" : "All changes saved")").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
+            Divider()
+            HStack(alignment: .top, spacing: 30) {
+                VStack(alignment: .leading, spacing: 4) { Button("Compact & Repair Database") { app.showBackstage = false; app.command("tools.compact") }; Text("Rewrites the database file and removes unused space.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
+                VStack(alignment: .leading, spacing: 4) { Button("Database Statistics") { app.showBackstage = false; app.sheet = .stats }; Text("Tables, record counts, fields and indexes.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
+            }
         }
     }
 }

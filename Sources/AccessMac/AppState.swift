@@ -49,6 +49,8 @@ final class AppState: ObservableObject, MacroHost {
     @Published var navSortByDate = false
     @Published var navGroup = "Object Type"       // or "Tables and Related Views"
     @Published var recent: [URL] = []
+    @Published var favorites: [URL] = (UserDefaults.standard.stringArray(forKey: "favoriteDatabases") ?? []).map { URL(fileURLWithPath: $0) }
+    func toggleFavorite(_ u: URL) { if let i = favorites.firstIndex(of: u) { favorites.remove(at: i) } else { favorites.append(u) }; UserDefaults.standard.set(favorites.map(\.path), forKey: "favoriteDatabases") }
     var controllers: [UUID: DocController] = [:]
     let scriptEngine: ScriptEngine? = nil
 

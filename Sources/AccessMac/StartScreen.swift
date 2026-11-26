@@ -78,49 +78,83 @@ struct StartScreen: View {
         }
     }
 
-    var newSection: some View {
+    var newSection: some View { HomeSections.newSection(app: app) }
+    var recentSection: some View { HomeSections(page: page, pills: false).environmentObject(app) }
+}
+
+/// Template tiles + Recent/Favorites list, shared by the start screen and the File ▸ Home page.
+struct HomeSections: View {
+    @EnvironmentObject var app: AppState
+    var page = "home"
+    var pills: Bool
+    @State private var search = ""
+    @State private var tab = "Recent"
+
+    static func newSection(app: AppState) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) { Image(systemName: "chevron.down").font(.system(size: 10)); Text("New").font(.system(size: 15)) }.padding(.bottom, 18)
             HStack(alignment: .top, spacing: 40) {
-                tile("Blank database") { ZStack { RoundedRectangle(cornerRadius: 1).stroke(Color(white: 0.55), lineWidth: 1).frame(width: 74, height: 96).background(Color.white)
-                        Image(systemName: "cylinder.fill").font(.system(size: 34)).foregroundColor(Color(hex: 0xE8C16F)).offset(x: 30, y: 28) } } action: { app.newDatabase() }
-                tile("Sales sample") { sampleThumb } action: { app.newSampleDatabase() }
+                HomeTile(title: "Blank database", art: AnyView(ZStack { RoundedRectangle(cornerRadius: 1).stroke(Color(white: 0.55), lineWidth: 1).frame(width: 74, height: 96).background(Color.white)
+                    Image(systemName: "cylinder.fill").font(.system(size: 34)).foregroundColor(Color(hex: 0xE8C16F)).offset(x: 30, y: 28) })) { app.newDatabase() }
+                HomeTile(title: "Sales sample", art: AnyView(VStack(spacing: 0) { Rectangle().fill(Color(hex: 0xA4373A)).frame(height: 14)
+                    ForEach(0..<8, id: \.self) { i in Rectangle().fill(i % 2 == 0 ? Color.white : Color(hex: 0xF4F4F4)).frame(height: 12) } }.frame(width: 128, height: 112).overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1)))) { app.newSampleDatabase() }
             }
             Rectangle().fill(Color(white: 0.9)).frame(height: 1).padding(.top, 26)
         }
     }
-    var sampleThumb: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Color(hex: 0xA4373A)).frame(height: 14)
-            ForEach(0..<8, id: \.self) { i in Rectangle().fill(i % 2 == 0 ? Color.white : Color(hex: 0xF4F4F4)).frame(height: 12) }
-        }.frame(width: 128, height: 112).overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1))
-    }
-    func tile<C: View>(_ title: String, @ViewBuilder _ art: () -> C, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 14) { art().frame(width: 132, height: 124); Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text) }
-            .frame(width: 150).contentShape(Rectangle()).onTapGesture(perform: action)
+
+    var list: [URL] { (tab == "Favorites" ? app.favorites : app.recent).filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) } }
+    func modified(_ u: URL) -> String {
+        guard let d = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date else { return "" }
+        let f = RelativeDateTimeFormatter(); f.unitsStyle = .abbreviated; return f.localizedString(for: d, relativeTo: Date())
     }
 
-    var recentSection: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) { Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundColor(Theme.groupLabel)
-                TextField("Search", text: $search).textFieldStyle(.plain).font(.system(size: 13)) }
-                .padding(.horizontal, 12).frame(width: 480, height: 32).overlay(Rectangle().stroke(Color(hex: 0x949494), lineWidth: 1)).padding(.top, page == "open" ? 6 : 26)
-            Text("Recent").font(.system(size: 15)).foregroundColor(Theme.text).padding(.top, 26).padding(.bottom, 6)
-                .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: 0xA4373A)).frame(width: 66, height: 2) }
-            if recents.isEmpty {
-                Text("You haven't opened any files recently. Click Open to browse for a file.").font(.system(size: 13)).foregroundColor(Theme.text).padding(.top, 16)
+            HStack(alignment: .center) {
+                HStack(spacing: pills ? 8 : 22) {
+                    ForEach(["Recent", "Favorites"], id: \.self) { t in
+                        if pills {
+                            Text(t).font(.system(size: 13)).foregroundColor(tab == t ? .white : Theme.text).padding(.horizontal, 16).frame(height: 30)
+                                .background(Capsule().fill(tab == t ? Color(hex: 0xA4262C) : Color.clear)).overlay(Capsule().stroke(tab == t ? Color.clear : Color(white: 0.45), lineWidth: 1)).onTapGesture { tab = t }
+                        } else {
+                            Text(t).font(.system(size: 15)).foregroundColor(Theme.text).padding(.bottom, 6).overlay(alignment: .bottom) { if tab == t { Rectangle().fill(Color(hex: 0xA4373A)).frame(height: 2) } }.onTapGesture { tab = t }
+                        }
+                    }
+                }
+                Spacer()
+                HStack(spacing: 8) { Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundColor(Theme.groupLabel)
+                    TextField("Search", text: $search).textFieldStyle(.plain).font(.system(size: 13)) }
+                    .padding(.horizontal, 12).frame(width: pills ? 470 : 420, height: 32).overlay(Rectangle().stroke(Color(hex: 0x949494), lineWidth: 1))
+            }.padding(.top, 26)
+            if pills { HStack { Text("Name").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); Text("Date modified").font(.system(size: 12)).foregroundColor(Theme.groupLabel).frame(width: 140, alignment: .leading) }.padding(.top, 14).padding(.bottom, 4) }
+            if list.isEmpty {
+                Text(tab == "Favorites" ? "Files you pin will appear here. Click the star next to a file in Recent." : "You haven't opened any files recently. Click Open to browse for a file.").font(.system(size: 13)).foregroundColor(Theme.text).padding(.top, 16)
             } else {
-                ForEach(recents, id: \.self) { u in
-                    Button { app.open(url: u) } label: {
-                        HStack(spacing: 12) { Image(systemName: "cylinder.split.1x2").font(.system(size: 20, weight: .light)).foregroundColor(Color(hex: 0xA4373A)).frame(width: 30)
-                            VStack(alignment: .leading, spacing: 2) { Text(u.lastPathComponent).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                                Text(u.deletingLastPathComponent().path).font(.system(size: 12)).foregroundColor(Theme.groupLabel) }
-                            Spacer() }.padding(.vertical, 8).padding(.horizontal, 8).contentShape(Rectangle())
-                    }.buttonStyle(.plain).frame(maxWidth: 760)
-                }.padding(.top, 8)
+                ForEach(list, id: \.self) { u in
+                    HStack(spacing: 12) {
+                        Button { app.open(url: u) } label: {
+                            HStack(spacing: 12) {
+                                ZStack { RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xA4373A)).frame(width: 28, height: 28); Text("A").font(.system(size: 14, weight: .bold)).foregroundColor(.white) }
+                                VStack(alignment: .leading, spacing: 2) { Text(u.deletingPathExtension().lastPathComponent).font(.system(size: 14)).foregroundColor(Theme.text)
+                                    Text(u.deletingLastPathComponent().path.replacingOccurrences(of: "/", with: " » ")).font(.system(size: 12)).foregroundColor(Theme.groupLabel).lineLimit(1) }
+                                Spacer()
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Text(modified(u)).font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 110, alignment: .leading)
+                        Image(systemName: app.favorites.contains(u) ? "star.fill" : "star").font(.system(size: 13)).foregroundColor(app.favorites.contains(u) ? Color(hex: 0xE8A317) : Theme.groupLabel).onTapGesture { app.toggleFavorite(u) }.help("Pin to Favorites")
+                    }.padding(.vertical, 8).padding(.horizontal, 8).overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.88)).frame(height: 1) }.frame(maxWidth: 1000)
+                }.padding(.top, pills ? 0 : 8)
             }
-            Button { app.openDatabase() } label: { HStack(spacing: 6) { Text(page == "open" ? "Browse" : "More databases").font(.system(size: 14, weight: .semibold)); Image(systemName: "arrow.right") }.foregroundColor(Color(hex: 0xA4373A)) }
+            Button { app.openDatabase() } label: { HStack(spacing: 6) { Text(page == "open" || pills ? "More databases" : "More databases").font(.system(size: 14, weight: .semibold)); Image(systemName: "arrow.right") }.foregroundColor(Color(hex: 0xA4373A)) }
                 .buttonStyle(.plain).padding(.top, 22)
         }
+    }
+}
+
+struct HomeTile: View {
+    let title: String; let art: AnyView; let action: () -> Void
+    var body: some View {
+        VStack(spacing: 14) { art.frame(width: 132, height: 124); Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text) }.frame(width: 150).contentShape(Rectangle()).onTapGesture(perform: action)
     }
 }
