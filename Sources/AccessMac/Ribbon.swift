@@ -248,10 +248,11 @@ struct RibbonView: View {
                 RGroup(title: "Size", cols: [.smalls([RItem("size.width", "Same Width", "arrow.left.and.right"), RItem("size.height", "Same Height", "arrow.up.and.down"), RItem("size.grid", "Snap to Grid", "grid")])]),
                 RGroup(title: "Order", cols: [.smalls([RItem("order.front", "Bring to Front", "square.2.layers.3d.top.filled"), RItem("order.back", "Send to Back", "square.2.layers.3d.bottom.filled"), RItem("ctl.delete", "Delete Control", "trash")])]),
             ]
-        case "Relationship Design":
+        case "Relationships Design":
             return [
-                RGroup(title: "Tools", cols: [.large(RItem("rel.edit", "Edit Relationships", "pencil.and.list.clipboard")), .smalls([RItem("rel.clear", "Clear Layout", "xmark")])]),
-                RGroup(title: "Relationships", cols: [.large(RItem("rel.add", "Add Tables", "plus.rectangle.on.rectangle")), .smalls([RItem("rel.hide", "Hide Table", "eye.slash"), RItem("rel.direct", "Direct Relationships", "point.topleft.down.curvedto.point.bottomright.up"), RItem("rel.all", "All Relationships", "rectangle.3.group"), RItem("rel.junction", "Many-to-Many Junction", "arrow.triangle.merge"), RItem("save", "Save Layout", "square.and.arrow.down")])]),
+                RGroup(title: "Tools", cols: [.large(RItem("rel.edit", "Edit Relationships", "pencil.and.list.clipboard")), .smalls([RItem("rel.clear", "Clear Layout", "xmark"), RItem("rel.junction", "Many-to-Many Junction", "arrow.triangle.merge")])]),
+                RGroup(title: "Relationships", cols: [.large(RItem("rel.add", "Add Tables", "plus.rectangle.on.rectangle")), .smalls([RItem("rel.hide", "Hide Table", "eye.slash"), RItem("rel.direct", "Direct Relationships", "point.topleft.down.curvedto.point.bottomright.up"), RItem("rel.all", "All Relationships", "rectangle.3.group")]),
+                                                         .large(RItem("rel.close", "Close", "xmark.rectangle")), .smalls([RItem("save", "Save Layout", "square.and.arrow.down")])]),
             ]
         case "Macro Design":
             return [

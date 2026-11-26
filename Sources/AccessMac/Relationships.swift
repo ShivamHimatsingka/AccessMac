@@ -14,7 +14,7 @@ struct RelationshipsView: View {
     @State private var selTable: String?
 
     struct RelEdit: Identifiable { let id = UUID(); var rel: Relationship; var isNew: Bool }
-    let boxW: CGFloat = 170, headH: CGFloat = 24, rowH: CGFloat = 18
+    let boxW: CGFloat = 150, headH: CGFloat = 22, rowH: CGFloat = 18
 
     func boxHeight(_ t: String) -> CGFloat { headH + CGFloat(defs[t]?.fields.count ?? 0) * rowH + 4 }
     func fieldY(_ t: String, _ f: String) -> CGFloat { let i = defs[t]?.fields.firstIndex { $0.name == f } ?? 0; return (pos[t]?.y ?? 0) + headH + CGFloat(i) * rowH + rowH / 2 }
@@ -33,7 +33,7 @@ struct RelationshipsView: View {
                         var path = Path(); path.move(to: CGPoint(x: px, y: py))
                         let mid = (px + cx) / 2
                         if r.parentTable == r.childTable { path.addLine(to: CGPoint(x: px + 25, y: py)); path.addLine(to: CGPoint(x: px + 25, y: cy)); path.addLine(to: CGPoint(x: px, y: cy)) }
-                        else { path.addLine(to: CGPoint(x: px + 14 * dir, y: py)); path.addLine(to: CGPoint(x: mid, y: py)); path.addLine(to: CGPoint(x: mid, y: cy)); path.addLine(to: CGPoint(x: cx - 14 * dir, y: cy)); path.addLine(to: CGPoint(x: cx, y: cy)) }
+                        else { _ = mid; path.addLine(to: CGPoint(x: px + 8 * dir, y: py)); path.addLine(to: CGPoint(x: cx - 8 * dir, y: cy)); path.addLine(to: CGPoint(x: cx, y: cy)) }   // short stubs, straight run between them, as in Access
                         ctx.stroke(path, with: .color(Color(white: 0.25)), lineWidth: 1)
                         ctx.draw(Text("1").font(.system(size: 9)), at: CGPoint(x: px + 8 * dir, y: py - 8))
                         ctx.draw(Text(r.kind == .oneToOne ? "1" : "∞").font(.system(size: 10)), at: CGPoint(x: cx - 8 * dir, y: cy - 8))
@@ -141,6 +141,7 @@ struct RelationshipsView: View {
                     visible = defs.keys.sorted().filter { related.contains($0) || $0 == t }; autoLayout(visible); saveLayout()
                 case "rel.all": visible = defs.keys.sorted(); pos = [:]; autoLayout(visible); saveLayout()
                 case "rel.clear": visible = []; saveLayout()
+                case "rel.close": if let id = app.activeTab { app.close(id) }
                 case "rel.edit":
                     if rels.isEmpty { app.info("There are no relationships yet. Drag a field from one table onto a field of another table to create one.") }
                     else if rels.count == 1 { edit = RelEdit(rel: rels[0], isNew: false) }

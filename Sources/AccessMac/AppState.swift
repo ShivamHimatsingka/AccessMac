@@ -226,7 +226,7 @@ final class AppState: ObservableObject, MacroHost {
     }
     func closeTabs(for kindMatch: (DocKind) -> Bool) { for t in tabs where kindMatch(t.kind) { close(t.id, prompt: false) } }
     func defaultRibbonTab(for k: DocKind) -> String {
-        switch k { case .tableDesign: return "Table Design"; case .query, .sql: return "Query Design"; case .formDesign: return "Form Design"; case .report: return "Report Design"; case .relationships: return "Relationship Design"; case .macro: return "Macro Design"; default: return "Home" }
+        switch k { case .tableDesign: return "Table Design"; case .query, .sql: return "Query Design"; case .formDesign: return "Form Design"; case .report: return "Report Design"; case .relationships: return "Relationships Design"; case .macro: return "Macro Design"; default: return "Home" }
     }
     /// Contextual ribbon tabs (shown in accent color) for the active document.
     var contextualTabs: [String] {
@@ -237,7 +237,7 @@ final class AppState: ObservableObject, MacroHost {
         case .query, .sql: return ["Query Design"]
         case .formDesign, .form: return ["Form Design", "Arrange", "Format"]
         case .report: return ["Report Design"]
-        case .relationships: return ["Relationship Design"]
+        case .relationships: return ["Relationships Design"]
         case .macro: return ["Macro Design"]
         case .module: return ["Script"]
         }
