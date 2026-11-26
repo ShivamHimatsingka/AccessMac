@@ -1,0 +1,209 @@
+import SwiftUI
+import AppKit
+import AccessKit
+
+final class DatasheetVM: ObservableObject {
+    let project: Project; let table: String
+    var model: TableGridModel
+    @Published var version = 0
+    @Published var tick = 0
+    @Published var selRow = -1
+    @Published var selCol = 0
+    @Published var filterText = ""
+    @Published var search = ""
+    var coord: GridCoordinator?
+    var undoStack: [(Int64, String, String)] = []
+    var redoStack: [(Int64, String, String)] = []
+
+    init(project: Project, table: String) throws {
+        self.project = project; self.table = table
+        model = TableGridModel(td: try TableData(project: project, table: table))
+        model.onEdit = { [weak self] id, f, old in self?.undoStack.append((id, f, old)); self?.redoStack = [] }
+    }
+    func reload() { try? model.td.reloadDef(); model.reload(); version += 1; tick += 1 }
+    func refreshOnly() { model.reload(); tick += 1 }
+    var total: Int { model.count }
+
+    func applyFilter(_ f: String) { model.td.filter = f; filterText = f; model.reload(); tick += 1 }
+    func applySearch(_ s: String) { model.td.search = s; model.reload(); tick += 1 }
+    func filterBySelection(col: Int, row: Int, op: String) {
+        let f = model.td.def.fields[col]; let raw = model.rawText(row, col)
+        let c = quoteIdent(f.name)
+        let lit: String = f.type.isNumeric ? (raw.isEmpty ? "NULL" : raw) : (f.type == .boolean ? (raw.lowercased() == "yes" ? "1" : "0") : quoteLiteral(raw))
+        let clause: String
+        switch op { case "=": clause = raw.isEmpty ? "\(c) IS NULL" : "\(c) = \(lit)"; case "<>": clause = raw.isEmpty ? "\(c) IS NOT NULL" : "(\(c) <> \(lit) OR \(c) IS NULL)"; default: clause = "\(c) LIKE \(quoteLiteral("%" + raw + "%"))" }
+        applyFilter(model.td.filter.isEmpty ? clause : "(\(model.td.filter)) AND \(clause)")
+    }
+    func undo() {
+        guard let (id, f, old) = undoStack.popLast() else { return }
+        let cur = (try? project.db.scalar("SELECT \(quoteIdent(f)) FROM \(quoteIdent(table)) WHERE rowid=?", [.int(id)]).description) ?? ""
+        try? model.td.update(rowid: id, field: f, text: old); redoStack.append((id, f, cur)); model.reload(); tick += 1
+    }
+    func redo() {
+        guard let (id, f, v) = redoStack.popLast() else { return }
+        let cur = (try? project.db.scalar("SELECT \(quoteIdent(f)) FROM \(quoteIdent(table)) WHERE rowid=?", [.int(id)]).description) ?? ""
+        try? model.td.update(rowid: id, field: f, text: v); undoStack.append((id, f, cur)); model.reload(); tick += 1
+    }
+}
+
+struct DatasheetDoc: View {
+    @EnvironmentObject var app: AppState
+    let table: String; let controller: DocController
+    @StateObject private var holder = VMHolder()
+    final class VMHolder: ObservableObject { @Published var vm: DatasheetVM? }
+
+    var body: some View {
+        Group {
+            if let vm = holder.vm { DatasheetBody(vm: vm, controller: controller) } else { Color.white }
+        }.onAppear {
+            guard holder.vm == nil, let p = app.project else { return }
+            do { holder.vm = try DatasheetVM(project: p, table: table) } catch { app.showError(error) }
+            guard let vm = holder.vm else { return }
+            controller.refresh = { vm.reload() }
+            controller.undo = { vm.undo() }; controller.redo = { vm.redo() }
+            controller.save = { }   // datasheet edits commit immediately, as in Access
+        }
+    }
+}
+
+struct DatasheetBody: View {
+    @EnvironmentObject var app: AppState
+    @ObservedObject var vm: DatasheetVM
+    let controller: DocController
+    @State private var showFilter = false
+    @State private var findText = ""
+    @State private var showFind = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if showFind { findBar }
+            GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
+                              coordinatorHook: { c in
+                                vm.coord = c
+                                c.onDeleteRows = { rows in confirmDelete(rows) }
+                                c.onPasteRows = { rows in paste(rows) }
+                                c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
+                              })
+                .id(vm.version)
+            navigator
+        }
+        .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
+        .onAppear { wire() }
+        .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
+    }
+
+    var navigator: some View {
+        HStack(spacing: 6) {
+            Text("Record:").font(.system(size: 11))
+            nbtn("backward.end.fill") { goto(0) }; nbtn("chevron.left") { goto(max(vm.selRow - 1, 0)) }
+            Text("\(max(vm.selRow, 0) + 1) of \(vm.total)").font(.system(size: 11)).frame(minWidth: 70)
+            nbtn("chevron.right") { goto(min(vm.selRow + 1, vm.total - 1)) }; nbtn("forward.end.fill") { goto(vm.total - 1) }
+            nbtn("plus.rectangle") { goto(vm.total) }
+            Divider().frame(height: 14)
+            Image(systemName: vm.filterText.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill").foregroundColor(vm.filterText.isEmpty ? .secondary : Theme.accent)
+            Text(vm.filterText.isEmpty ? "No Filter" : "Filtered").font(.system(size: 11)).onTapGesture { if !vm.filterText.isEmpty { vm.applyFilter("") } }
+            HStack(spacing: 3) { Image(systemName: "magnifyingglass").font(.system(size: 10)); TextField("Search", text: $vm.search, onCommit: { vm.applySearch(vm.search) }).textFieldStyle(.plain).font(.system(size: 11)).frame(width: 150) }
+                .padding(.horizontal, 4).frame(height: 18).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
+            Spacer()
+        }.padding(.horizontal, 6).frame(height: 24).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
+    }
+    func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).frame(width: 18, height: 16) }.buttonStyle(.plain) }
+    var findBar: some View {
+        HStack { Text("Find:"); TextField("", text: $findText, onCommit: { vm.applySearch(findText) }).frame(width: 220); Button("Find") { vm.applySearch(findText) }
+            Button("Clear") { findText = ""; vm.applySearch("") }; Button("Close") { showFind = false; vm.applySearch("") }; Spacer() }.padding(6).background(Theme.ribbonBody)
+    }
+
+    func goto(_ r: Int) {
+        guard let t = vm.coord?.table, vm.model.rowCount > 0 else { return }
+        let row = min(max(r, 0), vm.model.rowCount - 1); t.selectRowIndexes([row], byExtendingSelection: false); t.scrollRowToVisible(row)
+        vm.selRow = row
+    }
+    func confirmDelete(_ rows: [Int]) {
+        guard !rows.isEmpty else { return }
+        app.confirm("Microsoft Access Alternative", "You are about to delete \(rows.count) record(s).\n\nIf you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?") {
+            do { try vm.model.deleteRows(rows); vm.tick += 1 } catch { app.showError(error) }
+        }
+    }
+    func paste(_ rows: [[String]]) {
+        let fields = vm.model.td.def.fields.filter { $0.type != .autoNumber && $0.type != .calculated }
+        do {
+            try vm.project.db.transaction {
+                for r in rows { var vals: [String: String] = [:]; for (i, f) in fields.enumerated() where r.indices.contains(i) && !r[i].isEmpty { vals[f.name] = r[i] }
+                    try vm.model.td.insert(vals) }
+            }
+            vm.model.reload(); vm.tick += 1; app.statusText = "Pasted \(rows.count) record(s)"
+        } catch { app.showError(error, title: "Paste failed") }
+    }
+
+    func wire() {
+        controller.perform = { cmd in
+            DispatchQueue.main.async {
+                switch cmd {
+                case "sort.asc": vm.model.sortBy(col: vm.selCol, ascending: true); vm.tick += 1
+                case "sort.desc": vm.model.sortBy(col: vm.selCol, ascending: false); vm.tick += 1
+                case "sort.clear": vm.model.sortBy(col: 0, ascending: nil); vm.tick += 1
+                case "filter.selection": if vm.selRow >= 0, vm.selRow < vm.total { vm.filterBySelection(col: vm.selCol, row: vm.selRow, op: "=") } else { app.info("Select a cell first.") }
+                case "filter.advanced": showFilter = true
+                case "filter.toggle": vm.applyFilter("")
+                case "record.new": goto(vm.total)
+                case "record.delete": vm.coord?.deleteSelected()
+                case "record.refresh": vm.reload()
+                case "copy": vm.coord?.copySelection()
+                case "cut": vm.coord?.copySelection(); vm.coord?.clearSelectedCells()
+                case "paste": vm.coord?.paste()
+                case "find": showFind.toggle()
+                case let s where s.hasPrefix("filter:"): vm.applyFilter(String(s.dropFirst(7)))
+                case let s where s.hasPrefix("goto:"):
+                    switch s.dropFirst(5) { case "First": goto(0); case "Last": goto(vm.total - 1); case "Next": goto(vm.selRow + 1); case "Previous": goto(vm.selRow - 1); case "New": goto(vm.total); default: break }
+                case let s where s.hasPrefix("field.add:"): addField(String(s.dropFirst(10)))
+                case "field.delete": deleteField()
+                case "field.rename": renameField()
+                default: break
+                }
+            }
+        }
+    }
+
+    func addField(_ kind: String) {
+        let map: [String: FieldType] = ["Short Text": .shortText, "Long Text": .longText, "Number": .double, "Currency": .currency, "Date & Time": .dateTime, "Yes/No": .boolean, "Hyperlink": .hyperlink, "Attachment": .attachment]
+        guard let t = map[kind], let name = promptText("Add \(kind) field", "Field name:", initial: "Field\(vm.model.td.def.fields.count + 1)"), !name.isEmpty else { return }
+        var def = vm.model.td.def; def.fields.append(FieldDef(name: name, type: t))
+        do { try app.project?.alterTable(vm.table, to: def); vm.reload() } catch { app.showError(error) }
+    }
+    func deleteField() {
+        let fields = vm.model.td.def.fields; guard fields.indices.contains(vm.selCol), fields.count > 1 else { app.info("A table needs at least one field."); return }
+        let f = fields[vm.selCol]
+        app.confirm("Delete Field", "Delete field '\(f.name)' and all of its data? You can't undo this.", ok: "Delete") {
+            var def = vm.model.td.def; def.fields.remove(at: vm.selCol)
+            do { try app.project?.alterTable(vm.table, to: def); vm.reload() } catch { app.showError(error) }
+        }
+    }
+    func renameField() {
+        let fields = vm.model.td.def.fields; guard fields.indices.contains(vm.selCol) else { return }
+        let old = fields[vm.selCol].name
+        guard let n = promptText("Rename Field", initial: old), !n.isEmpty, n != old else { return }
+        var def = vm.model.td.def; def.fields[vm.selCol].name = n
+        do { try app.project?.alterTable(vm.table, to: def, renames: [old: n]); vm.reload() } catch { app.showError(error) }
+    }
+}
+
+struct FilterSheet: View {
+    @ObservedObject var vm: DatasheetVM
+    @Binding var isPresented: Bool
+    @State private var text = ""
+    @State private var error = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Advanced Filter").font(.headline)
+            Text("Enter a SQL condition (WHERE clause), e.g.  Total > 100 AND Country = 'UK'").font(.caption).foregroundColor(.secondary)
+            TextEditor(text: $text).font(.system(.body, design: .monospaced)).frame(width: 440, height: 90).border(Theme.ribbonBorder)
+            Text("Fields: " + vm.model.td.def.fields.map(\.name).joined(separator: ", ")).font(.caption).foregroundColor(.secondary)
+            if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
+            HStack { Spacer(); Button("Cancel") { isPresented = false }
+                Button("Apply Filter") {
+                    vm.applyFilter(text)
+                    if (try? vm.model.td.count()) == nil { error = "Invalid filter expression."; vm.applyFilter("") } else { isPresented = false }
+                }.keyboardShortcut(.defaultAction) }
+        }.padding(16).onAppear { text = vm.filterText }
+    }
+}

@@ -1,0 +1,376 @@
+import SwiftUI
+import AppKit
+import AccessKit
+
+struct BoundText: View {
+    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; let onCommit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        Group {
+            if multiline { TextEditor(text: $text).font(font).focused($focused).scrollContentBackground(.hidden) }
+            else { TextField("", text: $text).textFieldStyle(.plain).font(font).focused($focused).onSubmit { onCommit(text) } }
+        }
+        .onAppear { text = initial }.onChange(of: initial) { text = $0 }
+        .onChange(of: focused) { if !$0 { onCommit(text) } }
+        .disabled(!enabled)
+    }
+}
+
+/// Renders one control in Design/Layout (static) or live (bound) mode.
+struct ControlView: View {
+    let c: ControlDef
+    @ObservedObject var rt: FormRuntime
+    let live: Bool            // true: interactive bound control
+    let showData: Bool        // layout/live: show record values
+    let master: FormRuntime?
+
+    var fore: Color { Color(hexString: c.foreColor) }
+    var font: Font { .system(size: c.fontSize, weight: c.bold ? .bold : .regular) }
+
+    var body: some View {
+        let val = showData ? (c.field.hasPrefix("=") ? rt.evaluate(c.field) : rt.current(c.field)) : ""
+        Group {
+            switch c.type {
+            case .label: Text(c.caption).font(font).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            case .textBox:
+                if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
+                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
+                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? .topLeading : .leading).padding(.horizontal, 3) }
+            case .calculated: Text(showData ? rt.evaluate(c.field) : (c.field.isEmpty ? "=expression" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            case .button:
+                Button(c.caption.isEmpty ? "Button" : c.caption) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
+            case .checkBox:
+                HStack { Toggle("", isOn: Binding(get: { val.lowercased() == "yes" }, set: { if live { rt.commit(c.field, $0 ? "Yes" : "No", control: c) } })).labelsHidden().disabled(!live); Spacer() }.padding(.horizontal, 4)
+            case .comboBox:
+                if live { Picker("", selection: Binding(get: { val }, set: { rt.commit(c.field, $0, control: c) })) { Text("").tag(""); ForEach(rt.options(for: c), id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+                else { HStack { Text(showData ? val : c.field).font(font); Spacer(); Image(systemName: "chevron.down").font(.system(size: 9)) }.padding(.horizontal, 4) }
+            case .list:
+                let opts = rt.options(for: c)
+                ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(opts.isEmpty ? ["(row source)"] : opts, id: \.self) { o in Text(o).font(font).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading).background(o == val ? Theme.selectionBlue : Color.clear).onTapGesture { if live { rt.commit(c.field, o, control: c) } } } } }
+            case .optionGroup:
+                VStack(alignment: .leading, spacing: 2) { Text(c.caption).font(.system(size: 10, weight: .semibold)); ForEach(c.options.split(separator: ";").map(String.init), id: \.self) { o in
+                    HStack(spacing: 4) { Image(systemName: o == val ? "largecircle.fill.circle" : "circle").font(.system(size: 11)); Text(o).font(font) }.onTapGesture { if live { rt.commit(c.field, o, control: c) } } } }.padding(4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            case .datePicker:
+                if live { DatePicker("", selection: Binding(get: { DateParsing.date(val) ?? Date() }, set: { rt.commit(c.field, DateParsing.string($0), control: c) }), displayedComponents: .date).labelsHidden().datePickerStyle(.field) }
+                else { HStack { Text(showData ? val : "Date").font(font); Spacer(); Image(systemName: "calendar").font(.system(size: 10)) }.padding(.horizontal, 4) }
+            case .image:
+                if showData, !c.field.isEmpty, let d = rt.blob(c.field), let img = NSImage(data: d) { Image(nsImage: img).resizable().scaledToFit().onTapGesture(count: 2) { if live { pickImage() } } }
+                else if let img = NSImage(contentsOfFile: (c.caption as NSString).expandingTildeInPath) { Image(nsImage: img).resizable().scaledToFit() }
+                else { VStack { Image(systemName: "photo").font(.system(size: 22)); Text(live ? "Double-click to choose image" : "Image").font(.system(size: 9)) }.foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity).onTapGesture(count: 2) { if live && !c.field.isEmpty { pickImage() } } }
+            case .subform:
+                if live, let m = master { SubformView(c: c, master: m) } else { VStack { Image(systemName: "rectangle.split.2x1"); Text("Subform: \(c.subformName.isEmpty ? "(none)" : c.subformName)").font(.system(size: 10)) }.foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            case .tab:
+                let pages = c.options.split(separator: ";").map(String.init); let cur = rt.tabPage[c.id] ?? pages.first ?? ""
+                VStack(spacing: 0) { HStack(spacing: 1) { ForEach(pages, id: \.self) { p in Text(p).font(.system(size: 11)).padding(.horizontal, 10).padding(.vertical, 3).background(p == cur ? Color.white : Color(white: 0.9)).onTapGesture { rt.tabPage[c.id] = p } }; Spacer() }; Spacer() }
+            case .navigation:
+                HStack(spacing: 4) { ForEach([("backward.end.fill", "action:First"), ("chevron.left", "action:Prev"), ("chevron.right", "action:Next"), ("plus", "action:New"), ("trash", "action:Delete")], id: \.1) { ic, act in
+                    Button { if live { act == "action:First" ? rt.go(0) : rt.perform(act) } } label: { Image(systemName: ic).font(.system(size: 11)) }.buttonStyle(.bordered).allowsHitTesting(live) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(width: c.w, height: c.h)
+        .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: c.backColor))
+        .overlay(c.type == .label || c.type == .button || c.type == .navigation ? nil : Rectangle().stroke(Color(hexString: c.borderColor), lineWidth: 1))
+        .clipped().opacity(c.visible || !live ? 1 : 0).allowsHitTesting(live)
+    }
+    func pickImage() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK, let u = p.url, let d = try? Data(contentsOf: u) { rt.setBlob(c.field, d) }
+    }
+}
+
+extension DateParsing {
+    static func date(_ s: String) -> Date? { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.date(from: String(s.prefix(10))) }
+    static func string(_ d: Date) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d) }
+}
+
+struct SubformView: View {
+    let c: ControlDef; @ObservedObject var master: FormRuntime
+    @State private var model: TableGridModel?
+    @State private var key = ""
+    @State private var version = 0
+    var body: some View {
+        Group {
+            if let m = model { GridRepresentable(model: m, version: version, rowMarkers: true).id(version) } else { Text("Subform not configured").foregroundColor(.secondary) }
+        }.onAppear { rebuild() }.onChange(of: master.values) { _ in rebuild() }.onChange(of: master.idx) { _ in rebuild() }
+    }
+    func rebuild() {
+        guard let o = try? master.project.object(.form, c.subformName) else { model = nil; return }
+        let sf = FormDef.from(json: o.definition)
+        guard let td = try? TableData(project: master.project, table: sf.recordSource) else { model = nil; return }
+        let mv = master.current(c.linkMaster)
+        let k = "\(sf.recordSource)|\(mv)"; if k == key, model != nil { return }; key = k
+        if !c.linkChild.isEmpty { td.filter = master.isNew || mv.isEmpty ? "0" : "\(quoteIdent(c.linkChild)) = \(Double(mv) != nil ? mv : quoteLiteral(mv))" }
+        model = TableGridModel(td: td); version += 1
+    }
+}
+
+struct FormDocView: View {
+    @EnvironmentObject var app: AppState
+    let name: String; let controller: DocController; let design: Bool
+    @State private var def = FormDef()
+    @State private var rt: FormRuntime?
+    @State private var sel: Set<UUID> = []
+    @State private var loaded = false
+    @State private var layoutMode = false
+    @State private var showProps = true
+    @State private var showFields = true
+    @State private var showTabOrder = false
+
+    var body: some View {
+        Group {
+            if let rt = rt { if design { designer(rt) } else { runtime(rt) } } else { Color.white }
+        }.onAppear { load() }
+    }
+
+    func load() {
+        guard !loaded, let p = app.project else { return }; loaded = true
+        if let o = try? p.object(.form, name) { def = FormDef.from(json: o.definition) }
+        let r = FormRuntime(project: p, name: name, def: def, app: app); r.onError = { app.showError($0) }; rt = r
+        controller.save = { save() }
+        controller.refresh = { r.reload() }
+        controller.perform = { cmd in DispatchQueue.main.async { handle(cmd) } }
+        if !design { r.runEvent("OnOpen"); r.runEvent("OnLoad") }
+    }
+    func save() { try? app.project?.saveObject(.form, name: name, definition: def.json()); rt?.def = def; app.statusText = "Form '\(name)' saved."; app.navVersion += 1 }
+
+    // MARK: Form view
+    func runtime(_ rt: FormRuntime) -> some View {
+        VStack(spacing: 0) {
+            switch rt.def.defaultView {
+            case "Datasheet": if let td = rt.td { GridRepresentable(model: TableGridModel(td: td), version: 0) } else { Text("Datasheet requires a table record source.") }
+            case "Continuous Forms":
+                ScrollView { LazyVStack(spacing: 0) { ForEach(Array(rt.ids.enumerated()), id: \.offset) { i, _ in
+                    ContinuousRow(rt: rt, index: i).frame(height: contentHeight(rt.def)).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } } }.background(Color.white)
+            default:
+                ScrollView([.horizontal, .vertical]) { canvas(rt, live: true, showData: true).padding(20).frame(maxWidth: .infinity, alignment: .topLeading) }.background(Theme.docBg)
+            }
+            recordNavigator(rt)
+        }
+        .onDisappear { _ = rt.saveRecord(); rt.runEvent("OnClose") }
+    }
+    func contentHeight(_ d: FormDef) -> CGFloat { (d.controls.map { $0.y + $0.h }.max() ?? 40) + 8 }
+
+    func canvas(_ rt: FormRuntime, live: Bool, showData: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color(hexString: rt.def.backColor)
+            ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x, y: c.y) }
+        }.frame(width: rt.def.width, height: rt.def.height).shadow(color: .black.opacity(0.2), radius: 3)
+    }
+    func visibleControls(_ rt: FormRuntime) -> [ControlDef] {
+        rt.def.controls.filter { c in
+            guard !c.page.isEmpty else { return true }
+            guard let tab = rt.def.controls.first(where: { $0.type == .tab }) else { return true }
+            let pages = tab.options.split(separator: ";").map(String.init); return c.page == (rt.tabPage[tab.id] ?? pages.first ?? "")
+        }
+    }
+
+    func recordNavigator(_ rt: FormRuntime) -> some View {
+        HStack(spacing: 6) {
+            Text("Record:").font(.system(size: 11))
+            Button { rt.go(0) } label: { Image(systemName: "backward.end.fill") }.buttonStyle(.plain)
+            Button { rt.go(rt.idx - 1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain)
+            Text("\(rt.position) of \(rt.count)").font(.system(size: 11)).frame(minWidth: 70)
+            Button { rt.go(rt.idx + 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
+            Button { rt.go(rt.ids.count - 1) } label: { Image(systemName: "forward.end.fill") }.buttonStyle(.plain)
+            Button { rt.newRecord() } label: { Image(systemName: "plus.rectangle") }.buttonStyle(.plain).help("New record")
+            if rt.isNew { Button("Save Record") { rt.saveRecord() }.controlSize(.small) }
+            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). You can't undo this. Continue?", ok: "Delete") { rt.deleteRecord() } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+            Divider().frame(height: 14)
+            Text(rt.filter.isEmpty ? "No Filter" : "Filtered").font(.system(size: 11))
+            Spacer()
+        }.font(.system(size: 10)).padding(.horizontal, 8).frame(height: 24).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
+    }
+
+    // MARK: Design / Layout
+    func designer(_ rt: FormRuntime) -> some View {
+        HStack(spacing: 0) {
+            ScrollView([.horizontal, .vertical]) {
+                ZStack(alignment: .topLeading) {
+                    Color(hexString: def.backColor).frame(width: def.width, height: def.height)
+                        .overlay(layoutMode ? nil : GridDots().opacity(0.25))
+                        .contentShape(Rectangle()).onTapGesture { sel = [] }
+                        .onDrop(of: [.plainText], isTargeted: nil) { prov in
+                            _ = prov.first?.loadObject(ofClass: NSString.self) { s, _ in
+                                guard let f = s as? String, f.hasPrefix("field:") else { return }
+                                DispatchQueue.main.async { addBound(String(f.dropFirst(6))) } }
+                            return true }
+                    ForEach($def.controls) { $c in
+                        let id = c.id
+                        ControlView(c: c, rt: rt, live: false, showData: layoutMode, master: rt)
+                            .overlay(sel.contains(id) ? Rectangle().stroke(Color.accentColor, lineWidth: 2) : nil)
+                            .overlay(alignment: .bottomTrailing) { if sel.contains(id) { Rectangle().fill(Color.accentColor).frame(width: 8, height: 8).gesture(DragGesture().onChanged { v in c.w = max(20, snap(c.w + v.translation.width - 0)); c.h = max(14, snap(c.h + v.translation.height)) }.onEnded { _ in rt.def = def }) } }
+                            .offset(x: c.x, y: c.y)
+                            .gesture(DragGesture(minimumDistance: 2).onChanged { v in
+                                if !sel.contains(id) { sel = NSEvent.modifierFlags.contains(.shift) ? sel.union([id]) : [id] }
+                                if dragOrigin.isEmpty { for k in def.controls where sel.contains(k.id) { dragOrigin[k.id] = CGPoint(x: k.x, y: k.y) } }
+                                for i in def.controls.indices where sel.contains(def.controls[i].id) { if let o = dragOrigin[def.controls[i].id] { def.controls[i].x = max(0, snap(o.x + v.translation.width)); def.controls[i].y = max(0, snap(o.y + v.translation.height)) } }
+                            }.onEnded { _ in dragOrigin = [:]; rt.def = def })
+                            .onTapGesture { sel = NSEvent.modifierFlags.contains(.shift) ? (sel.contains(id) ? sel.subtracting([id]) : sel.union([id])) : [id] }
+                    }
+                }.padding(20)
+            }.background(Theme.docBg)
+            if showFields { fieldList.frame(width: 190) }
+            if showProps { PropertySheet(def: $def, sel: sel, rt: rt, app: app).frame(width: 290) }
+        }
+        .sheet(isPresented: $showTabOrder) { TabOrderSheet(def: $def, isPresented: $showTabOrder) }
+    }
+    @State private var dragOrigin: [UUID: CGPoint] = [:]
+    func snap(_ v: CGFloat) -> CGFloat { (v / 4).rounded() * 4 }
+
+    var fieldList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Field List").font(.system(size: 11, weight: .semibold)).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.navHeader)
+            Text(def.recordSource.isEmpty ? "No record source" : def.recordSource).font(.system(size: 10)).foregroundColor(.secondary).padding(.horizontal, 6)
+            ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(rt?.fields ?? []) { f in
+                Text(f.name).font(.system(size: 11)).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading).frame(height: 20).contentShape(Rectangle())
+                    .onTapGesture(count: 2) { addBound(f.name) }.onDrag { NSItemProvider(object: "field:\(f.name)" as NSString) } } } }
+            Text("Double-click or drag a field to add it").font(.system(size: 10)).foregroundColor(.secondary).padding(6)
+        }.background(Theme.navBg).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
+    }
+
+    func addBound(_ field: String) {
+        guard let f = rt?.fields.first(where: { $0.name == field }) else { return }
+        let y = (def.controls.map { $0.y + $0.h }.max() ?? 0) + 8
+        var type: ControlType = .textBox; if f.type == .boolean { type = .checkBox } else if f.type == .dateTime { type = .datePicker } else if f.type == .blob { type = .image }
+        let lbl = ControlDef(type: .label, name: "lbl\(field)", x: 20, y: y, w: 130, h: 24, caption: field + ":")
+        var c = ControlDef(type: type, name: "txt\(field)", x: 160, y: y, w: 200, h: 24, field: field); c.tabIndex = def.controls.count
+        def.controls += [lbl, c]; sel = [c.id]; def.height = max(def.height, y + 50)
+    }
+
+    func handle(_ cmd: String) {
+        switch cmd {
+        case "view.layout": layoutMode = true
+        case "view.design": layoutMode = false
+        case "form.fieldlist": showFields.toggle()
+        case "form.props": showProps.toggle()
+        case "form.taborder": showTabOrder = true
+        case "ctl.delete": def.controls.removeAll { sel.contains($0.id) }; sel = []
+        case let s where s.hasPrefix("ctl.add:"):
+            guard let t = ControlType(rawValue: String(s.dropFirst(8))) else { return }
+            let n = def.controls.filter { $0.type == t }.count + 1
+            var c = ControlDef(type: t, name: "\(t.rawValue.replacingOccurrences(of: " ", with: ""))\(n)", x: 40 + CGFloat(def.controls.count % 6) * 12, y: 40 + CGFloat(def.controls.count % 6) * 12, w: 160, h: 24)
+            switch t { case .label: c.caption = "Label\(n)"; case .button: c.caption = "Button\(n)"; c.w = 100; c.h = 28; case .subform, .list, .tab: c.w = 320; c.h = 140; if t == .tab { c.options = "Page1;Page2" }
+            case .optionGroup: c.options = "Option1;Option2"; c.h = 70; case .image: c.w = 100; c.h = 100; case .navigation: c.w = 200; c.h = 30; case .comboBox: c.rowSource = ""; default: break }
+            c.tabIndex = def.controls.count; def.controls.append(c); sel = [c.id]
+        case let s where s.hasPrefix("align.") || s.hasPrefix("size.") || s.hasPrefix("order."):
+            let items = def.controls.filter { sel.contains($0.id) }; guard let first = items.first else { return }
+            func each(_ f: (inout ControlDef) -> Void) { for i in def.controls.indices where sel.contains(def.controls[i].id) { f(&def.controls[i]) } }
+            switch s {
+            case "align.left": each { $0.x = first.x }; case "align.right": each { $0.x = first.x + first.w - $0.w }; case "align.top": each { $0.y = first.y }; case "align.bottom": each { $0.y = first.y + first.h - $0.h }
+            case "align.hcenter": each { $0.x = first.x + (first.w - $0.w) / 2 }; case "align.vcenter": each { $0.y = first.y + (first.h - $0.h) / 2 }
+            case "size.width": each { $0.w = first.w }; case "size.height": each { $0.h = first.h }
+            case "size.grid": each { $0.x = (($0.x) / 8).rounded() * 8; $0.y = (($0.y) / 8).rounded() * 8; $0.w = max(16, (($0.w) / 8).rounded() * 8); $0.h = max(16, (($0.h) / 8).rounded() * 8) }
+            case "order.front": let m = def.controls.filter { sel.contains($0.id) }; def.controls.removeAll { sel.contains($0.id) }; def.controls += m
+            case "order.back": let m = def.controls.filter { sel.contains($0.id) }; def.controls.removeAll { sel.contains($0.id) }; def.controls = m + def.controls
+            default: break }
+        default: break
+        }
+        rt?.def = def
+    }
+}
+
+struct ContinuousRow: View {
+    @ObservedObject var rt: FormRuntime; let index: Int
+    var body: some View {
+        // Each row temporarily binds the shared runtime to its record on tap; display uses a lightweight per-record snapshot.
+        let id = rt.ids[index]
+        let snap = (try? rt.project.db.query("SELECT * FROM \(quoteIdent(rt.def.recordSource)) WHERE rowid=?", [.int(id)]))
+        ZStack(alignment: .topLeading) {
+            Color(hexString: rt.def.backColor)
+            ForEach(rt.def.controls.filter { $0.type != .subform }) { c in
+                let v = snap.flatMap { s in s.columns.firstIndex(of: c.field).map { s.rows[0][$0].description } } ?? ""
+                Group {
+                    if c.type == .label { Text(c.caption).font(.system(size: c.fontSize)) } else if c.type == .button { Button(c.caption) { rt.go(index); rt.perform(c.onClick) }.buttonStyle(.bordered) }
+                    else { Text(v).font(.system(size: c.fontSize)).padding(.horizontal, 3).frame(width: c.w, height: c.h, alignment: .leading).border(Color(hexString: c.borderColor)) }
+                }.offset(x: c.x, y: c.y)
+            }
+        }.contentShape(Rectangle()).onTapGesture { rt.go(index) }.background(rt.idx == index ? Theme.selectionBlue.opacity(0.3) : Color.clear)
+    }
+}
+
+struct GridDots: View {
+    var body: some View { Canvas { ctx, size in
+        var x: CGFloat = 0; while x < size.width { var y: CGFloat = 0; while y < size.height { ctx.fill(Path(CGRect(x: x, y: y, width: 1, height: 1)), with: .color(.gray)); y += 16 }; x += 16 } } }
+}
+
+struct TabOrderSheet: View {
+    @Binding var def: FormDef; @Binding var isPresented: Bool
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Tab Order").font(.headline)
+            List {
+                ForEach(def.controls.indices.sorted { def.controls[$0].tabIndex < def.controls[$1].tabIndex }.filter { ![.label].contains(def.controls[$0].type) }, id: \.self) { i in
+                    HStack { Text(def.controls[i].name); Spacer(); Text("\(def.controls[i].tabIndex)").foregroundColor(.secondary)
+                        Button { shift(i, -1) } label: { Image(systemName: "arrow.up") }; Button { shift(i, 1) } label: { Image(systemName: "arrow.down") } }
+                }
+            }.frame(width: 380, height: 280)
+            HStack { Spacer(); Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction) }
+        }.padding(14)
+    }
+    func shift(_ i: Int, _ d: Int) {
+        let order = def.controls.indices.sorted { def.controls[$0].tabIndex < def.controls[$1].tabIndex }
+        guard let p = order.firstIndex(of: i), order.indices.contains(p + d) else { return }
+        let j = order[p + d]; let t = def.controls[i].tabIndex; def.controls[i].tabIndex = def.controls[j].tabIndex; def.controls[j].tabIndex = t
+    }
+}
+
+struct PropertySheet: View {
+    @Binding var def: FormDef; let sel: Set<UUID>; let rt: FormRuntime; let app: AppState
+    var idx: Int? { sel.count == 1 ? def.controls.firstIndex { $0.id == sel.first } : nil }
+    var macros: [String] { ((try? app.project?.objects(.macro)) ?? []).map(\.name) }
+    var scripts: [String] { ((try? app.project?.objects(.module)) ?? []).map(\.name) }
+    var forms: [String] { ((try? app.project?.objects(.form)) ?? []).map(\.name) }
+    var tables: [String] { ((try? app.project?.tableNames()) ?? []) + (((try? app.project?.objects(.query)) ?? []).map(\.name)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Property Sheet").font(.system(size: 11, weight: .semibold)).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.navHeader)
+            Text(idx.map { "\(def.controls[$0].type.rawValue): \(def.controls[$0].name)" } ?? (sel.count > 1 ? "\(sel.count) controls selected" : "Form")).font(.system(size: 11)).padding(6)
+            ScrollView { VStack(spacing: 2) { if let i = idx { controlProps(i) } else if sel.isEmpty { formProps } } .padding(.horizontal, 6) }
+        }.background(Theme.ribbonBody).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
+    }
+
+    func row<C: View>(_ l: String, @ViewBuilder _ c: () -> C) -> some View { HStack { Text(l).font(.system(size: 10.5)).frame(width: 100, alignment: .leading); c().font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) } }
+    func tf(_ b: Binding<String>) -> some View { TextField("", text: b).textFieldStyle(.roundedBorder) }
+    func num(_ b: Binding<Double>) -> some View { TextField("", value: b, formatter: { let f = NumberFormatter(); f.maximumFractionDigits = 1; return f }()).textFieldStyle(.roundedBorder) }
+    func actionPicker(_ b: Binding<String>) -> some View {
+        Picker("", selection: b) { Text("(none)").tag(""); Section("Macros") { ForEach(macros, id: \.self) { Text($0).tag("macro:\($0)") } }; Section("Scripts") { ForEach(scripts, id: \.self) { Text($0).tag("script:\($0)") } }
+            Section("Built-in") { ForEach(["Save", "New", "Delete", "Next", "Prev", "Close"], id: \.self) { Text("Record: \($0)").tag("action:\($0)") } } }.labelsHidden()
+    }
+
+    @ViewBuilder func controlProps(_ i: Int) -> some View {
+        let c = $def.controls[i]; let t = def.controls[i].type
+        row("Name") { tf(c.name) }
+        if [.label, .button, .optionGroup, .image].contains(t) { row("Caption") { tf(c.caption) } }
+        if [.textBox, .checkBox, .comboBox, .list, .optionGroup, .datePicker, .image, .calculated].contains(t) {
+            row("Control Source") { HStack { Picker("", selection: c.field) { Text("(unbound)").tag(""); ForEach(rt.fields.map(\.name), id: \.self) { Text($0).tag($0) } }.labelsHidden(); if t == .calculated || t == .textBox { TextField("=expr", text: c.field).textFieldStyle(.roundedBorder).frame(width: 60) } } } }
+        if t == .comboBox || t == .list { row("Row Source") { tf(c.rowSource) }; Text("Use  Table.Field  or  a;b;c").font(.system(size: 9)).foregroundColor(.secondary) }
+        if t == .optionGroup || t == .tab { row(t == .tab ? "Pages" : "Options") { tf(c.options) } }
+        if t == .subform { row("Source Object") { Picker("", selection: c.subformName) { Text("(none)").tag(""); ForEach(forms, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+            row("Link Child Fields") { tf(c.linkChild) }; row("Link Master Fields") { tf(c.linkMaster) } }
+        if t == .button { row("On Click") { actionPicker(c.onClick) } }
+        if t != .tab { row("Tab Page") { tf(c.page) } }
+        Divider()
+        row("Left") { num(c.x) }; row("Top") { num(c.y) }; row("Width") { num(c.w) }; row("Height") { num(c.h) }
+        row("Font Size") { num(c.fontSize) }; row("Bold") { Toggle("", isOn: c.bold).labelsHidden() }
+        row("Fore Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.foreColor) }, set: { c.wrappedValue.foreColor = $0.hexString() })).labelsHidden() }
+        row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.backColor) }, set: { c.wrappedValue.backColor = $0.hexString() })).labelsHidden() }
+        row("Border Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.borderColor) }, set: { c.wrappedValue.borderColor = $0.hexString() })).labelsHidden() }
+        if [.textBox, .comboBox, .datePicker].contains(t) { row("Validation Rule") { tf(c.validationRule) }; row("Validation Text") { tf(c.validationText) } }
+        row("Enabled") { Toggle("", isOn: c.enabled).labelsHidden() }; row("Visible") { Toggle("", isOn: c.visible).labelsHidden() }
+        row("Tab Index") { TextField("", value: c.tabIndex, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
+    }
+
+    @ViewBuilder var formProps: some View {
+        row("Record Source") { Picker("", selection: $def.recordSource) { Text("(none)").tag(""); ForEach(tables, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+            .onChange(of: def.recordSource) { _ in rt.def = def; rt.bindSource() }
+        row("Title") { tf($def.title) }
+        row("Default View") { Picker("", selection: $def.defaultView) { ForEach(["Single Form", "Continuous Forms", "Datasheet"], id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+        row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
+        row("Width") { num($def.width) }; row("Height") { num($def.height) }
+        row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }
+        row("Allow Edits") { Toggle("", isOn: $def.allowEdits).labelsHidden() }; row("Allow Additions") { Toggle("", isOn: $def.allowAdditions).labelsHidden() }; row("Allow Deletions") { Toggle("", isOn: $def.allowDeletions).labelsHidden() }
+        Divider(); Text("Event Procedures").font(.system(size: 10.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+        ForEach(["OnOpen", "OnLoad", "OnClose", "BeforeUpdate", "AfterUpdate", "OnChange"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
+    }
+}

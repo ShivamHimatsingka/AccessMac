@@ -28,6 +28,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var validationRule = "", validationText = ""
     public var tabIndex: Int = 0
     public var enabled = true, visible = true
+    public var page: String = ""             // tab page this control belongs to (parent Tab Control)
     public init(type: ControlType, name: String, x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24, caption: String = "", field: String = "") {
         self.type = type; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h; self.caption = caption; self.field = field
     }

@@ -53,7 +53,7 @@ public struct QueryDef: Codable, Equatable {
     func ref(_ f: QueryField) -> String { f.table.isEmpty ? f.field : "\(quoteIdent(f.table)).\(quoteIdent(f.field))" }
 
     /// Replace [Param] placeholders with ? and collect names in order.
-    static func bindParams(_ s: String) -> (String, [String]) {
+    public static func bindParams(_ s: String) -> (String, [String]) {
         var out = "", names: [String] = [], i = s.startIndex
         while i < s.endIndex {
             if s[i] == "[", let e = s[i...].firstIndex(of: "]") { names.append(String(s[s.index(after: i)..<e])); out += "?"; i = s.index(after: e) }

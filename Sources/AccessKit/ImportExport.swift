@@ -1,6 +1,7 @@
 import Foundation
 
-public struct ImportPreview { public var headers: [String]; public var rows: [[String]]; public var types: [FieldType] }
+public struct ImportPreview { public var headers: [String]; public var rows: [[String]]; public var types: [FieldType]
+    public init(headers: [String], rows: [[String]], types: [FieldType]) { self.headers = headers; self.rows = rows; self.types = types } }
 
 public enum CSV {
     public static func parse(_ text: String, delimiter: Character = ",") -> [[String]] {

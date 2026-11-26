@@ -1,0 +1,259 @@
+import SwiftUI
+import AppKit
+import AccessKit
+
+enum ValueFormat {
+    static func display(_ v: DBValue, _ f: FieldDef) -> String {
+        if v.isNull { return "" }
+        switch f.type {
+        case .boolean: return v.intValue == 0 ? "☐" : "☑"
+        case .currency:
+            guard let d = v.doubleValue else { return v.description }
+            let nf = NumberFormatter(); nf.numberStyle = .currency; nf.currencySymbol = "$"; return nf.string(from: NSNumber(value: d)) ?? v.description
+        case .decimal, .single, .double:
+            guard let d = v.doubleValue else { return v.description }
+            switch f.format.lowercased() {
+            case "fixed": return String(format: "%.2f", d)
+            case "standard": let nf = NumberFormatter(); nf.numberStyle = .decimal; nf.minimumFractionDigits = 2; nf.maximumFractionDigits = 2; return nf.string(from: NSNumber(value: d)) ?? v.description
+            case "percent": return String(format: "%.2f%%", d * 100)
+            case "scientific": return String(format: "%.2E", d)
+            default: return v.description
+            }
+        case .dateTime:
+            let s = v.description
+            switch f.format.lowercased() {
+            case "short date", "long date", "medium date":
+                let i = DateFormatter(); i.locale = Locale(identifier: "en_US_POSIX"); i.dateFormat = s.count > 10 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd"
+                guard let d = i.date(from: s) else { return s }
+                let o = DateFormatter(); o.dateStyle = f.format.lowercased() == "long date" ? .long : (f.format.lowercased() == "medium date" ? .medium : .short); return o.string(from: d)
+            default: return s
+            }
+        case .longText, .shortText, .hyperlink: return f.format == ">" ? v.description.uppercased() : (f.format == "<" ? v.description.lowercased() : v.description)
+        case .blob, .attachment: if case .blob(let d) = v { return "📎 \(d.count) bytes" }; return v.description
+        default: return v.description
+        }
+    }
+}
+
+protocol GridModel: AnyObject {
+    var columnTitles: [String] { get }
+    var rowCount: Int { get }
+    var editable: Bool { get }
+    func cell(_ row: Int, _ col: Int) -> String
+    func isBool(_ col: Int) -> Bool
+    func isNumeric(_ col: Int) -> Bool
+    func rawText(_ row: Int, _ col: Int) -> String
+    func set(row: Int, col: Int, text: String) throws
+    func sortBy(col: Int, ascending: Bool?)
+    func isNewRow(_ row: Int) -> Bool
+}
+
+/// Lazy, chunk-cached model over a table (handles 100k+ rows).
+final class TableGridModel: GridModel {
+    let td: TableData
+    private let chunkSize = 400
+    private var cache: [Int: (ids: [Int64], rows: [[DBValue]])] = [:]
+    private(set) var count = 0
+    var onEdit: ((Int64, String, String) -> Void)?   // for undo (rowid, field, old text)
+
+    init(td: TableData) { self.td = td; reload() }
+    func reload() { cache = [:]; count = (try? td.count()) ?? 0 }
+    var columnTitles: [String] { td.def.fields.map(\.name) }
+    var rowCount: Int { count + (editable ? 1 : 0) }
+    var editable: Bool { true }
+    func isNewRow(_ row: Int) -> Bool { row >= count }
+    func chunk(_ i: Int) -> (ids: [Int64], rows: [[DBValue]]) {
+        if let c = cache[i] { return c }
+        let c = (try? td.fetch(offset: i * chunkSize, limit: chunkSize)) ?? ([], [])
+        cache[i] = c; if cache.count > 40 { cache = cache.filter { abs($0.key - i) < 6 } }; return c
+    }
+    func rowid(_ row: Int) -> Int64? { guard row < count else { return nil }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.ids.indices.contains(i) ? c.ids[i] : nil }
+    func value(_ row: Int, _ col: Int) -> DBValue { guard row < count else { return .null }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.rows.indices.contains(i) ? c.rows[i][col] : .null }
+    func cell(_ row: Int, _ col: Int) -> String { row >= count ? "" : ValueFormat.display(value(row, col), td.def.fields[col]) }
+    func rawText(_ row: Int, _ col: Int) -> String { let v = value(row, col); if td.def.fields[col].type == .boolean { return v.isNull ? "" : (v.intValue == 0 ? "No" : "Yes") }; return v.description }
+    func isBool(_ col: Int) -> Bool { td.def.fields[col].type == .boolean }
+    func isNumeric(_ col: Int) -> Bool { td.def.fields[col].type.isNumeric }
+    func set(row: Int, col: Int, text: String) throws {
+        let f = td.def.fields[col]
+        if row >= count { _ = try td.insert([f.name: text]); reload(); return }
+        guard let id = rowid(row) else { return }
+        let old = rawText(row, col)
+        try td.update(rowid: id, field: f.name, text: text)
+        onEdit?(id, f.name, old)
+        cache[row / chunkSize] = nil
+    }
+    func sortBy(col: Int, ascending: Bool?) {
+        if let a = ascending { td.sorts = [SortSpec(field: td.def.fields[col].name, ascending: a)] } else { td.sorts = [] }
+        reload()
+    }
+    func deleteRows(_ rows: [Int]) throws { try td.delete(rowids: rows.compactMap { rowid($0) }); reload() }
+}
+
+/// Read-only model over a query result.
+final class ResultGridModel: GridModel {
+    var result: QueryResult; var order: [Int]
+    init(_ r: QueryResult) { result = r; order = Array(r.rows.indices) }
+    var columnTitles: [String] { result.columns }
+    var rowCount: Int { result.rows.count }
+    var editable: Bool { false }
+    func isNewRow(_ row: Int) -> Bool { false }
+    func cell(_ row: Int, _ col: Int) -> String { result.rows[order[row]][col].description }
+    func rawText(_ row: Int, _ col: Int) -> String { cell(row, col) }
+    func isBool(_ col: Int) -> Bool { false }
+    func isNumeric(_ col: Int) -> Bool { result.rows.prefix(50).contains { $0[col].doubleValue != nil && !($0[col].description.isEmpty) && { if case .text = $0[col] { return false }; return true }($0) } }
+    func set(row: Int, col: Int, text: String) throws {}
+    func sortBy(col: Int, ascending: Bool?) {
+        guard let a = ascending else { order = Array(result.rows.indices); return }
+        order.sort { l, r in
+            let x = result.rows[l][col], y = result.rows[r][col]
+            if let dx = x.doubleValue, let dy = y.doubleValue, !x.isNull, !y.isNull { return a ? dx < dy : dx > dy }
+            return a ? x.description.localizedCaseInsensitiveCompare(y.description) == .orderedAscending : x.description.localizedCaseInsensitiveCompare(y.description) == .orderedDescending
+        }
+    }
+}
+
+final class GridTableView: NSTableView {
+    var onDelete: (() -> Void)?; var onCopy: (() -> Void)?; var onPaste: (() -> Void)?; var onCut: (() -> Void)?
+    var menuProvider: ((Int, Int) -> NSMenu?)?
+    override func keyDown(with e: NSEvent) {
+        if e.keyCode == 51 || e.keyCode == 117, selectedRowIndexes.count > 0, currentEditor() == nil { onDelete?(); return }
+        super.keyDown(with: e)
+    }
+    @objc func copy(_ sender: Any?) { onCopy?() }
+    @objc func cut(_ sender: Any?) { onCut?() }
+    @objc func paste(_ sender: Any?) { onPaste?() }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let p = convert(event.locationInWindow, from: nil); let r = row(at: p), c = column(at: p)
+        if r >= 0, !selectedRowIndexes.contains(r) { selectRowIndexes([r], byExtendingSelection: false) }
+        return menuProvider?(r, c)
+    }
+}
+
+struct GridRepresentable: NSViewRepresentable {
+    let model: GridModel
+    var version: Int
+    var onSelect: (Int, Int) -> Void = { _, _ in }
+    var onError: (Error) -> Void = { _ in }
+    var coordinatorHook: ((GridCoordinator) -> Void)? = nil
+    var rowMarkers = true
+
+    func makeCoordinator() -> GridCoordinator { GridCoordinator() }
+    func makeNSView(context: Context) -> NSScrollView {
+        let sv = NSScrollView(); sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true; sv.borderType = .noBorder
+        let tv = GridTableView(); tv.allowsMultipleSelection = true; tv.allowsColumnReordering = true; tv.allowsColumnResizing = true
+        tv.rowHeight = 21; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
+        tv.gridColor = Theme.ns(0xD4D4D4); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
+        tv.columnAutoresizingStyle = .noColumnAutoresizing; tv.allowsColumnSelection = false; tv.focusRingType = .none
+        tv.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        tv.selectionHighlightStyle = .regular
+        let c = context.coordinator; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
+        tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
+        tv.menuProvider = { [weak c] r, col in c?.contextMenu(r, col) }
+        sv.documentView = tv; c.parent = self; c.rebuildColumns(); coordinatorHook?(c)
+        return sv
+    }
+    func updateNSView(_ sv: NSScrollView, context: Context) {
+        let c = context.coordinator; c.parent = self
+        if c.builtVersion != version { c.builtVersion = version; c.rebuildColumns() }
+        c.table?.reloadData()
+    }
+}
+
+final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    var parent: GridRepresentable!; weak var table: GridTableView?; var builtVersion = -1
+    var currentCol = 0
+    var model: GridModel { parent.model }
+    var extraMenu: ((Int, Int) -> [NSMenuItem])?
+    var onDeleteRows: (([Int]) -> Void)?
+    var onPasteRows: (([[String]]) -> Void)?
+    var onSortChanged: (() -> Void)?
+    var onFilterSelection: ((Int, Int, String) -> Void)?   // col, row, op
+
+    func rebuildColumns() {
+        guard let t = table else { return }
+        for c in t.tableColumns { t.removeTableColumn(c) }
+        if parent.rowMarkers { let m = NSTableColumn(identifier: .init("marker")); m.width = 22; m.minWidth = 22; m.maxWidth = 22; m.title = ""; m.resizingMask = []; t.addTableColumn(m) }
+        for (i, title) in model.columnTitles.enumerated() {
+            let c = NSTableColumn(identifier: .init("c\(i)")); c.title = title; c.width = max(90, CGFloat(title.count) * 9 + 30); c.minWidth = 40
+            c.sortDescriptorPrototype = NSSortDescriptor(key: "c\(i)", ascending: true); t.addTableColumn(c)
+        }
+        t.reloadData()
+    }
+    func colIndex(_ tc: NSTableColumn?) -> Int? { guard let id = tc?.identifier.rawValue, id.hasPrefix("c") else { return nil }; return Int(id.dropFirst()) }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { model.rowCount }
+    func tableView(_ tv: NSTableView, viewFor tc: NSTableColumn?, row: Int) -> NSView? {
+        guard let tc = tc else { return nil }
+        let id = NSUserInterfaceItemIdentifier("cell")
+        let f: NSTextField = (tv.makeView(withIdentifier: id, owner: nil) as? NSTextField) ?? {
+            let t = NSTextField(); t.identifier = id; t.isBordered = false; t.drawsBackground = false; t.font = Theme.nsFont; t.lineBreakMode = .byTruncatingTail; t.cell?.usesSingleLineMode = true; t.delegate = self; return t }()
+        if tc.identifier.rawValue == "marker" {
+            f.isEditable = false; f.alignment = .center; f.textColor = .secondaryLabelColor
+            f.stringValue = model.isNewRow(row) ? "✱" : (tv.selectedRow == row ? "▶" : ""); return f
+        }
+        guard let ci = colIndex(tc) else { return nil }
+        f.isEditable = model.editable; f.stringValue = model.cell(row, ci)
+        f.alignment = model.isBool(ci) ? .center : (model.isNumeric(ci) ? .right : .left)
+        f.textColor = model.isNewRow(row) ? .tertiaryLabelColor : .labelColor
+        return f
+    }
+    func tableViewSelectionDidChange(_ n: Notification) {
+        guard let t = table else { return }
+        parent.onSelect(t.selectedRow, currentCol)
+        t.reloadData(forRowIndexes: IndexSet(integersIn: 0..<t.numberOfRows), columnIndexes: IndexSet(integer: 0))
+    }
+    func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
+        guard let d = tv.sortDescriptors.first, let k = d.key, k.hasPrefix("c"), let ci = Int(k.dropFirst()) else { return }
+        model.sortBy(col: ci, ascending: d.ascending); tv.reloadData(); onSortChanged?()
+    }
+    @objc func clicked() {
+        guard let t = table else { return }
+        let col = t.clickedColumn, row = t.clickedRow
+        if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; parent.onSelect(row, ci)
+            if model.editable, model.isBool(ci), !model.isNewRow(row) {
+                let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") } }
+    }
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let f = obj.object as? NSTextField, let t = table else { return }
+        let row = t.row(for: f), col = t.column(for: f); guard row >= 0, col >= 0, let ci = colIndex(t.tableColumns[col]) else { return }
+        let new = f.stringValue
+        if new == model.cell(row, ci) { return }
+        commit(row: row, col: ci, text: new)
+    }
+    func commit(row: Int, col: Int, text: String) {
+        do { try model.set(row: row, col: col, text: text) } catch { parent.onError(error) }
+        table?.reloadData()
+        parent.onSelect(table?.selectedRow ?? -1, col)
+    }
+    func deleteSelected() { guard let t = table else { return }; onDeleteRows?(t.selectedRowIndexes.filter { !model.isNewRow($0) }) }
+    func clearSelectedCells() { guard let t = table, model.editable else { return }; for r in t.selectedRowIndexes where !model.isNewRow(r) { commit(row: r, col: currentCol, text: "") } }
+    func selectedText() -> String {
+        guard let t = table else { return "" }
+        return t.selectedRowIndexes.filter { !model.isNewRow($0) }.map { r in (0..<model.columnTitles.count).map { model.rawText(r, $0) }.joined(separator: "\t") }.joined(separator: "\n")
+    }
+    func copySelection() { let s = selectedText(); NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) }
+    func paste() {
+        guard model.editable, let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
+        onPasteRows?(s.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) })
+    }
+    func contextMenu(_ row: Int, _ col: Int) -> NSMenu? {
+        let m = NSMenu()
+        func add(_ t: String, _ sel: Selector) { let i = NSMenuItem(title: t, action: sel, keyEquivalent: ""); i.target = self; m.addItem(i) }
+        if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]) { currentCol = ci; ctxRow = row; ctxCol = ci
+            add("Equals “\(model.cell(row, ci).prefix(20))”", #selector(fEq)); add("Does Not Equal “\(model.cell(row, ci).prefix(20))”", #selector(fNe)); add("Contains “\(model.cell(row, ci).prefix(20))”", #selector(fHas)); m.addItem(.separator())
+            add("Sort A to Z", #selector(sAsc)); add("Sort Z to A", #selector(sDesc)); m.addItem(.separator()) }
+        if model.editable { add("Cut", #selector(doCut)); add("Copy", #selector(doCopy)); add("Paste", #selector(doPaste)); m.addItem(.separator()); add("Delete Record", #selector(doDelete)) } else { add("Copy", #selector(doCopy)) }
+        extraMenu?(row, col).forEach { m.addItem($0) }
+        return m
+    }
+    var ctxRow = 0, ctxCol = 0
+    @objc func fEq() { onFilterSelection?(ctxCol, ctxRow, "=") }
+    @objc func fNe() { onFilterSelection?(ctxCol, ctxRow, "<>") }
+    @objc func fHas() { onFilterSelection?(ctxCol, ctxRow, "contains") }
+    @objc func sAsc() { model.sortBy(col: ctxCol, ascending: true); table?.reloadData(); onSortChanged?() }
+    @objc func sDesc() { model.sortBy(col: ctxCol, ascending: false); table?.reloadData(); onSortChanged?() }
+    @objc func doCut() { copySelection(); clearSelectedCells() }
+    @objc func doCopy() { copySelection() }
+    @objc func doPaste() { paste() }
+    @objc func doDelete() { deleteSelected() }
+}

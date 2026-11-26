@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AccessMac",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     products: [
         .library(name: "AccessKit", targets: ["AccessKit"]),
         .executable(name: "AccessMac", targets: ["AccessMac"]),

@@ -260,6 +260,7 @@ public final class Project {
             try db.execute("DROP TABLE \(quoteIdent(name))")
             try db.execute("DELETE FROM _mx_fields WHERE tbl=?", [.text(name)])
             try db.execute("DELETE FROM _mx_tables WHERE name=?", [.text(name)])
+            try db.execute("DELETE FROM _mx_objects WHERE kind=? AND name=?", [.text(ObjectKind.table.rawValue), .text(name)])
             try db.execute("DELETE FROM _mx_relationships WHERE json LIKE ?", [.text("%\"childTable\":\"\(name)\"%")])
         }
     }
@@ -319,7 +320,8 @@ public final class Project {
     // MARK: saved objects (queries, forms, reports, macros, modules)
     public func objects(_ kind: ObjectKind) throws -> [DBObject] {
         if kind == .table {
-            return try tableNames().map { DBObject(id: 0, kind: .table, name: $0, folder: "", definition: "", modified: Date(timeIntervalSince1970: 0)) }
+            let folders = Dictionary(uniqueKeysWithValues: try db.query("SELECT name, folder FROM _mx_objects WHERE kind=?", [.text(ObjectKind.table.rawValue)]).rows.map { ($0[0].description, $0[1].description) })
+            return try tableNames().map { DBObject(id: 0, kind: .table, name: $0, folder: folders[$0] ?? "", definition: "", modified: Date(timeIntervalSince1970: 0)) }
         }
         return try db.query("SELECT id,kind,name,folder,definition,modified FROM _mx_objects WHERE kind=? ORDER BY name COLLATE NOCASE", [.text(kind.rawValue)]).rows.map {
             DBObject(id: $0[0].intValue ?? 0, kind: kind, name: $0[2].description, folder: $0[3].description, definition: $0[4].description, modified: Date(timeIntervalSince1970: $0[5].doubleValue ?? 0))
@@ -354,6 +356,10 @@ public final class Project {
         try saveObject(kind, name: copy, definition: o.definition, folder: o.folder)
     }
     public func setFolder(_ kind: ObjectKind, _ name: String, folder: String) throws {
+        if kind == .table {
+            try db.execute("INSERT INTO _mx_objects(kind,name,folder,definition,modified) VALUES(?,?,?,'',?) ON CONFLICT(kind,name) DO UPDATE SET folder=excluded.folder", [.text(kind.rawValue), .text(name), .text(folder), .real(Date().timeIntervalSince1970)])
+            return
+        }
         try db.execute("UPDATE _mx_objects SET folder=? WHERE kind=? AND name=?", [.text(folder), .text(kind.rawValue), .text(name)])
     }
 }

@@ -1,0 +1,55 @@
+import SwiftUI
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ n: Notification) {
+        NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { NSApp.windows.first?.isMovableByWindowBackground = false }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+}
+
+@main
+struct AccessMacApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @StateObject var state = AppState()
+
+    var body: some Scene {
+        WindowGroup("Access Alternative") {
+            ContentView().environmentObject(state).frame(minWidth: 1000, minHeight: 640)
+                .onOpenURL { state.open(url: $0) }
+                .onAppear { state.handleLaunchArguments() }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1360, height: 860)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Database…") { state.newDatabase() }.keyboardShortcut("n")
+                Button("Open Database…") { state.openDatabase() }.keyboardShortcut("o")
+                Button("New Sample Database…") { state.newSampleDatabase() }
+                Menu("Open Recent") { ForEach(state.recent, id: \.self) { u in Button(u.lastPathComponent) { state.open(url: u) } } }
+                Divider()
+                Button("Close Database") { state.closeDatabase() }
+            }
+            CommandGroup(replacing: .saveItem) { Button("Save") { state.saveActive() }.keyboardShortcut("s") }
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { state.undo() }.keyboardShortcut("z")
+                Button("Redo") { state.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            CommandMenu("Database") {
+                Button("Run") { state.command("run") }.keyboardShortcut("r")
+                Button("Find…") { state.command("find") }.keyboardShortcut("f")
+                Button("Find and Replace…") { state.command("replace") }.keyboardShortcut("h", modifiers: [.command, .option])
+                Divider()
+                Button("Relationships") { state.command("tools.relationships") }
+                Button("Compact & Repair") { state.command("tools.compact") }
+                Button("Back Up…") { state.command("tools.backup") }
+                Button("Documenter") { state.command("tools.documenter") }
+                Divider()
+                Button("Design View") { state.command("view.design") }.keyboardShortcut("e", modifiers: [.command])
+                Button("Datasheet View") { state.command("view.datasheet") }.keyboardShortcut("d", modifiers: [.command, .option])
+            }
+            CommandGroup(after: .appSettings) { Button("Settings…") { state.sheet = .prefs }.keyboardShortcut(",") }
+        }
+    }
+}

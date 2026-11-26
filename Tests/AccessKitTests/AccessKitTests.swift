@@ -325,4 +325,21 @@ final class AccessKitTests: XCTestCase {
         measure { _ = try? td.fetch(offset: 40_000, limit: 500) }
         td.sorts = [SortSpec(field: "Total")]; XCTAssertEqual(try td.fetch(limit: 100).rows.count, 100)
     }
+
+    func testSampleDatabaseEndToEnd() throws {
+        let p = try SampleDatabase.create(at: dir.appendingPathComponent("sample.macdb"))
+        XCTAssertEqual(try p.tableNames().count, 4)
+        XCTAssertEqual(try p.relationships().count, 3)
+        for k in [ObjectKind.query, .form, .report, .macro, .module] { XCTAssertFalse(try p.objects(k).isEmpty, "\(k)") }
+        // saved query runs
+        let q = try JSONDecoder().decode(QueryDef.self, from: Data(try p.object(.query, "Revenue by Country")!.definition.utf8))
+        let r = try QueryRunner(project: p).run(q); XCTAssertEqual(r.rows.count, 7)
+        // report from the sample renders
+        let rep = ReportDef.from(json: try p.object(.report, "Products by Category")!.definition)
+        XCTAssertGreaterThan(try ReportEngine.renderPDF(project: p, report: rep, to: dir.appendingPathComponent("p.pdf")), 0)
+        // referential integrity holds on the sample (cannot delete a customer with orders)
+        XCTAssertThrowsError(try p.db.execute("DELETE FROM Customers WHERE CustomerID=1"))
+        XCTAssertEqual(try DatabaseTools(project: p).integrityCheck(), ["ok"])
+        XCTAssertEqual(ObjectKind.query.singular, "Query")
+    }
 }

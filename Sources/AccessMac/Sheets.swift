@@ -1,0 +1,223 @@
+import SwiftUI
+import AppKit
+import AccessKit
+
+struct SheetHost: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+    let kind: AppState.SheetKind
+    var body: some View {
+        Group {
+            switch kind {
+            case .importWizard(let u): ImportWizard(url: u)
+            case .exportDialog(let t): ExportDialog(table: t)
+            case .findReplace(let t): FindReplaceSheet(table: t)
+            case .documenter: TextReport(title: "Database Documenter") { try DatabaseTools(project: $0).documentation() }
+            case .stats: StatsSheet()
+            case .integrity: TextReport(title: "Integrity Check") { p in
+                let r = try DatabaseTools(project: p).integrityCheck(); return r == ["ok"] ? "✓ Database integrity check passed. No problems found." : r.joined(separator: "\n") }
+            case .dependencies(let t): TextReport(title: "Object Dependencies: \(t)") { p in let d = try DatabaseTools(project: p).dependencies(of: t); return d.isEmpty ? "Nothing depends on '\(t)'." : d.joined(separator: "\n") }
+            case .indexes(let t): IndexSheet(table: t)
+            case .duplicates(let t): DuplicatesSheet(table: t)
+            case .planner: PlannerSheet()
+            case .prefs: PrefsSheet()
+            default: Text("Not available")
+            }
+        }.overlay(alignment: .bottomTrailing) { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).padding(12) }
+    }
+}
+
+struct TextReport: View {
+    @EnvironmentObject var app: AppState
+    let title: String; let body_: (Project) throws -> String
+    @State private var text = ""
+    init(title: String, _ b: @escaping (Project) throws -> String) { self.title = title; body_ = b }
+    var body: some View {
+        VStack(alignment: .leading) { Text(title).font(.headline)
+            ScrollView { Text(text).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.padding(6).background(Color.white).border(Theme.ribbonBorder)
+            HStack { Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+                Button("Save…") { let s = NSSavePanel(); s.nameFieldStringValue = "\(title).md"; if s.runModal() == .OK, let u = s.url { try? text.write(to: u, atomically: true, encoding: .utf8) } }; Spacer() }.padding(.bottom, 34)
+        }.padding(14).frame(width: 720, height: 520).onAppear { do { text = try body_(app.project!) } catch { text = "Error: \(error)" } }
+    }
+}
+
+struct StatsSheet: View {
+    @EnvironmentObject var app: AppState
+    @State private var stats: [TableStats] = []; @State private var size: Int64 = 0
+    var body: some View {
+        VStack(alignment: .leading) { Text("Database Statistics").font(.headline)
+            Text("File size: \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))  •  Tables: \(stats.count)  •  Total records: \(stats.reduce(0) { $0 + $1.rows })")
+            Table(stats.map { StatRow(s: $0) }) { TableColumn("Table", value: \.name); TableColumn("Records") { Text("\($0.s.rows)") }; TableColumn("Fields") { Text("\($0.s.fields)") }; TableColumn("Indexes") { Text("\($0.s.indexes)") } }.frame(height: 300)
+            Spacer().frame(height: 34)
+        }.padding(14).frame(width: 560, height: 460).onAppear { if let p = app.project { let t = DatabaseTools(project: p); stats = (try? t.statistics()) ?? []; size = t.fileSize() } }
+    }
+    struct StatRow: Identifiable { let s: TableStats; var id: String { s.name }; var name: String { s.name } }
+}
+
+struct IndexSheet: View {
+    @EnvironmentObject var app: AppState; let table: String
+    @State private var idx: [(name: String, unique: Bool, columns: [String])] = []
+    @State private var name = ""; @State private var col = ""; @State private var unique = false
+    var fields: [String] { (try? app.project?.loadTable(table).fields.map(\.name)) ?? [] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { Text("Indexes: \(table)").font(.headline)
+            List { ForEach(idx, id: \.name) { i in HStack { Text(i.name); Spacer(); Text(i.columns.joined(separator: ", ")).foregroundColor(.secondary); if i.unique { Text("unique").font(.caption) }
+                if !i.name.hasPrefix("sqlite_autoindex") { Button(role: .destructive) { try? DatabaseTools(project: app.project!).dropIndex(i.name); load() } label: { Image(systemName: "trash") }.buttonStyle(.plain) } } } }.frame(height: 220)
+            HStack { TextField("Index name", text: $name).frame(width: 150); Picker("Field", selection: $col) { ForEach(fields, id: \.self) { Text($0).tag($0) } }.frame(width: 190); Toggle("Unique", isOn: $unique)
+                Button("Create") { do { try DatabaseTools(project: app.project!).createIndex(table: table, name: name.isEmpty ? "ix_\(table)_\(col)" : name, columns: [col], unique: unique); name = ""; load() } catch { app.showError(error) } } }
+            Spacer().frame(height: 30)
+        }.padding(14).frame(width: 600, height: 400).onAppear { load(); col = fields.first ?? "" }
+    }
+    func load() { idx = (try? DatabaseTools(project: app.project!).indexes(table: table)) ?? [] }
+}
+
+struct DuplicatesSheet: View {
+    @EnvironmentObject var app: AppState; let table: String
+    @State private var chosen: Set<String> = []; @State private var groups: [DuplicateGroup] = []; @State private var ran = false
+    var fields: [String] { (try? app.project?.loadTable(table).fields.map(\.name)) ?? [] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { Text("Find Duplicates: \(table)").font(.headline)
+            Text("Choose the fields that must match:").font(.caption)
+            ScrollView { VStack(alignment: .leading) { ForEach(fields, id: \.self) { f in Toggle(f, isOn: Binding(get: { chosen.contains(f) }, set: { if $0 { chosen.insert(f) } else { chosen.remove(f) } })) } } }.frame(height: 110).border(Theme.ribbonBorder)
+            Button("Find") { groups = (try? DatabaseTools(project: app.project!).findDuplicates(table: table, fields: fields.filter { chosen.contains($0) })) ?? []; ran = true }.disabled(chosen.isEmpty)
+            List(Array(groups.enumerated()), id: \.offset) { _, g in HStack { Text(g.values.map(\.description).joined(separator: "  |  ")); Spacer(); Text("×\(g.count)").foregroundColor(.red) } }.frame(height: 160)
+            if ran { Text("\(groups.count) duplicate group(s) found.").font(.caption) }
+            Spacer().frame(height: 30)
+        }.padding(14).frame(width: 560, height: 470)
+    }
+}
+
+struct PlannerSheet: View {
+    @EnvironmentObject var app: AppState
+    @State private var sql = "SELECT * FROM "; @State private var plan = ""; @State private var timing = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { Text("Performance Analyzer (query plan)").font(.headline)
+            TextEditor(text: $sql).font(.system(.body, design: .monospaced)).frame(height: 100).border(Theme.ribbonBorder)
+            HStack { Button("Analyze") { run() }; Text(timing).font(.caption).foregroundColor(.secondary) }
+            ScrollView { Text(plan).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }.padding(6).background(Color.white).border(Theme.ribbonBorder).frame(height: 160)
+            Text("“SCAN” means a full table scan — consider adding an index on the filtered/joined fields (Database Tools ▸ Indexes).").font(.caption).foregroundColor(.secondary)
+            Spacer().frame(height: 30)
+        }.padding(14).frame(width: 640, height: 460)
+    }
+    func run() {
+        guard let p = app.project else { return }
+        do { plan = try DatabaseTools(project: p).queryPlan(sql).joined(separator: "\n"); let r = try QueryRunner(project: p).execute(sql: sql); timing = "\(r.rows.count) rows in \(String(format: "%.2f", r.elapsed * 1000)) ms" } catch { plan = "\(error)" }
+    }
+}
+
+struct FindReplaceSheet: View {
+    @EnvironmentObject var app: AppState; @Environment(\.dismiss) var dismiss
+    let table: String
+    @State private var find = ""; @State private var rep = ""; @State private var field = ""; @State private var matchCase = false
+    var fields: [String] { (try? app.project?.loadTable(table).fields.filter { [.shortText, .longText, .hyperlink].contains($0.type) }.map(\.name)) ?? [] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { Text("Find and Replace").font(.headline)
+            Grid(alignment: .leading) { GridRow { Text("Find What:"); TextField("", text: $find).frame(width: 240) }; GridRow { Text("Replace With:"); TextField("", text: $rep).frame(width: 240) }
+                GridRow { Text("Look In:"); Picker("", selection: $field) { Text("All text fields").tag(""); ForEach(fields, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 240) } }
+            Toggle("Match Case", isOn: $matchCase)
+            HStack { Spacer(); Button("Replace All") {
+                app.confirm("Replace All", "Replace all occurrences of “\(find)” with “\(rep)” in \(table)? This can't be undone.", ok: "Replace") {
+                    do { let n = try TableData(project: app.project!, table: table).findReplace(find: find, replace: rep, field: field.isEmpty ? nil : field, matchCase: matchCase); app.openDocRefresh(table); app.info("Replaced in \(n) record(s).") } catch { app.showError(error) } } }.disabled(find.isEmpty) }
+            Spacer().frame(height: 30)
+        }.padding(16).frame(width: 440, height: 250)
+    }
+}
+
+struct ImportWizard: View {
+    @EnvironmentObject var app: AppState; @Environment(\.dismiss) var dismiss
+    let url: URL
+    @State private var preview: ImportPreview?; @State private var hasHeader = true
+    @State private var table = ""; @State private var append = false; @State private var existing = ""
+    @State private var err = ""
+    var ext: String { url.pathExtension.lowercased() }
+    var delim: Character { ext == "tsv" ? "\t" : "," }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Import: \(url.lastPathComponent)").font(.headline)
+            if ["csv", "tsv", "txt"].contains(ext) { Toggle("First row contains field names", isOn: $hasHeader).onChange(of: hasHeader) { _ in load() }
+                Picker("Delimiter", selection: Binding(get: { delimChoice }, set: { delimChoice = $0; load() })) { Text("Comma").tag(","); Text("Tab").tag("\t"); Text("Semicolon").tag(";") }.pickerStyle(.segmented).frame(width: 280) }
+            Picker("Destination", selection: $append) { Text("New table").tag(false); Text("Append to existing table").tag(true) }.pickerStyle(.segmented).frame(width: 320)
+            if append { Picker("Table", selection: $existing) { ForEach((try? app.project?.tableNames()) ?? [], id: \.self) { Text($0).tag($0) } }.frame(width: 300) } else { TextField("New table name", text: $table).frame(width: 300) }
+            if let p = preview {
+                Text("Preview (detected types shown under field names). Fields are matched to the destination by name when appending.").font(.caption).foregroundColor(.secondary)
+                ScrollView([.horizontal, .vertical]) { Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 2) {
+                    GridRow { ForEach(Array(p.headers.enumerated()), id: \.offset) { _, h in Text(h).bold() } }
+                    GridRow { ForEach(Array(p.types.enumerated()), id: \.offset) { _, t in Text(t.rawValue).font(.caption).foregroundColor(.blue) } }
+                    Divider()
+                    ForEach(Array(p.rows.prefix(25).enumerated()), id: \.offset) { _, r in GridRow { ForEach(Array(p.headers.indices), id: \.self) { i in Text(r.indices.contains(i) ? r[i] : "").lineLimit(1) } } } }.padding(6) }.background(Color.white).border(Theme.ribbonBorder).frame(height: 230)
+            }
+            if !err.isEmpty { Text(err).foregroundColor(.red).font(.caption) }
+            HStack { Spacer(); Button("Cancel") { dismiss() }; Button("Import") { doImport() }.keyboardShortcut(.defaultAction).disabled(table.isEmpty && !append) }
+        }.padding(16).frame(width: 720, height: 560).onAppear { table = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: " ", with: "_"); existing = ((try? app.project?.tableNames()) ?? []).first ?? ""; delimChoice = ext == "tsv" ? "\t" : ","; load() }
+    }
+    @State private var delimChoice = ","
+    func load() {
+        err = ""
+        do {
+            switch ext {
+            case "xlsx": let rows = try ImportExport.readXLSX(url: url); guard let h = rows.first else { return }
+                let n = h.count; let body = Array(rows.dropFirst()); preview = ImportPreview(headers: h, rows: Array(body.prefix(25)), types: (0..<n).map { i in TypeDetector.detect(body.map { $0.indices.contains(i) ? $0[i] : "" }) })
+            case "json":
+                let arr = (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]]) ?? []; var h: [String] = []; for o in arr { for k in o.keys.sorted() where !h.contains(k) { h.append(k) } }
+                let body = arr.map { o in h.map { "\(o[$0] ?? "")" } }; preview = ImportPreview(headers: h, rows: Array(body.prefix(25)), types: (0..<h.count).map { i in TypeDetector.detect(body.map { $0[i] }) })
+            default: preview = try ImportExport.previewDelimited(url: url, delimiter: Character(delimChoice), hasHeader: hasHeader)
+            }
+        } catch { err = "\(error)"; preview = nil }
+    }
+    func doImport() {
+        guard let p = app.project else { return }
+        let t = append ? existing : table
+        do {
+            let n: Int
+            switch ext {
+            case "xlsx":
+                if append { let rows = try ImportExport.readXLSX(url: url); let h = rows[0]; let td = try TableData(project: p, table: t); n = try p.db.transaction { var c = 0; for r in rows.dropFirst() { var v: [String: String] = [:]; for (i, name) in h.enumerated() where r.indices.contains(i) && !r[i].isEmpty && td.def.fields.contains(where: { $0.name == name }) { v[name] = r[i] }; try td.insert(v); c += 1 }; return c } }
+                else { n = try ImportExport.importXLSX(project: p, url: url, table: t) }
+            case "json": n = try ImportExport.importJSON(project: p, url: url, table: t)
+            default:
+                if append { let pv = try ImportExport.previewDelimited(url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, limit: 1); let td = try TableData(project: p, table: t)
+                    var map: [Int: String] = [:]; for (i, h) in pv.headers.enumerated() where td.def.fields.contains(where: { $0.name.lowercased() == h.lowercased() }) { map[i] = td.def.fields.first { $0.name.lowercased() == h.lowercased() }!.name }
+                    guard !map.isEmpty else { err = "No field names in the file match the destination table."; return }
+                    n = try ImportExport.importDelimited(project: p, url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, table: t, createTable: false, mapping: map) }
+                else { n = try ImportExport.importDelimited(project: p, url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, table: t) }
+            }
+            app.navVersion += 1; app.openDocRefresh(t); dismiss(); app.info("Imported \(n) record(s) into '\(t)'.", title: "Import")
+        } catch { err = (error as? DBError)?.message ?? "\(error)" }
+    }
+}
+
+struct ExportDialog: View {
+    @EnvironmentObject var app: AppState; @Environment(\.dismiss) var dismiss
+    @State var table: String
+    @State private var fmt = "export.csv"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { Text("Export").font(.headline)
+            Picker("Table", selection: $table) { ForEach((try? app.project?.tableNames()) ?? [], id: \.self) { Text($0).tag($0) } }.frame(width: 320)
+            Picker("Format", selection: $fmt) { Text("Text / CSV").tag("export.csv"); Text("Tab-separated").tag("export.tsv"); Text("Excel (.xlsx)").tag("export.xlsx"); Text("JSON").tag("export.json"); Text("SQLite database (whole project)").tag("export.sqlite") }.frame(width: 320)
+            HStack { Spacer(); Button("Cancel") { dismiss() }; Button("Export…") { go() }.keyboardShortcut(.defaultAction) }
+        }.padding(16).frame(width: 400, height: 200).onAppear { fmt = app.exportFormat; if table.isEmpty { table = ((try? app.project?.tableNames()) ?? []).first ?? "" } }
+    }
+    func go() {
+        guard let p = app.project else { return }
+        let ext = String(fmt.dropFirst(7)); let sp = NSSavePanel(); sp.nameFieldStringValue = fmt == "export.sqlite" ? "\(p.url.deletingPathExtension().lastPathComponent).sqlite" : "\(table).\(ext)"
+        guard sp.runModal() == .OK, let u = sp.url else { return }
+        do {
+            switch ext { case "csv": try ImportExport.exportDelimited(project: p, table: table, to: u); case "tsv": try ImportExport.exportDelimited(project: p, table: table, to: u, delimiter: "\t")
+            case "xlsx": try ImportExport.exportXLSX(project: p, table: table, to: u); case "json": try ImportExport.exportJSON(project: p, table: table, to: u); default: try ImportExport.exportSQLite(project: p, to: u) }
+            dismiss(); app.info("Exported to \(u.lastPathComponent).", title: "Export")
+        } catch { app.showError(error) }
+    }
+}
+
+struct PrefsSheet: View {
+    @AppStorage("autoSaveDesign") var autoSave = false
+    @AppStorage("confirmDeletes") var confirmDeletes = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { Text("Application Settings").font(.headline)
+            Toggle("Confirm before deleting records and objects", isOn: $confirmDeletes)
+            Text("Datasheet edits are committed immediately. Design changes (tables, forms, queries, reports, macros) are saved with ⌘S. The app follows the macOS light/dark appearance.").font(.caption).foregroundColor(.secondary)
+            Text("Version 0.1 (development) — see docs/STATUS.md for what is and isn't implemented.").font(.caption)
+            Spacer().frame(height: 30)
+        }.padding(16).frame(width: 460, height: 220)
+    }
+}

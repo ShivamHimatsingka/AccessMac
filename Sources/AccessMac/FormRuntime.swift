@@ -1,0 +1,155 @@
+import SwiftUI
+import AppKit
+import AccessKit
+
+extension Color {
+    init(hexString: String) {
+        var v: UInt64 = 0; Scanner(string: hexString.replacingOccurrences(of: "#", with: "")).scanHexInt64(&v)
+        self.init(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
+    }
+    func hexString() -> String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .black
+        return String(format: "#%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+}
+
+/// Live, data-bound record navigation + editing for a form (or subform).
+final class FormRuntime: ObservableObject {
+    let project: Project
+    @Published var def: FormDef
+    @Published var ids: [Int64] = []
+    @Published var idx = 0
+    @Published var values: [String: String] = [:]
+    @Published var isNew = false
+    @Published var pending: [String: String] = [:]     // unsaved values on a new record
+    @Published var filter = ""
+    @Published var tabPage: [UUID: String] = [:]
+    var td: TableData?
+    var readOnlyRows: QueryResult?
+    let name: String
+    weak var app: AppState?
+    var onError: (Error) -> Void = { _ in }
+
+    init(project: Project, name: String, def: FormDef, app: AppState?) {
+        self.project = project; self.def = def; self.name = name; self.app = app
+        bindSource()
+    }
+    var fields: [FieldDef] { td?.def.fields ?? (readOnlyRows?.columns.map { FieldDef(name: $0, type: .shortText) } ?? []) }
+    var editable: Bool { td != nil && def.allowEdits }
+    var count: Int { ids.count + (isNew ? 1 : 0) }
+    var position: Int { isNew ? ids.count + 1 : (ids.isEmpty ? 0 : idx + 1) }
+
+    func bindSource() {
+        td = nil; readOnlyRows = nil
+        guard !def.recordSource.isEmpty else { return }
+        if (try? project.tableNames().contains(def.recordSource)) == true {
+            td = try? TableData(project: project, table: def.recordSource)
+        } else if let o = try? project.object(.query, def.recordSource) {
+            readOnlyRows = try? QueryRunner(project: project).run(QueryDefBox.from(o.definition))
+        }
+        reload()
+    }
+
+    func reload(keep: Int64? = nil) {
+        if let td = td {
+            td.filter = [filter, def.filter].filter { !$0.isEmpty }.joined(separator: " AND ")
+            td.sorts = def.orderBy.isEmpty ? [] : [SortSpec(field: def.orderBy)]
+            ids = (try? td.fetch(offset: 0, limit: 5000).ids) ?? []
+        } else if let r = readOnlyRows { ids = Array(0..<Int64(r.rows.count)) }
+        if let k = keep, let i = ids.firstIndex(of: k) { idx = i } else { idx = min(idx, max(ids.count - 1, 0)) }
+        if !isNew { loadCurrent() }
+    }
+
+    func loadCurrent() {
+        values = [:]
+        guard ids.indices.contains(idx) else { return }
+        if let td = td {
+            let id = ids[idx]
+            if let r = try? project.db.query("SELECT \(td.def.fields.map { quoteIdent($0.name) }.joined(separator: ",")) FROM \(quoteIdent(td.table)) WHERE rowid=?", [.int(id)]).rows.first {
+                for (i, f) in td.def.fields.enumerated() {
+                    if f.type == .boolean { values[f.name] = r[i].isNull ? "" : (r[i].intValue == 0 ? "No" : "Yes") }
+                    else if case .blob = r[i] { values[f.name] = "" } else { values[f.name] = r[i].description }
+                }
+            }
+        } else if let rs = readOnlyRows, rs.rows.indices.contains(idx) { for (i, c) in rs.columns.enumerated() { values[c] = rs.rows[idx][i].description } }
+        syncHost()
+    }
+    func syncHost() { app?.formValues = values.merging(pending) { $1 } }
+
+    func blob(_ field: String) -> Data? {
+        guard let td = td, ids.indices.contains(idx), !isNew else { return nil }
+        if case .blob(let d)? = try? project.db.scalar("SELECT \(quoteIdent(field)) FROM \(quoteIdent(td.table)) WHERE rowid=?", [.int(ids[idx])]) { return d }
+        return nil
+    }
+    func setBlob(_ field: String, _ d: Data) {
+        guard let td = td, ids.indices.contains(idx) else { return }
+        try? project.db.execute("UPDATE \(quoteIdent(td.table)) SET \(quoteIdent(field))=? WHERE rowid=?", [.blob(d), .int(ids[idx])]); objectWillChange.send()
+    }
+
+    // MARK: editing
+    func current(_ field: String) -> String { isNew ? (pending[field] ?? "") : (values[field] ?? "") }
+
+    /// Commit one field. Existing records are updated immediately (validated); new records buffer until saved.
+    func commit(_ field: String, _ text: String, control: ControlDef? = nil) {
+        guard editable else { return }
+        if current(field) == text { return }
+        if let c = control, !c.validationRule.isEmpty, !text.isEmpty {
+            let (sql, names) = QueryDef.bindParams(c.validationRule.replacingOccurrences(of: "[\(field)]", with: "?"))
+            let ok = (try? project.db.scalar("SELECT \(sql)", (names.isEmpty ? [Double(text) != nil ? DBValue.real(Double(text)!) : .text(text)] : []))) 
+            if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); objectWillChange.send(); return }
+        }
+        runEvent("BeforeUpdate")
+        if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); return }
+        do { try td?.update(rowid: ids[idx], field: field, text: text); loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
+        catch { onError(error); objectWillChange.send() }
+    }
+    /// Inserts a pending new record.
+    @discardableResult func saveRecord() -> Bool {
+        guard isNew, let td = td else { return true }
+        if pending.isEmpty { isNew = false; reload(); return true }
+        do { let id = try td.insert(pending); isNew = false; pending = [:]; reload(keep: id); runEvent("AfterUpdate"); return true } catch { onError(error); return false }
+    }
+    func newRecord() { guard def.allowAdditions, td != nil else { return }; if isNew, !saveRecord() { return }; isNew = true; pending = [:]; values = [:]
+        for f in fields where !f.defaultValue.isEmpty { /* defaults applied by DB on insert */ }; syncHost() }
+    func deleteRecord() {
+        guard def.allowDeletions, let td = td else { return }
+        if isNew { isNew = false; pending = [:]; reload(); return }
+        guard ids.indices.contains(idx) else { return }
+        do { try td.delete(rowids: [ids[idx]]); reload() } catch { onError(error) }
+    }
+    func go(_ i: Int) {
+        if isNew { guard saveRecord() else { return } }
+        guard !ids.isEmpty else { return }; idx = min(max(i, 0), ids.count - 1); loadCurrent()
+    }
+    func applyFilter(_ f: String) { filter = f; reload() }
+
+    // MARK: events / actions
+    func runEvent(_ ev: String) { if let a = def.events[ev], !a.isEmpty { perform(a) } }
+    func perform(_ action: String) {
+        guard let app = app else { return }
+        if action.hasPrefix("macro:") { do { try MacroEngine(project: project, host: app).run(named: String(action.dropFirst(6))) } catch { onError(error) } }
+        else if action.hasPrefix("script:") { do { try app.runScript(String(action.dropFirst(7))) } catch { onError(error) } }
+        else {
+            switch action { case "action:Save": saveRecord(); case "action:New": newRecord(); case "action:Delete": deleteRecord(); case "action:Next": go(idx + 1); case "action:Prev": go(idx - 1)
+            case "action:Close": app.closeTabs { $0 == .form(name) }; default: break }
+        }
+    }
+
+    /// Evaluates "=[Qty]*[Price]" style expressions through SQLite with bound values.
+    func evaluate(_ expr: String) -> String {
+        var e = expr; if e.hasPrefix("=") { e.removeFirst() }
+        var sql = "", params: [DBValue] = [], i = e.startIndex
+        let all = values.merging(pending) { $1 }
+        while i < e.endIndex {
+            if e[i] == "[", let end = e[i...].firstIndex(of: "]") { let k = String(e[e.index(after: i)..<end]); let v = all[k] ?? ""; sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : (v.isEmpty ? .null : .text(v))); i = e.index(after: end) }
+            else { sql.append(e[i]); i = e.index(after: i) }
+        }
+        return (try? project.db.scalar("SELECT \(sql)", params).description) ?? "#Error"
+    }
+    func options(for c: ControlDef) -> [String] {
+        let src = c.rowSource
+        if src.contains(";") || !src.contains(".") { return src.split(separator: ";").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        let p = src.split(separator: ".", maxSplits: 1).map(String.init)
+        return ((try? project.db.query("SELECT DISTINCT \(quoteIdent(p[1])) FROM \(quoteIdent(p[0])) WHERE \(quoteIdent(p[1])) IS NOT NULL ORDER BY 1 LIMIT 500").rows) ?? []).map { $0[0].description }
+    }
+}
