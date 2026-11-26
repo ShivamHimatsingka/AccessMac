@@ -23,6 +23,7 @@ public class AccessBridge {
             switch (a[0]) {
                 case "inspect": inspect(a[1]); break;
                 case "rows": rows(a[1], a[2]); break;
+                case "dumpall": dumpAll(a[1], a[2]); break;
                 case "write": write(a[1], a[2]); break;
                 default: System.err.println("unknown command " + a[0]); System.exit(2);
             }
@@ -50,7 +51,11 @@ public class AccessBridge {
     }
 
     static void inspect(String file) throws IOException {
-        try (Database db = open(file, true)) {
+        try (Database db = open(file, true)) { System.out.println(inspectJson(db)); }
+    }
+
+    static String inspectJson(Database db) throws IOException {
+        {
             StringBuilder o = new StringBuilder("{\"format\":" + js(String.valueOf(db.getFileFormat())) + ",\"tables\":[");
             boolean first = true;
             for (String name : new TreeSet<>(db.getTableNames())) {
@@ -96,7 +101,31 @@ public class AccessBridge {
                 }
             } catch (Exception e) { /* some files expose no relationship catalog */ }
             o.append("],\"foreign\":").append(foreignObjects(db)).append("}");
-            System.out.println(o);
+            return o.toString();
+        }
+    }
+
+    /** One JVM launch: writes schema.json, names.txt and one escaped-TSV file per table into DIR. */
+    static void dumpAll(String file, String dir) throws IOException {
+        Files.createDirectories(Paths.get(dir));
+        try (Database db = open(file, true)) {
+            Files.write(Paths.get(dir, "schema.json"), inspectJson(db).getBytes(StandardCharsets.UTF_8));
+            StringBuilder names = new StringBuilder(); int i = 0;
+            for (String name : new TreeSet<>(db.getTableNames())) {
+                Table t = db.getTable(name);
+                String fn = "t_" + (i++) + ".tsv";
+                names.append(fn).append('\t').append(esc(name)).append('\n');
+                try (PrintStream out = new PrintStream(new BufferedOutputStream(new FileOutputStream(Paths.get(dir, fn).toFile()), 1 << 16), false, "UTF-8")) {
+                    List<String> hdr = new ArrayList<>(); for (Column c : t.getColumns()) hdr.add(esc(c.getName()));
+                    out.print(String.join("\t", hdr)); out.print("\n");
+                    for (Row r : t) {
+                        StringBuilder b = new StringBuilder(); boolean f = true;
+                        for (Column c : t.getColumns()) { if (!f) b.append('\t'); f = false; Object v; try { v = r.get(c.getName()); } catch (Exception e) { v = null; } b.append(cell(v)); }
+                        out.print(b); out.print("\n");
+                    }
+                }
+            }
+            Files.write(Paths.get(dir, "names.txt"), names.toString().getBytes(StandardCharsets.UTF_8));
         }
     }
     static String describe(Column c) { try { Object d = c.getProperties().getValue(PropertyMap.DESCRIPTION_PROP); return d == null ? "" : d.toString(); } catch (Exception e) { return ""; } }

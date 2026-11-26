@@ -17,6 +17,8 @@ final class AccessAlert {
     @discardableResult
     func runModal() -> NSApplication.ModalResponse {
         if titles.isEmpty { titles = ["OK"] }
+        NSLog("ACCESSALERT: %@ — %@", messageText, informativeText)
+        if ProcessInfo.processInfo.environment["ACCESSMAC_AUTOMATION"] != nil { return .alertFirstButtonReturn }   // automation: never block on dialogs
         var result = NSApplication.ModalResponse.alertFirstButtonReturn
         let view = AccessAlertView(title: messageText, message: informativeText, style: alertStyle, buttons: titles, accessory: accessoryView) { idx in
             result = NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + idx)

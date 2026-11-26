@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    override init() { super.init(); UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false, "ApplePersistenceIgnoreState": true]) }   // no window restoration / crash-restore prompt
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async { NSApp.windows.first?.isMovableByWindowBackground = false }

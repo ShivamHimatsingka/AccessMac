@@ -245,10 +245,27 @@ final class AppState: ObservableObject, MacroHost {
         case .module: let n = uniq("Script"); try? p.saveObject(.module, name: n, definition: "// @permissions read\n// Scripts run in a sandbox: only db, app and console are available.\nconsole.log(db.tables().join(', '));\n"); navVersion += 1; openDoc(.module(n))
         }
     }
+    /// Like Access's Create ▸ Form: the generated form also embeds a datasheet of each related (child) table.
+    func autoForm(for table: String) -> FormDef? {
+        guard let p = project, let d = try? p.loadTable(table) else { return nil }
+        var f = FormDef.generate(for: d)
+        var y = f.height + 4
+        for r in ((try? p.relationships()) ?? []) where r.parentTable == table && r.childTable != table && ProcessInfo.processInfo.environment["ACCESSMAC_NOSUB"] == nil {
+            let subName = "\(r.childTable) Subform"
+            if (try? p.object(.form, subName)) == nil, let cd = try? p.loadTable(r.childTable) {
+                var sub = FormDef.generate(for: cd); sub.title = subName; sub.defaultView = "Datasheet"; sub.showHeader = false
+                try? p.saveObject(.form, name: subName, definition: sub.json())
+            }
+            var sc = ControlDef(type: .subform, name: "sub\(r.childTable)", x: 20, y: y, w: 920, h: 190); sc.subformName = subName; sc.linkChild = r.childField; sc.linkMaster = r.parentField
+            f.controls.append(sc); y += 200
+        }
+        f.height = max(f.height, y + 10)
+        return f
+    }
     func createFormForTable(_ table: String) {
-        guard let p = project, let d = try? p.loadTable(table) else { return }
+        guard let p = project, let f = autoForm(for: table) else { return }
         var n = "\(table) Form"; var i = 2; let ex = ((try? p.objects(.form)) ?? []).map(\.name); while ex.contains(n) { n = "\(table) Form \(i)"; i += 1 }
-        try? p.saveObject(.form, name: n, definition: FormDef.generate(for: d).json()); navVersion += 1; openDoc(.form(n))
+        try? p.saveObject(.form, name: n, definition: f.json()); navVersion += 1; openDoc(.form(n))
     }
     func createReportForTable(_ table: String) {
         guard let p = project, let d = try? p.loadTable(table) else { return }

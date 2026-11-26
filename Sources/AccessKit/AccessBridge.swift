@@ -92,7 +92,21 @@ public enum AccessBridge {
     }
 
     public static func importFile(project: Project, url: URL) throws -> ImportResult {
-        let schemaData = try run(["inspect", url.path])
+        // One Java launch dumps the schema and every table to files (JVM start-up dominates the cost otherwise).
+        let dumpDir = FileManager.default.temporaryDirectory.appendingPathComponent("accessdump-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dumpDir) }
+        try run(["dumpall", url.path, dumpDir.path])
+        var tableFiles: [String: URL] = [:]
+        if let names = try? String(contentsOf: dumpDir.appendingPathComponent("names.txt"), encoding: .utf8) {
+            for line in names.split(separator: "\n") { let p = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false); if p.count == 2, let n = unescape(String(p[1])) { tableFiles[n] = dumpDir.appendingPathComponent(String(p[0])) } }
+        }
+        func readTable(_ u: URL, _ table: String) throws -> (header: [String], rows: [[String?]]) {
+            guard let f = tableFiles[table], let text = try? String(contentsOf: f, encoding: .utf8) else { return ([], []) }
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init); if lines.last == "" { lines.removeLast() }
+            guard let h = lines.first else { return ([], []) }
+            return (h.split(separator: "\t", omittingEmptySubsequences: false).map { unescape(String($0)) ?? "" }, lines.dropFirst().map { $0.split(separator: "\t", omittingEmptySubsequences: false).map { unescape(String($0)) } })
+        }
+        let schemaData = try Data(contentsOf: dumpDir.appendingPathComponent("schema.json"))
         guard let schema = try JSONSerialization.jsonObject(with: schemaData) as? [String: Any], let allTables = schema["tables"] as? [[String: Any]] else { throw DBError("Could not read the Access schema.") }
         let tables = allTables.filter { !(($0["name"] as? String ?? "").hasPrefix(metaPrefix)) }
         let metaNames = Set(allTables.compactMap { $0["name"] as? String }.filter { $0.hasPrefix(metaPrefix) })
@@ -147,8 +161,7 @@ public enum AccessBridge {
         try project.db.execute("PRAGMA foreign_keys = OFF")
         defer { _ = try? project.db.execute("PRAGMA foreign_keys = ON") }
         for t in pending {
-            let data = try run(["rows", url.path, t.access])
-            let text = String(decoding: data, as: UTF8.self)
+            let text = tableFiles[t.access].flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
             var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             if lines.last == "" { lines.removeLast() }
             guard lines.count > 0 else { continue }

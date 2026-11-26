@@ -12,7 +12,7 @@ struct ReportDocView: View {
     @EnvironmentObject var app: AppState
     let name: String; let controller: DocController
     @State private var def = ReportDef()
-    @State private var preview = true
+    @State private var mode = 0     // 0 Layout View, 1 Print Preview, 2 Design View
     @State private var pdfURL: URL?
     @State private var pdfVersion = 0
     @State private var pages = 0
@@ -26,14 +26,54 @@ struct ReportDocView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                HStack { Picker("", selection: $preview) { Text("Design View").tag(false); Text("Print Preview").tag(true) }.pickerStyle(.segmented).frame(width: 240).labelsHidden()
-                    Spacer(); if preview { Text("\(pages) page(s)").font(.system(size: 11)).foregroundColor(.secondary) } }.padding(6).background(Theme.ribbonBody)
-                if preview { PDFPreview(url: pdfURL, version: pdfVersion) } else { designSchematic }
+                HStack(spacing: 0) {
+                    ForEach([("Layout View", 0), ("Print Preview", 1), ("Design View", 2)], id: \.1) { t, v in
+                        Text(t).font(.system(size: 12)).foregroundColor(Theme.text).padding(.horizontal, 12).frame(height: 24)
+                            .background(mode == v ? Color.white : Color.clear).overlay(alignment: .bottom) { if mode == v { Rectangle().fill(Theme.accent).frame(height: 2) } }
+                            .contentShape(Rectangle()).onTapGesture { mode = v }
+                    }
+                    Spacer(); if mode == 1 { Text("\(pages) page(s)").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.trailing, 8) }
+                }.frame(height: 26).background(Theme.docBg)
+                switch mode { case 1: PDFPreview(url: pdfURL, version: pdfVersion); case 2: designSchematic; default: layoutView }
             }
             props.frame(width: 300)
         }
         .onAppear { load() }
-        .onChange(of: preview) { if $0 { render() } }
+        .onChange(of: mode) { if $0 == 1 { render() } }
+    }
+
+    /// Access-style Report Layout view: grey-blue header band (icon, title, date/time), plain column headers, bordered detail cells.
+    var layoutView: some View {
+        let scale: CGFloat = 1.7
+        let lines = (try? ReportEngine.layout(project: app.project!, report: def)) ?? []
+        let totalW = def.columns.reduce(CGFloat(0)) { $0 + CGFloat($1.width) * scale } + 24
+        let df = DateFormatter(); df.dateFormat = "EEEE, MMMM d, yyyy"; let tf = DateFormatter(); tf.dateFormat = "h:mm:ss a"
+        return ScrollView([.vertical, .horizontal]) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 14) {
+                    Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 13)).foregroundColor(Color(hex: 0x3A8F4F)).frame(width: 36, height: 26).background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75)))
+                    Text(def.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80))
+                    Spacer()
+                    if def.showDate { VStack(alignment: .trailing, spacing: 2) { Text(df.string(from: Date())).font(.system(size: 12)); Text(tf.string(from: Date())).font(.system(size: 12)) }.foregroundColor(Color(hex: 0x3E5A80)) }
+                }.padding(.horizontal, 16).frame(width: totalW, height: 56).background(Color(hex: 0xD5DBE6))
+                HStack(spacing: 0) { ForEach(def.columns) { c in Text(c.header).font(.system(size: 12)).foregroundColor(Color(hex: 0x595959)).padding(.horizontal, 5).frame(width: CGFloat(c.width) * scale, alignment: c.align == "right" ? .trailing : .leading) } }
+                    .padding(.horizontal, 12).frame(height: 28)
+                Rectangle().fill(Color(white: 0.75)).frame(width: totalW, height: 1)
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+                    switch l.kind {
+                    case .groupHeader: Text(l.cells.first ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(Color(hex: 0x3E5A80)).padding(.horizontal, 16).frame(width: totalW, height: 30, alignment: .leading)
+                    case .detail:
+                        HStack(spacing: 0) { ForEach(Array(def.columns.enumerated()), id: \.offset) { ci, c in
+                            Text(l.cells[ci]).font(.system(size: 12)).foregroundColor(l.colors.indices.contains(ci) ? (l.colors[ci].map { Color(hexString: $0) } ?? Theme.text) : Theme.text)
+                                .padding(.horizontal, 5).padding(.top, 4).frame(width: CGFloat(c.width) * scale, height: 30, alignment: c.align == "right" ? .topTrailing : .topLeading)
+                                .background(i % 2 == 0 ? Color.white : Color(hex: 0xF2F2F2)).overlay(Rectangle().stroke(Color(white: 0.82), lineWidth: 1)) } }.padding(.horizontal, 12)
+                    case .groupFooter, .grandTotal:
+                        HStack(spacing: 0) { ForEach(Array(def.columns.enumerated()), id: \.offset) { ci, c in Text(l.cells[ci]).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 5).frame(width: CGFloat(c.width) * scale, height: 28, alignment: c.align == "right" ? .trailing : .leading) } }
+                            .padding(.horizontal, 12).overlay(alignment: .top) { Rectangle().fill(Color(white: 0.6)).frame(height: 1).padding(.horizontal, 12) }
+                    }
+                }
+            }.padding(.bottom, 20)
+        }.defaultScrollAnchor(.topLeading).background(Color.white)
     }
 
     // band schematic like Access's report Design view
@@ -89,7 +129,7 @@ struct ReportDocView: View {
                     Image(systemName: "xmark.circle").onTapGesture { def.conditional.removeAll { $0.id == c.id } } }
             }
             Button { if let f = def.columns.first { def.conditional.append(ConditionalFormat(field: f.field, op: ">", value: "0", color: "#D00000")) } } label: { Label("Add Rule", systemImage: "plus") }
-            HStack { Button("Refresh Preview") { render(); preview = true }; Button("Export PDF…") { exportPDF() }; Button("Print…") { printIt() } }.padding(.top, 8)
+            HStack { Button("Refresh Preview") { render(); mode = 1 }; Button("Export PDF…") { exportPDF() }; Button("Print…") { printIt() } }.padding(.top, 8)
         }.padding(10) }.background(Theme.ribbonBody).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
     }
     func row<C: View>(_ l: String, @ViewBuilder _ c: () -> C) -> some View { HStack { Text(l).font(.system(size: 11)).frame(width: 90, alignment: .leading); c().font(.system(size: 11)) } }
@@ -102,8 +142,8 @@ struct ReportDocView: View {
         controller.refresh = { loadFields(); render() }
         controller.perform = { cmd in DispatchQueue.main.async {
             switch cmd {
-            case "report.preview": render(); preview = true
-            case "report.group": preview = false
+            case "report.preview": render(); mode = 1
+            case "report.group": mode = 2
             case "report.addcol": addColumn()
             case "report.delcol": _ = def.columns.popLast()
             case "report.cond": if let f = def.columns.first { def.conditional.append(ConditionalFormat(field: f.field, op: ">", value: "0", color: "#D00000")) }

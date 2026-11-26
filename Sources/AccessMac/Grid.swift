@@ -116,12 +116,16 @@ final class ResultGridModel: GridModel {
 }
 
 /// Access-style column header: white, left-aligned text, ▾ arrow, yellow when it is the selected column.
+/// NOTE: NSCell copies are raw ivar copies, so this class must hold only plain value types / unmanaged references
+/// (a Swift closure or weak ref here is over-released when AppKit copies/destroys the cell).
 final class AccessHeaderCell: NSTableHeaderCell {
-    var isSelectedColumn: () -> Bool = { false }
+    var coord: Unmanaged<GridCoordinator>?
+    var colIndex = -1
     var showArrow = true
     var italic = false
+    var isSelectedColumn: Bool { guard colIndex >= 0, let c = coord?.takeUnretainedValue() else { return false }; return c.currentCol == colIndex && c.model.editable }
     override func draw(withFrame f: NSRect, in v: NSView) {
-        (isSelectedColumn() ? Theme.ns(0xFFE367) : NSColor.white).setFill(); f.fill()
+        (isSelectedColumn ? Theme.ns(0xFFE367) : NSColor.white).setFill(); f.fill()
         Theme.ns(0xD4D4D4).setFill()
         NSRect(x: f.maxX - 1, y: f.minY, width: 1, height: f.height).fill(); NSRect(x: f.minX, y: f.maxY - 1, width: f.width, height: 1).fill()
         let font = italic ? NSFontManager.shared.convert(NSFont.systemFont(ofSize: 12), toHaveTrait: .italicFontMask) : NSFont.systemFont(ofSize: 12)
@@ -167,6 +171,7 @@ struct GridRepresentable: NSViewRepresentable {
     var version: Int
     var onSelect: (Int, Int) -> Void = { _, _ in }
     var onError: (Error) -> Void = { _ in }
+    var hiddenColumns: Set<String> = []
     var addColumn = false
     var onClickToAdd: ((NSView) -> Void)? = nil
     var coordinatorHook: ((GridCoordinator) -> Void)? = nil
@@ -208,17 +213,17 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         for c in t.tableColumns { t.removeTableColumn(c) }
         if parent.rowMarkers {
             let m = NSTableColumn(identifier: .init("marker")); m.width = 22; m.minWidth = 22; m.maxWidth = 22; m.resizingMask = []
-            let h = AccessHeaderCell(textCell: ""); h.showArrow = false; h.isSelectedColumn = { false }; m.headerCell = h; t.addTableColumn(m)
+            let h = AccessHeaderCell(textCell: ""); h.showArrow = false; m.headerCell = h; t.addTableColumn(m)
         }
         for (i, title) in model.columnTitles.enumerated() {
             let c = NSTableColumn(identifier: .init("c\(i)")); c.width = max(72, CGFloat(title.count) * 6.6 + 26); c.minWidth = 40
-            let h = AccessHeaderCell(textCell: title); h.isSelectedColumn = { [weak self] in self?.currentCol == i && (self?.model.editable ?? false) }
-            c.headerCell = h
+            let h = AccessHeaderCell(textCell: title); h.coord = Unmanaged.passUnretained(self); h.colIndex = i
+            c.headerCell = h; c.isHidden = parent.hiddenColumns.contains(title)
             c.sortDescriptorPrototype = NSSortDescriptor(key: "c\(i)", ascending: true); t.addTableColumn(c)
         }
         if parent.addColumn {
             let c = NSTableColumn(identifier: .init("add")); c.width = 110; c.minWidth = 80
-            let h = AccessHeaderCell(textCell: "Click to Add"); h.showArrow = true; h.italic = true; h.isSelectedColumn = { false }; c.headerCell = h; t.addTableColumn(c)
+            let h = AccessHeaderCell(textCell: "Click to Add"); h.showArrow = true; h.italic = true; c.headerCell = h; t.addTableColumn(c)
         }
         t.reloadData()
         if model.editable, t.numberOfRows > 1, t.selectedRow < 0 { t.selectRowIndexes([0], byExtendingSelection: false); parent.onSelect(0, 0) }   // Access selects the first record

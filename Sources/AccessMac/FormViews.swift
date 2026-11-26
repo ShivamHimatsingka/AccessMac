@@ -90,7 +90,7 @@ struct SubformView: View {
     @State private var version = 0
     var body: some View {
         Group {
-            if let m = model { GridRepresentable(model: m, version: version, rowMarkers: true).id(version) } else { Text("Subform not configured").foregroundColor(.secondary) }
+            if let m = model { GridRepresentable(model: m, version: version, hiddenColumns: c.linkChild.isEmpty ? [] : [c.linkChild], rowMarkers: true).id(version) } else { Text("Subform not configured").foregroundColor(.secondary) }
         }.onAppear { rebuild() }.onChange(of: master.values) { _ in rebuild() }.onChange(of: master.idx) { _ in rebuild() }
     }
     func rebuild() {
@@ -166,8 +166,8 @@ struct FormDocView: View {
         let d = rt.def; let gutter: CGFloat = d.recordSelectors ? 24 : 0; let hh: CGFloat = d.showHeader ? CGFloat(d.headerHeight) : 0
         return ZStack(alignment: .topLeading) {
             Color(hexString: d.backColor)
-            if d.showHeader { headerBand(d, width: CGFloat(d.width) + gutter) }
-            if d.recordSelectors { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7)).foregroundColor(.black).offset(x: 9, y: hh + 16) }
+            if d.showHeader && ProcessInfo.processInfo.environment["NOHDR"] == nil { headerBand(d, width: CGFloat(d.width) + gutter) }
+            if d.recordSelectors && ProcessInfo.processInfo.environment["NOSEL"] == nil { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7)).foregroundColor(.black).offset(x: 9, y: hh + 16) }
             ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x + gutter, y: c.y + hh) }
         }.frame(width: CGFloat(d.width) + gutter, height: CGFloat(d.height) + hh, alignment: .topLeading).clipped().overlay(Rectangle().stroke(Color(white: 0.85), lineWidth: 1))
     }

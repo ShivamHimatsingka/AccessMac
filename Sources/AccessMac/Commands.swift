@@ -222,6 +222,7 @@ extension AppState {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)); exit(0)
             }
         }
+        if let i = a.firstIndex(of: "--autoform"), a.indices.contains(i + 1) { createFormForTable(a[i + 1]) }
         if let i = a.firstIndex(of: "--doc"), a.indices.contains(i + 1) {
             let parts = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
             if parts.count == 2 { switch parts[0] { case "table": openDoc(.datasheet(parts[1])); case "design": openDoc(.tableDesign(parts[1])); case "query": openDoc(.query(parts[1])); case "form": openDoc(.form(parts[1])); case "formdesign": openDoc(.formDesign(parts[1])); case "report": openDoc(.report(parts[1])); case "macro": openDoc(.macro(parts[1])); default: break } }
