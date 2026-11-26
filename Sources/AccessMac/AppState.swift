@@ -317,6 +317,26 @@ final class AppState: ObservableObject, MacroHost {
     func closeForm(_ name: String) { DispatchQueue.main.async { self.closeTabs { $0 == .form(name) || $0 == .formDesign(name) } } }
     func openReport(_ name: String, filter: String) { DispatchQueue.main.async { self.openDoc(.report(name)) } }
     func openQuery(_ name: String) { DispatchQueue.main.async { self.openDoc(.query(name)) } }
+    func openTable(_ name: String) { DispatchQueue.main.async { self.openDoc(.datasheet(name)) } }
+    func requery() { DispatchQueue.main.async { self.command("record.refresh") } }
+    func saveRecord() { DispatchQueue.main.async { self.command("save") } }
+    func deleteRecord() { DispatchQueue.main.async { self.command("record.delete") } }
+    func runMenuCommand(_ name: String) {
+        let key = name.lowercased().replacingOccurrences(of: " ", with: "")
+        if key == "undo" { DispatchQueue.main.async { self.undo() }; return }
+        if key == "redo" { DispatchQueue.main.async { self.redo() }; return }
+        let map = ["save": "save", "copy": "copy", "paste": "paste", "cut": "cut", "selectall": "select.all", "refresh": "record.refresh", "newrecord": "record.new", "deleterecord": "record.delete"]
+        let id = map[key] ?? name
+        DispatchQueue.main.async { self.command(id) }
+    }
+    func beep() { NSSound.beep() }
+    func quitApplication() { DispatchQueue.main.async { NSApp.terminate(nil) } }
+    func closeWindow(type: String, name: String) {
+        DispatchQueue.main.async {
+            if name.isEmpty { if let id = self.activeTab { self.close(id) } }
+            else { self.closeTabs { k in "\(k)".lowercased().contains(name.lowercased()) && (type.isEmpty || "\(k)".lowercased().contains(type.lowercased())) } }
+        }
+    }
     func applyFilter(_ filter: String) { activeController?.perform?("filter:" + filter) }
     func goToRecord(_ which: String) { activeController?.perform?("goto:" + which) }
     func message(_ text: String, title: String) { DispatchQueue.main.async { self.info(text, title: title) } }

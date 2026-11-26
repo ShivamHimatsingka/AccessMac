@@ -5,6 +5,8 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case setValue = "SetValue", messageBox = "MessageBox", applyFilter = "ApplyFilter", goToRecord = "GoToRecord"
     case exportData = "ExportWithFormatting", importData = "ImportData", runSQL = "RunSQL", runScript = "RunScript"
     case ifBlock = "If", loop = "Loop", onError = "OnError", comment = "Comment", setVariable = "SetLocalVar", stop = "StopMacro", runMacro = "RunMacro"
+    case openTable = "OpenTable", requery = "Requery", saveRecord = "SaveRecord", deleteRecord = "DeleteRecord", cancelEvent = "CancelEvent"
+    case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
     public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
 }
 
@@ -46,6 +48,18 @@ public protocol MacroHost: AnyObject {
     func controlValue(_ name: String) -> String?
     func setControlValue(_ name: String, _ value: String)
     func runScript(_ name: String) throws
+    func openTable(_ name: String)
+    func requery()
+    func saveRecord()
+    func deleteRecord()
+    func runMenuCommand(_ name: String)
+    func beep()
+    func quitApplication()
+    func closeWindow(type: String, name: String)
+}
+public extension MacroHost {       // optional hooks: hosts that don't care (tests) can ignore them
+    func openTable(_ name: String) {}; func requery() {}; func saveRecord() {}; func deleteRecord() {}
+    func runMenuCommand(_ name: String) {}; func beep() {}; func quitApplication() {}; func closeWindow(type: String, name: String) {}
 }
 
 public final class MacroEngine {
@@ -53,6 +67,8 @@ public final class MacroEngine {
     public weak var host: MacroHost?
     public var variables: [String: String] = [:]
     public private(set) var log: [String] = []
+    /// Set by CancelEvent: the event that started the macro (BeforeUpdate, OnClick…) should be cancelled.
+    public private(set) var cancelled = false
     private var stopped = false
     private var depth = 0
     public init(project: Project, host: MacroHost? = nil) { self.project = project; self.host = host }
@@ -61,7 +77,7 @@ public final class MacroEngine {
         guard let o = try project.object(.macro, name) else { throw DBError("Macro '\(name)' not found.") }
         try run(MacroDef.from(json: o.definition))
     }
-    public func run(_ m: MacroDef) throws { stopped = false; try exec(m.steps) }
+    public func run(_ m: MacroDef) throws { stopped = false; cancelled = false; try exec(m.steps) }
 
     /// Substitute [Name] with control values / variables; returns text.
     func expand(_ s: String) -> String {
@@ -84,7 +100,21 @@ public final class MacroEngine {
                 sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : .text(v)); i = c.index(after: e)
             } else { sql.append(c[i]); i = c.index(after: i) }
         }
+        sql = AccessSQL.translate(sql, bracketsAreColumns: true).sql
         return (try project.db.scalar("SELECT (\(sql)) IS NOT NULL AND (\(sql)) != 0", params + params).intValue ?? 0) != 0
+    }
+    /// Evaluates an Access expression (`=[Qty]*[Price]`, `=Nz([A],0)+1`, `="Hi " & [Name]`) with control/variable values bound.
+    public func evalExpression(_ e: String) throws -> String {
+        var text = e.trimmingCharacters(in: .whitespaces); guard text.hasPrefix("=") else { return expand(e) }
+        text.removeFirst()
+        var sql = "", params: [DBValue] = [], i = text.startIndex
+        while i < text.endIndex {
+            if text[i] == "[", let end = text[i...].firstIndex(of: "]") {
+                let n = String(text[text.index(after: i)..<end]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : .text(v)); i = text.index(after: end)
+            } else { sql.append(text[i]); i = text.index(after: i) }
+        }
+        return try project.db.scalar("SELECT \(AccessSQL.translate(sql, bracketsAreColumns: true).sql)", params).description
     }
 
     private func exec(_ steps: [MacroStep]) throws {
@@ -93,6 +123,15 @@ public final class MacroEngine {
             log.append(s.action.rawValue)
             switch s.action {
             case .comment: break
+            case .openTable: host?.openTable(expand(s.args["table"] ?? ""))
+            case .requery: host?.requery()
+            case .saveRecord: host?.saveRecord()
+            case .deleteRecord: host?.deleteRecord()
+            case .cancelEvent: cancelled = true; stopped = true
+            case .runMenuCommand: host?.runMenuCommand(expand(s.args["command"] ?? ""))
+            case .beep: host?.beep()
+            case .quitAccess: host?.quitApplication(); stopped = true
+            case .closeWindow: host?.closeWindow(type: s.args["type"] ?? "", name: expand(s.args["name"] ?? ""))
             case .stop: stopped = true
             case .openForm: host?.openForm(expand(s.args["form"] ?? ""), filter: expand(s.args["filter"] ?? ""))
             case .closeForm: host?.closeForm(expand(s.args["form"] ?? ""))
@@ -101,7 +140,7 @@ public final class MacroEngine {
             case .applyFilter: host?.applyFilter(expand(s.args["filter"] ?? ""))
             case .goToRecord: host?.goToRecord(s.args["record"] ?? "Next")
             case .messageBox: host?.message(expand(s.args["message"] ?? ""), title: s.args["title"] ?? "Message")
-            case .setValue: host?.setControlValue(s.args["item"] ?? "", expand(s.args["expression"] ?? ""))
+            case .setValue: host?.setControlValue(s.args["item"] ?? "", try evalExpression(s.args["expression"] ?? ""))
             case .setVariable: variables[s.args["name"] ?? ""] = expand(s.args["value"] ?? "")
             case .runSQL:
                 let sql = s.args["sql"] ?? ""
@@ -113,7 +152,7 @@ public final class MacroEngine {
                         out += "?"; params.append(.text(v)); i = sql.index(after: e)
                     } else { out.append(sql[i]); i = sql.index(after: i) }
                 }
-                let r = try project.db.query(out, params)
+                let r = try project.db.query(AccessSQL.translate(out, bracketsAreColumns: true).sql, params)
                 if let t = s.args["into"], let v = r.rows.first?.first { variables[t] = v.description }
             case .exportData:
                 guard let table = s.args["table"], let path = s.args["path"] else { throw DBError("ExportData needs table and path.") }

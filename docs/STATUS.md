@@ -73,3 +73,8 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
   (first column stored, second shown). **Limit To List** rejects other values ("The text you entered isn't an item in the list.").
 * Datasheet shows the display text, and clicking a lookup cell opens the list; typing a display text stores the bound value. Properties are saved in the .accdb with the field metadata.
 * Not yet: multi-column dropdown widths, Lookup properties imported from a real Access file's field properties, lookups in forms bound to the field.
+
+## Macros
+* New actions: OpenTable, Requery, SaveRecord, DeleteRecord, CancelEvent, RunMenuCommand (Save/Undo/Redo/Copy/Paste/Cut/Select All/Refresh/New Record/Delete Record), Beep, QuitAccess, CloseWindow.
+* `If` conditions, `RunSQL` and `SetValue` expressions use the Access SQL dialect (`=[Qty]*[Price]`, `Nz`, `IIf`, `Like`, `&`).
+* Not yet: SetProperty / GoToControl on live forms, data macros (table events), embedded macros stored on form events by Access itself.

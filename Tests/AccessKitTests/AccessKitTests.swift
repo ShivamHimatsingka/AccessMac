@@ -743,4 +743,31 @@ final class AccessKitTests: XCTestCase {
         let td2 = try TableData(project: p, table: "Item")
         XCTAssertNoThrow(try td2.insert(["Size": "Huge"]))
     }
+
+    final class RecordingHost: MacroHost {
+        var calls: [String] = []; var values: [String: String] = [:]
+        func openForm(_ name: String, filter: String) {}; func closeForm(_ name: String) {}; func openReport(_ name: String, filter: String) {}; func openQuery(_ name: String) {}
+        func applyFilter(_ filter: String) {}; func goToRecord(_ which: String) {}; func message(_ text: String, title: String) { calls.append("msg:" + text) }
+        func controlValue(_ name: String) -> String? { values[name] }; func setControlValue(_ name: String, _ value: String) { values[name] = value; calls.append("set:\(name)=\(value)") }
+        func runScript(_ name: String) throws {}
+        func openTable(_ name: String) { calls.append("table:" + name) }; func requery() { calls.append("requery") }; func beep() { calls.append("beep") }
+        func runMenuCommand(_ name: String) { calls.append("cmd:" + name) }; func closeWindow(type: String, name: String) { calls.append("close:\(type):\(name)") }
+    }
+    func testMacroDoCmdActionsAndAccessExpressions() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accmac-\(UUID().uuidString).sqlite"))
+        let host = RecordingHost(); host.values = ["Qty": "3", "Price": "4.5", "Name": "Zed", "Note": ""]
+        let eng = MacroEngine(project: p, host: host)
+        try eng.run(MacroDef(steps: [
+            MacroStep(.setValue, ["item": "[Forms]![Order]![Total]", "expression": "=[Qty]*[Price]"]),
+            MacroStep(.setValue, ["item": "Greeting", "expression": "=\"Hi \" & [Name] & Nz([Note], '!')"]),
+            MacroStep(.ifBlock, ["condition": "IIf([Qty] > 2, 1, 0) = 1 And [Name] Like 'Z*'"], children: [MacroStep(.openTable, ["table": "Customers"]), MacroStep(.beep)], else: [MacroStep(.messageBox, ["message": "x"])]),
+            MacroStep(.runMenuCommand, ["command": "Save"]), MacroStep(.closeWindow, ["type": "Form", "name": "Order"]), MacroStep(.requery)]))
+        XCTAssertEqual(host.calls, ["set:[Forms]![Order]![Total]=13.5", "set:Greeting=Hi Zed", "table:Customers", "beep", "cmd:Save", "close:Form:Order", "requery"])
+        // CancelEvent stops the macro and flags the event
+        host.calls = []
+        try eng.run(MacroDef(steps: [MacroStep(.beep), MacroStep(.cancelEvent), MacroStep(.beep)]))
+        XCTAssertTrue(eng.cancelled); XCTAssertEqual(host.calls, ["beep"])
+        // old saved macros (without the new actions) still decode
+        XCTAssertEqual(MacroDef.from(json: #"{"steps":[{"action":"Comment","args":{"text":"x"}}]}"#).steps.count, 1)
+    }
 }
