@@ -72,7 +72,7 @@ struct RelationshipsView: View {
             Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
             VStack(spacing: 0) {
                 ForEach(d?.fields ?? []) { f in
-                    HStack(spacing: 4) { if f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 8)).foregroundColor(Color(white: 0.25)).frame(width: 14) } else { Color.clear.frame(width: 14, height: 1) }
+                    HStack(spacing: 4) { if f.isPrimaryKey { AccessIcon(name: "key.fill", size: 11).foregroundColor(Color(white: 0.25)).frame(width: 14) } else { Color.clear.frame(width: 14, height: 1) }
                         Text(f.name).font(.system(size: 10)).foregroundColor(Theme.text); Spacer() }
                         .padding(.horizontal, 6).frame(height: rowH).background(selected && f.isPrimaryKey ? Theme.fieldSelected : Color.clear).contentShape(Rectangle())
                         .onDrag { NSItemProvider(object: "\(t)|\(f.name)" as NSString) }
@@ -180,7 +180,7 @@ struct RelEditor: View {
             .background(Color(white: 0.98)).overlay(Rectangle().stroke(primary ? Color.black.opacity(0.75) : Color(white: 0.72), lineWidth: primary ? 1.5 : 1)) }.buttonStyle(.plain).disabled(!enabled)
     }
     func combo(_ text: String) -> some View {
-        HStack { Text(text).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+        HStack { Text(text).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1); Spacer(); AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) }
             .padding(.horizontal, 5).frame(width: 150, height: 22).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
     }
     func check(_ title: String, _ on: Binding<Bool>, enabled: Bool = true) -> some View {
@@ -196,7 +196,7 @@ struct RelEditor: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Text("Edit Relationships").font(.system(size: 12)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { dismiss() } }
+            HStack { Text("Edit Relationships").font(.system(size: 12)).foregroundColor(Theme.text); Spacer(); AccessIcon(name: "xmark", size: 14).onTapGesture { dismiss() } }
                 .padding(.horizontal, 10).frame(height: 30).background(Color(hex: 0xEBF1DD))
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {

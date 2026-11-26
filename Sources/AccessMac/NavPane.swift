@@ -14,14 +14,14 @@ struct NavPane: View {
                 AccessMenuButton(entries: { [.header("Navigate To Category"), MenuEntry(title: "Object Type", checked: app.navGroup == "Object Type", action: { app.navGroup = "Object Type" }),
                                              MenuEntry(title: "Tables and Related Views", checked: app.navGroup == "Tables and Related Views", action: { app.navGroup = "Tables and Related Views" }), .divider,
                                              .header("Sort By"), MenuEntry(title: "Name", checked: !app.navSortByDate, action: { app.navSortByDate = false }), MenuEntry(title: "Modified Date", checked: app.navSortByDate, action: { app.navSortByDate = true })] }) {
-                    Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .light)).foregroundColor(Theme.groupLabel)
+                    AccessIcon(name: "chevron.down.circle", size: 17, color: Theme.groupLabel)
                 }
-                Image(systemName: "chevron.left.2").font(.system(size: 11)).foregroundColor(Theme.groupLabel).onTapGesture { app.navCollapsed = true }.help("Shutter Bar Open/Close")
+                AccessIcon(name: "chevron.left.2", size: 14, color: Theme.groupLabel).onTapGesture { app.navCollapsed = true }.help("Shutter Bar Open/Close")
             }.padding(.horizontal, 10).frame(height: 40)
             HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundColor(Theme.groupLabel)
+                AccessIcon(name: "magnifyingglass", size: 14, color: Theme.groupLabel)
                 TextField("Search...", text: $app.navFilter).textFieldStyle(.plain).font(.system(size: 12))
-                if !app.navFilter.isEmpty { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundColor(Theme.groupLabel).onTapGesture { app.navFilter = "" } }
+                if !app.navFilter.isEmpty { AccessIcon(name: "xmark.circle.fill", size: 14, color: Theme.groupLabel).onTapGesture { app.navFilter = "" } }
             }.padding(.horizontal, 7).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 1)).padding(.horizontal, 8).padding(.bottom, 8)
 
             ScrollView {

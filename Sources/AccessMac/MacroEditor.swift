@@ -15,7 +15,7 @@ struct MacroDocView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     StepList(steps: $def.steps, sel: $sel, level: 0, app: app)
                     AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { def.steps.append(MacroStep(a)) }) } }) {
-                        HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+                        HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) }
                             .padding(.horizontal, 6).frame(width: 260, height: 26).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
                     }.padding(.top, 6)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -115,7 +115,7 @@ struct StepList: View {
 
     func addMenu(_ add: @escaping (MacroActionType) -> Void) -> some View {
         AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { add(a) }) } }) {
-            HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+            HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) }
                 .padding(.horizontal, 6).frame(width: 230, height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
         }
     }

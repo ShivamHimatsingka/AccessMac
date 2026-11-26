@@ -131,7 +131,7 @@ struct DatasheetBody: View {
             nbtn("arrowtriangle.right.fill") { goto(min(vm.selRow + 1, vm.total - 1)) }; nbtn("forward.end.fill") { goto(vm.total - 1) }
             nbtn("arrowtriangle.right.fill") { goto(vm.total) }.overlay(Text("✱").font(.system(size: 8)).offset(x: 7, y: -5))
             HStack(spacing: 4) {
-                Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 11)).foregroundColor(vm.filterText.isEmpty ? Theme.textDisabled : Theme.accent)
+                AccessIcon(name: "line.3.horizontal.decrease.circle", size: 14).foregroundColor(vm.filterText.isEmpty ? Theme.textDisabled : Theme.accent)
                 Text(vm.filterText.isEmpty ? "No Filter" : "Filtered").font(.system(size: 12)).foregroundColor(vm.filterText.isEmpty ? Theme.textDisabled : Theme.text)
             }.padding(.horizontal, 6).frame(height: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).onTapGesture { if !vm.filterText.isEmpty { vm.applyFilter("") } }
             TextField("Search", text: $vm.search, onCommit: { vm.applySearch(vm.search) }).textFieldStyle(.plain).font(.system(size: 12)).frame(width: 150).padding(.horizontal, 4).frame(height: 19)

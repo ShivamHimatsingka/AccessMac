@@ -51,7 +51,7 @@ struct ReportDocView: View {
         return ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 14) {
-                    Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 13)).foregroundColor(Color(hex: 0x3A8F4F)).frame(width: 36, height: 26).background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75)))
+                    AccessIcon(name: "chart.bar.doc.horizontal", size: 16).foregroundColor(Color(hex: 0x3A8F4F)).frame(width: 36, height: 26).background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75)))
                     Text(def.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80))
                     Spacer()
                     if def.showDate { VStack(alignment: .trailing, spacing: 2) { Text(df.string(from: Date())).font(.system(size: 12)); Text(tf.string(from: Date())).font(.system(size: 12)) }.foregroundColor(Color(hex: 0x3E5A80)) }
@@ -82,7 +82,7 @@ struct ReportDocView: View {
     static let orange = Color(hex: 0xF59E36)
 
     func bandBar(_ name: String, width: CGFloat) -> some View {
-        HStack(spacing: 5) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 6)); Text(name).font(.system(size: 11)) }
+        HStack(spacing: 5) { AccessIcon(name: "arrowtriangle.right.fill", size: 9); Text(name).font(.system(size: 11)) }
             .foregroundColor(Theme.text).padding(.leading, 6).frame(width: width, height: 18, alignment: .leading).background(Color(hex: 0xE4E4E4))
             .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.7)).frame(height: 1) }
     }

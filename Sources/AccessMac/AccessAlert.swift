@@ -58,7 +58,7 @@ struct AccessAlertView: View {
             HStack(alignment: .top) {
                 Text(title).font(.system(size: 20)).foregroundColor(Self.red).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 16)
-                Image(systemName: "xmark").font(.system(size: 13)).foregroundColor(Theme.text).frame(width: 24, height: 24).contentShape(Rectangle())
+                AccessIcon(name: "xmark", size: 16, color: Theme.text).frame(width: 24, height: 24).contentShape(Rectangle())
                     .onTapGesture { choose(max(buttons.count - 1, 0)) }
             }
             HStack(alignment: .top, spacing: 16) {

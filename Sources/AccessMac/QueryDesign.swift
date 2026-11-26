@@ -62,12 +62,12 @@ struct QueryDocView: View {
     func tableBox(_ t: String) -> some View {
         let fields = (try? project.loadTable(t).fields) ?? []
         return VStack(spacing: 0) {
-            HStack { Text(t).font(.system(size: 11)).lineLimit(1); Spacer(); Image(systemName: "xmark").font(.system(size: 8)).onTapGesture { removeTable(t) } }
+            HStack { Text(t).font(.system(size: 11)).lineLimit(1); Spacer(); AccessIcon(name: "xmark", size: 11).onTapGesture { removeTable(t) } }
                 .padding(.horizontal, 6).frame(height: 22).background(Color.white).overlay(alignment: .bottom) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1) }
             ScrollView { VStack(alignment: .leading, spacing: 0) {
                 Text("*").font(.system(size: 11)).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture(count: 2) { addField(t, "*") }
                 ForEach(fields) { f in
-                    HStack(spacing: 3) { if f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 8)).foregroundColor(.orange) }; Text(f.name).font(.system(size: 11)) }
+                    HStack(spacing: 3) { if f.isPrimaryKey { AccessIcon(name: "key.fill", size: 11, color: .orange) }; Text(f.name).font(.system(size: 11)) }
                         .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 17).contentShape(Rectangle())
                         .onTapGesture(count: 2) { addField(t, f.name) }
                         .onDrag { NSItemProvider(object: "\(t)|\(f.name)" as NSString) }
@@ -144,7 +144,7 @@ struct QueryDocView: View {
     var addTablesPane: some View {
         let names = ((try? project.tableNames()) ?? []).filter { paneSearch.isEmpty || $0.localizedCaseInsensitiveContains(paneSearch) }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("Add Tables").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { showAddPane = false } }
+            HStack { Text("Add Tables").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); AccessIcon(name: "xmark", size: 14).onTapGesture { showAddPane = false } }
             HStack(spacing: 14) { Text("Tables").font(.system(size: 12, weight: .semibold)).overlay(alignment: .bottom) { Rectangle().fill(Theme.accent).frame(height: 2).offset(y: 4) } }.padding(.top, 4)
             TextField("Search", text: $paneSearch).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 6).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 1))
             ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(names, id: \.self) { n in

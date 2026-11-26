@@ -47,6 +47,17 @@ enum IconArt {
         "house": "home", "xmark": "close", "plus": "plus", "plus.circle": "plus", "plus.square.on.square": "newrec", "plus.rectangle": "newrec", "trash": "trash", "key": "key", "sum": "sum", "function": "sum",
         "printer": "print", "gearshape": "gear", "gearshape.2": "gear", "checkmark.square": "check", "checkmark.rectangle": "check", "chevron.down": "chevdown", "chart.bar": "chart",
         "list.bullet": "list", "list.number": "list", "text.alignleft": "alignl", "text.aligncenter": "alignc", "text.alignright": "alignr", "arrow.up.right.square": "export", "arrow.left.and.right": "width",
+        "rectangle.split.3x1": "columns", "rectangle.split.2x1": "columns", "wand.and.stars": "wand", "curlybraces": "braces", "brackets": "braces", "chevron.left.forwardslash.chevron.right": "braces",
+        "externaldrive": "drive", "externaldrive.badge.plus": "drive", "externaldrive.badge.checkmark": "drive", "cylinder": "db", "cylinder.fill": "db", "cylinder.split.1x2": "db",
+        "checkmark.shield": "shield", "lock.shield": "shield", "list.bullet.rectangle": "list", "list.bullet.indent": "list", "arrowtriangle.right.fill": "run", "arrowtriangle.right": "run", "arrowtriangle.left": "runback",
+        "key.fill": "key", "grid": "table", "ellipsis": "dots", "point.3.connected.trianglepath.dotted": "nodes", "point.topleft.down.curvedto.point.bottomright.up": "nodes", "number": "hash", "calendar": "calendar", "calendar.badge.clock": "calendar", "clock": "clock",
+        "equal": "equal", "notequal": "notequal", "plus.rectangle.on.rectangle": "newrec", "arrow.left.circle": "backc", "chevron.down.circle": "chevdown", "chevron.left.2": "dblleft", "chevron.right.2": "dblright",
+        "xmark.circle.fill": "close", "xmark.rectangle": "delrec", "slider.horizontal.3": "sliders", "slider.horizontal.below.rectangle": "sliders", "textformat.abc": "font", "a.circle": "font", "arrow.left.arrow.right": "swap",
+        "backward.end": "first", "forward.end": "last", "rectangle": "rect", "rectangle.on.rectangle": "copy", "speedometer": "gauge", "text.bubble": "bubble", "dollarsign.circle": "dollar", "paperclip": "clip", "photo": "photo",
+        "paintpalette": "palette", "paintbucket": "bucket", "rectangle.landscape.rotate": "rotate", "arrow.right.to.line": "right", "square.dashed": "dashed",
+        "align.horizontal.left": "alignl", "align.horizontal.right": "alignr", "align.horizontal.center": "alignc", "align.vertical.top": "valigntop", "align.vertical.bottom": "valignbot", "align.vertical.center": "valignmid",
+        "arrow.up.and.down": "height", "square.2.layers.3d.top.filled": "layers", "square.2.layers.3d.bottom.filled": "layers", "pencil.and.list.clipboard": "paste", "rectangle.3.group": "layout", "arrow.triangle.merge": "merge",
+        "checkmark": "tick", "chart.bar.doc.horizontal": "chart", "chevron.right": "chevright", "chevron.up": "chevup",
         "play.fill": "run", "xmark.circle": "close", "bold": "bold", "textformat": "font", "textformat.size": "font", "minus.rectangle": "delrec",
     ]
 
@@ -70,6 +81,46 @@ enum IconArt {
 
     static func glyph(_ g: String) -> [IconLayer]? {
         switch g {
+        case "columns": return [IconLayer(path: r(3, 5, 18, 14, 1.5), fill: paper), IconLayer(path: join([poly([(9, 5), (9, 19)]), poly([(15, 5), (15, 19)])]))]
+        case "wand": return [IconLayer(path: poly([(4, 20), (15, 9)]), heavy: true), IconLayer(path: poly([(17, 3), (17.8, 5.2), (20, 6), (17.8, 6.8), (17, 9), (16.2, 6.8), (14, 6), (16.2, 5.2)], close: true), fill: gold)]
+        case "braces": return [IconLayer(path: join([poly([(9, 4), (6.5, 5), (6.5, 10), (4, 12), (6.5, 14), (6.5, 19), (9, 20)]), poly([(15, 4), (17.5, 5), (17.5, 10), (20, 12), (17.5, 14), (17.5, 19), (15, 20)])]))]
+        case "drive": return [IconLayer(path: r(3, 8, 18, 9, 2), fill: paper), IconLayer(path: circ(17.5, 12.5, 1), fill: green), IconLayer(path: poly([(6, 12.5), (12, 12.5)]))]
+        case "db": return [IconLayer(path: join([arc(12, 6, 7, 0, 360), poly([(5, 6), (5, 18)]), poly([(19, 6), (19, 18)]), arc(12, 18, 7, 0, 180), arc(12, 12, 7, 0, 180)]), fill: blue)]
+        case "shield": return [IconLayer(path: poly([(12, 3), (20, 6), (20, 12), (12, 21), (4, 12), (4, 6)], close: true), fill: blue), IconLayer(path: poly([(8.5, 12), (11, 14.5), (15.5, 9)]))]
+        case "dots": return [IconLayer(path: join([circ(5, 12, 1.3), circ(12, 12, 1.3), circ(19, 12, 1.3)]), fill: ink)]
+        case "nodes": return [IconLayer(path: join([poly([(6, 6), (18, 6)]), poly([(6, 6), (12, 18)]), poly([(18, 6), (12, 18)])])), IconLayer(path: join([r(3.5, 3.5, 5, 5, 1), r(15.5, 3.5, 5, 5, 1), r(9.5, 15.5, 5, 5, 1)]), fill: blue)]
+        case "hash": return [IconLayer(path: join([poly([(9, 4), (7, 20)]), poly([(17, 4), (15, 20)]), poly([(4, 9), (20, 9)]), poly([(4, 15), (20, 15)])]))]
+        case "calendar": return [IconLayer(path: r(3.5, 5, 17, 15.5, 1.5), fill: paper), IconLayer(path: r(3.5, 5, 17, 4.5, 1.5), fill: redLt), IconLayer(path: join([poly([(8, 3), (8, 7)]), poly([(16, 3), (16, 7)]), poly([(8, 13), (9, 13)]), poly([(12, 13), (13, 13)]), poly([(15, 13), (16, 13)]), poly([(8, 17), (9, 17)]), poly([(12, 17), (13, 17)])]))]
+        case "clock": return [IconLayer(path: circ(12, 12, 8.5), fill: paper), IconLayer(path: poly([(12, 7), (12, 12), (15.5, 14)]))]
+        case "equal": return [IconLayer(path: join([poly([(5, 9), (19, 9)]), poly([(5, 15), (19, 15)])]), heavy: true)]
+        case "notequal": return [IconLayer(path: join([poly([(5, 9), (19, 9)]), poly([(5, 15), (19, 15)]), poly([(15, 4), (9, 20)])]), heavy: true)]
+        case "backc": return [IconLayer(path: circ(12, 12, 8.5), fill: paper), IconLayer(path: join([poly([(17, 12), (8, 12)]), poly([(12, 8), (8, 12), (12, 16)])]))]
+        case "dblleft": return [IconLayer(path: join([poly([(12, 6), (6, 12), (12, 18)]), poly([(18, 6), (12, 12), (18, 18)])]))]
+        case "dblright": return [IconLayer(path: join([poly([(6, 6), (12, 12), (6, 18)]), poly([(12, 6), (18, 12), (12, 18)])]))]
+        case "chevright": return [IconLayer(path: poly([(9, 6), (15, 12), (9, 18)]))]
+        case "chevup": return [IconLayer(path: poly([(6, 15), (12, 9), (18, 15)]))]
+        case "sliders": return [IconLayer(path: join([poly([(4, 7), (20, 7)]), poly([(4, 12), (20, 12)]), poly([(4, 17), (20, 17)])])), IconLayer(path: join([circ(9, 7, 2), circ(15, 12, 2), circ(8, 17, 2)]), fill: blue)]
+        case "swap": return [IconLayer(path: join([poly([(4, 8), (20, 8)]), poly([(16, 4), (20, 8), (16, 12)]), poly([(20, 16), (4, 16)]), poly([(8, 12), (4, 16), (8, 20)])]))]
+        case "first": return [IconLayer(path: join([poly([(6, 5), (6, 19)]), poly([(18, 5), (9, 12), (18, 19)], close: true)]))]
+        case "last": return [IconLayer(path: join([poly([(18, 5), (18, 19)]), poly([(6, 5), (15, 12), (6, 19)], close: true)]))]
+        case "runback": return [IconLayer(path: poly([(17, 4.5), (5, 12), (17, 19.5)], close: true), fill: green)]
+        case "rect": return [IconLayer(path: r(4, 6, 16, 12, 1.5), fill: paper)]
+        case "dashed": return [IconLayer(path: r(4, 6, 16, 12, 1.5))]
+        case "gauge": return [IconLayer(path: arc(12, 15, 8, 180, 360)), IconLayer(path: poly([(12, 15), (16, 9)]), heavy: true)]
+        case "bubble": return [IconLayer(path: poly([(4, 5), (20, 5), (20, 16), (11, 16), (7, 20), (7, 16), (4, 16)], close: true), fill: paper)]
+        case "dollar": return [IconLayer(path: circ(12, 12, 8.5), fill: gold), IconLayer(path: join([poly([(12, 6), (12, 18)]), poly([(15, 9), (10, 9), (9, 11), (10, 12), (14, 12.5), (15, 14), (14, 15.5), (9, 15.5)])]))]
+        case "clip": return [IconLayer(path: poly([(16, 8), (9, 15), (7.5, 13.5), (15.5, 5.5), (19, 9), (10, 18.5), (5, 14)]))]
+        case "photo": return [IconLayer(path: r(3, 5, 18, 14, 1.5), fill: paper), IconLayer(path: poly([(3.5, 17), (9, 11), (13, 15), (16, 12), (20.5, 17)]), fill: green), IconLayer(path: circ(16.5, 9, 1.6), fill: gold)]
+        case "palette": return [IconLayer(path: circ(12, 12, 8.5), fill: paper), IconLayer(path: join([circ(8.5, 10.5, 1.3), circ(12, 7.5, 1.3), circ(16, 10.5, 1.3)]), fill: redLt)]
+        case "bucket": return [IconLayer(path: poly([(5, 11), (12, 4), (19, 11), (12, 18)], close: true), fill: blue), IconLayer(path: poly([(20, 14), (21.5, 17), (20, 19), (18.5, 17)], close: true), fill: gold)]
+        case "rotate": return [IconLayer(path: r(3.5, 8, 17, 8, 1.2), fill: paper), IconLayer(path: arc(12, 12, 9.5, 200, 340))]
+        case "valigntop": return [IconLayer(path: join([poly([(4, 4), (20, 4)]), r(6, 7, 4, 11, 0.6), r(14, 7, 4, 7, 0.6)]), fill: nil)]
+        case "valignbot": return [IconLayer(path: join([poly([(4, 20), (20, 20)]), r(6, 6, 4, 11, 0.6), r(14, 10, 4, 7, 0.6)]))]
+        case "valignmid": return [IconLayer(path: join([poly([(4, 12), (20, 12)]), r(6, 5, 4, 14, 0.6), r(14, 8, 4, 8, 0.6)]))]
+        case "height": return [IconLayer(path: join([poly([(12, 3), (12, 21)]), poly([(8, 7), (12, 3), (16, 7)]), poly([(8, 17), (12, 21), (16, 17)])]))]
+        case "layers": return [IconLayer(path: r(3.5, 3.5, 12, 12, 1), fill: paper), IconLayer(path: r(8.5, 8.5, 12, 12, 1), fill: blue)]
+        case "merge": return [IconLayer(path: join([poly([(5, 5), (12, 12)]), poly([(19, 5), (12, 12)]), poly([(12, 12), (12, 20)]), poly([(9, 17), (12, 20), (15, 17)])]))]
+        case "tick": return [IconLayer(path: poly([(5, 12.5), (10, 17.5), (19, 7)]), heavy: true)]
         case "table":
             return [IconLayer(path: r(3, 5, 18, 14, 1.5), fill: paper), IconLayer(path: r(3, 5, 18, 4, 1.5), fill: blue),
                     IconLayer(path: join([poly([(9, 5), (9, 19)]), poly([(15, 5), (15, 19)]), poly([(3, 9), (21, 9)]), poly([(3, 14), (21, 14)])]))]

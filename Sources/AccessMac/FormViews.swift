@@ -46,7 +46,7 @@ struct ControlView: View {
                 HStack { Toggle("", isOn: Binding(get: { val.lowercased() == "yes" }, set: { if live { rt.commit(c.field, $0 ? "Yes" : "No", control: c) } })).labelsHidden().disabled(!live); Spacer() }.padding(.horizontal, 4)
             case .comboBox:
                 if live { AccessPicker(selection: Binding(get: { val }, set: { rt.commit(c.field, $0, control: c) }), options: [("", "")] + rt.options(for: c).map { ($0, $0) }) }
-                else { HStack { Text(showData ? val : c.field).font(font); Spacer(); Image(systemName: "chevron.down").font(.system(size: 9)) }.padding(.horizontal, 4) }
+                else { HStack { Text(showData ? val : c.field).font(font); Spacer(); AccessIcon(name: "chevron.down", size: 12) }.padding(.horizontal, 4) }
             case .list:
                 let opts = rt.options(for: c)
                 ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(opts.isEmpty ? ["(row source)"] : opts, id: \.self) { o in Text(o).font(font).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading).background(o == val ? Theme.selectionBlue : Color.clear).onTapGesture { if live { rt.commit(c.field, o, control: c) } } } } }
@@ -55,11 +55,11 @@ struct ControlView: View {
                     HStack(spacing: 4) { Image(systemName: o == val ? "largecircle.fill.circle" : "circle").font(.system(size: 11)); Text(o).font(font) }.onTapGesture { if live { rt.commit(c.field, o, control: c) } } } }.padding(4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             case .datePicker:
                 if live { DatePicker("", selection: Binding(get: { DateParsing.date(val) ?? Date() }, set: { rt.commit(c.field, DateParsing.string($0), control: c) }), displayedComponents: .date).labelsHidden().datePickerStyle(.field) }
-                else { HStack { Text(showData ? val : "Date").font(font); Spacer(); Image(systemName: "calendar").font(.system(size: 10)) }.padding(.horizontal, 4) }
+                else { HStack { Text(showData ? val : "Date").font(font); Spacer(); AccessIcon(name: "calendar", size: 13) }.padding(.horizontal, 4) }
             case .image:
                 if showData, !c.field.isEmpty, let d = rt.blob(c.field), let img = NSImage(data: d) { Image(nsImage: img).resizable().scaledToFit().onTapGesture(count: 2) { if live { pickImage() } } }
                 else if let img = NSImage(contentsOfFile: (c.caption as NSString).expandingTildeInPath) { Image(nsImage: img).resizable().scaledToFit() }
-                else { VStack { Image(systemName: "photo").font(.system(size: 22)); Text(live ? "Double-click to choose image" : "Image").font(.system(size: 9)) }.foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity).onTapGesture(count: 2) { if live && !c.field.isEmpty { pickImage() } } }
+                else { VStack { AccessIcon(name: "photo", size: 25); Text(live ? "Double-click to choose image" : "Image").font(.system(size: 9)) }.foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity).onTapGesture(count: 2) { if live && !c.field.isEmpty { pickImage() } } }
             case .subform:
                 if live, let m = master { SubformView(c: c, master: m) } else { VStack { Image(systemName: "rectangle.split.2x1"); Text("Subform: \(c.subformName.isEmpty ? "(none)" : c.subformName)").font(.system(size: 10)) }.foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
             case .tab:
@@ -159,7 +159,7 @@ struct FormDocView: View {
 
     func headerBand(_ d: FormDef, width: CGFloat) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: "rectangle.and.pencil.and.ellipsis").font(.system(size: 13)).foregroundColor(Theme.accent).frame(width: 40, height: 26)
+            AccessIcon(name: "rectangle.and.pencil.and.ellipsis", size: 16, color: Theme.accent).frame(width: 40, height: 26)
                 .background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75))).overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.8), lineWidth: 1))
             Text(d.title.isEmpty ? "Form" : d.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80)).lineLimit(1)
             Spacer()
@@ -172,7 +172,7 @@ struct FormDocView: View {
         return ZStack(alignment: .topLeading) {
             Color(hexString: d.backColor)
             if d.showHeader && ProcessInfo.processInfo.environment["NOHDR"] == nil { headerBand(d, width: CGFloat(d.width) + gutter) }
-            if d.recordSelectors && ProcessInfo.processInfo.environment["NOSEL"] == nil { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7)).foregroundColor(.black).offset(x: 9, y: hh + 16) }
+            if d.recordSelectors && ProcessInfo.processInfo.environment["NOSEL"] == nil { AccessIcon(name: "arrowtriangle.right.fill", size: 10, color: .black).offset(x: 9, y: hh + 16) }
             ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x + gutter, y: c.y + hh) }
         }.frame(width: CGFloat(d.width) + gutter, height: CGFloat(d.height) + hh, alignment: .topLeading).clipped().overlay(Rectangle().stroke(Color(white: 0.85), lineWidth: 1))
     }
@@ -193,17 +193,17 @@ struct FormDocView: View {
             nb("arrowtriangle.right.fill") { rt.go(rt.idx + 1) }; nb("forward.end.fill") { rt.go(rt.ids.count - 1) }
             nb("arrowtriangle.right.fill") { rt.newRecord() }.overlay(Text("✱").font(.system(size: 8)).offset(x: 7, y: -5)).help("New (blank) record")
             if rt.isNew { Button("Save Record") { rt.saveRecord() }.controlSize(.small) }
-            HStack(spacing: 4) { Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 11)).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.accent)
+            HStack(spacing: 4) { AccessIcon(name: "line.3.horizontal.decrease.circle", size: 14).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.accent)
                 Text(rt.filter.isEmpty ? "No Filter" : "Filtered").font(.system(size: 12)).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.text) }
                 .padding(.horizontal, 6).frame(height: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).onTapGesture { if !rt.filter.isEmpty { rt.applyFilter("") } }
-            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?", ok: "Yes") { rt.deleteRecord() } } label: { Image(systemName: "xmark").font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain).help("Delete record")
+            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?", ok: "Yes") { rt.deleteRecord() } } label: { AccessIcon(name: "xmark", size: 12).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain).help("Delete record")
             Spacer()
         }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
     }
 
     // MARK: Design / Layout
     func sectionBar(_ name: String, width: CGFloat) -> some View {
-        HStack(spacing: 5) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 6)); Text(name).font(.system(size: 11)) }
+        HStack(spacing: 5) { AccessIcon(name: "arrowtriangle.right.fill", size: 9); Text(name).font(.system(size: 11)) }
             .foregroundColor(Theme.text).padding(.leading, 6).frame(width: width, height: 18, alignment: .leading).background(Color(hex: 0xE4E4E4))
             .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.7)).frame(height: 1) }
     }
@@ -264,8 +264,8 @@ struct FormDocView: View {
 
     var fieldList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Field List").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { showFields = false } }.padding(.horizontal, 10).frame(height: 36)
-            HStack(spacing: 6) { Image(systemName: "list.bullet.rectangle").font(.system(size: 12)).foregroundColor(Theme.accent); Text("Show all tables").font(.system(size: 11)).foregroundColor(Color(hex: 0x0563C1)) }.padding(.horizontal, 10).padding(.bottom, 8)
+            HStack { Text("Field List").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); AccessIcon(name: "xmark", size: 14).onTapGesture { showFields = false } }.padding(.horizontal, 10).frame(height: 36)
+            HStack(spacing: 6) { AccessIcon(name: "list.bullet.rectangle", size: 15, color: Theme.accent); Text("Show all tables").font(.system(size: 11)).foregroundColor(Color(hex: 0x0563C1)) }.padding(.horizontal, 10).padding(.bottom, 8)
             Text(def.recordSource.isEmpty ? "No fields available to be added to the current view." : "Fields available for this view:").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.horizontal, 10).padding(.bottom, 6)
             ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(rt?.fields ?? []) { f in
                 Text(f.name).font(.system(size: 11)).foregroundColor(Theme.text).padding(.leading, 22).frame(maxWidth: .infinity, alignment: .leading).frame(height: 18).contentShape(Rectangle())
@@ -396,7 +396,7 @@ struct PropertySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Property Sheet").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)) }.padding(.horizontal, 10).frame(height: 36)
+            HStack { Text("Property Sheet").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); AccessIcon(name: "xmark", size: 14) }.padding(.horizontal, 10).frame(height: 36)
             HStack(spacing: 4) { Text("Selection type:").font(.system(size: 11)).foregroundColor(Theme.groupLabel); Text(selectionType).font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.text) }.padding(.horizontal, 10).padding(.bottom, 4)
             Text(selectionName).font(.system(size: 12)).foregroundColor(Theme.text).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).padding(.horizontal, 8)
             HStack(spacing: 0) {

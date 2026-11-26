@@ -15,7 +15,7 @@ struct AccessRail: View {
     var body: some View {
         VStack(spacing: 0) {
             if let back = onBack {
-                Button(action: back) { Image(systemName: "arrow.left.circle").font(.system(size: 24, weight: .light)).foregroundColor(.white) }.buttonStyle(.plain)
+                Button(action: back) { AccessIcon(name: "arrow.left.circle", size: 27, color: .white) }.buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 18).padding(.top, 44).padding(.bottom, 14)
             } else {
                 Text("Access").font(.system(size: 22, weight: .regular)).foregroundColor(.white).frame(maxWidth: .infinity).padding(.top, 40).padding(.bottom, 22)
@@ -92,10 +92,10 @@ struct HomeSections: View {
 
     static func newSection(app: AppState) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) { Image(systemName: "chevron.down").font(.system(size: 10)); Text("New").font(.system(size: 15)) }.padding(.bottom, 18)
+            HStack(spacing: 8) { AccessIcon(name: "chevron.down", size: 13); Text("New").font(.system(size: 15)) }.padding(.bottom, 18)
             HStack(alignment: .top, spacing: 40) {
                 HomeTile(title: "Blank database", art: AnyView(ZStack { RoundedRectangle(cornerRadius: 1).stroke(Color(white: 0.55), lineWidth: 1).frame(width: 74, height: 96).background(Color.white)
-                    Image(systemName: "cylinder.fill").font(.system(size: 34)).foregroundColor(Color(hex: 0xE8C16F)).offset(x: 30, y: 28) })) { app.newDatabase() }
+                    AccessIcon(name: "cylinder.fill", size: 37).foregroundColor(Color(hex: 0xE8C16F)).offset(x: 30, y: 28) })) { app.newDatabase() }
                 HomeTile(title: "Sales sample", art: AnyView(VStack(spacing: 0) { Rectangle().fill(Color(hex: 0xA4373A)).frame(height: 14)
                     ForEach(0..<8, id: \.self) { i in Rectangle().fill(i % 2 == 0 ? Color.white : Color(hex: 0xF4F4F4)).frame(height: 12) } }.frame(width: 128, height: 112).overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1)))) { app.newSampleDatabase() }
             }
@@ -123,7 +123,7 @@ struct HomeSections: View {
                     }
                 }
                 Spacer()
-                HStack(spacing: 8) { Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundColor(Theme.groupLabel)
+                HStack(spacing: 8) { AccessIcon(name: "magnifyingglass", size: 16, color: Theme.groupLabel)
                     TextField("Search", text: $search).textFieldStyle(.plain).font(.system(size: 13)) }
                     .padding(.horizontal, 12).frame(width: pills ? 470 : 420, height: 32).overlay(Rectangle().stroke(Color(hex: 0x949494), lineWidth: 1))
             }.padding(.top, 26)

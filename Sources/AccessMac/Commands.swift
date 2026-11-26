@@ -16,10 +16,13 @@ extension AppState {
     func saveActive() { activeController?.save?(); activeController?.dirty = false; if saveDocumentNow() { statusText = "Saved" } }
 
     func command(_ id: String) {
-        let needsDB = !["new.db", "open.db"].contains(id)
+        let needsDB = !["new.db", "open.db", "help.docs", "help.shortcuts", "help.about"].contains(id)
         if needsDB && project == nil { info("Create or open a database first (File ▸ New / Open)."); return }
         switch id {
         case "save": saveActive()
+        case "help.docs": info("Everything you create lives inside the .accdb / .mdb file itself.\n\n• Home ▸ View switches Datasheet / Design views.\n• Create builds tables, queries, forms, reports and macros.\n• Double-click an object in the Navigation Pane to open it; right-click for more.\n• Use 'Tell me what you want to do' to find any command.", title: "Help")
+        case "help.shortcuts": info("⌘N New database    ⌘O Open    ⌘S Save    ⌘Z Undo    ⇧⌘Z Redo\n⌥⌘D Datasheet view    ⌘R Run    ⌘, Settings\nF11-style Navigation Pane toggle: use the « button.", title: "Keyboard Shortcuts")
+        case "help.about": info("Access for Mac — an independent, native database app that reads and writes Microsoft Access (.accdb / .mdb) files.", title: "About")
         case "run": activeController?.run?()
         case "new.table": createObject(.table)
         case "new.tabledesign":

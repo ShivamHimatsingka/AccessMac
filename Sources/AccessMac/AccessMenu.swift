@@ -101,7 +101,7 @@ struct AccessMenuView: View {
                 Text(e.title).font(.system(size: 12.5, weight: .semibold))
             } else {
                 ZStack {
-                    if e.checked { RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0xF08A94)).frame(width: 18, height: 18); Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundColor(.white) }
+                    if e.checked { RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0xF08A94)).frame(width: 18, height: 18); AccessIcon(name: "checkmark", size: 13, color: .white) }
                     else if let ic = e.icon { Image(systemName: ic).font(.system(size: 14, weight: .light)).foregroundColor(e.enabled ? (e.tint ?? Self.iconBlue) : Theme.textDisabled) }
                 }.frame(width: 36)
                 Text(e.title).font(.system(size: 12.5, weight: e.bold ? .semibold : .regular)).lineLimit(1)
@@ -179,7 +179,7 @@ struct AccessPicker<T: Hashable>: View {
             HStack(spacing: 4) {
                 Text(options.first(where: { $0.1 == selection })?.0 ?? "").font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1)
                 Spacer(minLength: 2)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel)
+                AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel)
             }.padding(.horizontal, 5).frame(height: 20).frame(maxWidth: width ?? .infinity).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
         }.frame(width: width)
     }

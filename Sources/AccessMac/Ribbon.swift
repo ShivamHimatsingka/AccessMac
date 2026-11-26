@@ -18,7 +18,7 @@ struct RibbonView: View {
     @State private var showResults = false
 
     var allTabs: [(String, Bool)] {
-        [("File", false), ("Home", false), ("Create", false), ("External Data", false), ("Database Tools", false)] + app.contextualTabs.map { ($0, true) }
+        [("File", false), ("Home", false), ("Create", false), ("External Data", false), ("Database Tools", false), ("Help", false)] + app.contextualTabs.map { ($0, true) }
     }
 
     var body: some View {
@@ -38,7 +38,7 @@ struct RibbonView: View {
                 }
                 // "Tell me what you want to do"
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundColor(Theme.groupLabel)
+                    AccessIcon(name: "magnifyingglass", size: 14, color: Theme.groupLabel)
                     TextField("Tell me what you want to do", text: $query).textFieldStyle(.plain).font(.system(size: 13)).frame(width: 240)
                         .onChange(of: query) { showResults = !$0.isEmpty }
                 }
@@ -193,6 +193,8 @@ struct RibbonView: View {
                 RGroup(title: "Formatting", cols: [.custom(AnyView(formatting))]),
                 RGroup(title: "Field Validation", cols: [.custom(AnyView(validation))]),
             ]
+        case "Help":
+            return [RGroup(title: "Help", cols: [.large(RItem("help.docs", "Help", "questionmark.circle")), .smalls([RItem("help.shortcuts", "Keyboard Shortcuts", "keyboard"), RItem("help.about", "About", "info.circle")])])]
         case "Table Design":
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.datasheet", "Datasheet View", "tablecells"))]),
@@ -276,15 +278,15 @@ struct RibbonButton: View {
             } else if large {
                 VStack(spacing: 3) {
                     AccessIcon(name: item.icon, size: 32).frame(height: 34)
-                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).frame(width: 64)
-                    if item.menu != nil { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
+                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minWidth: 64, maxWidth: 84)
+                    if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
                 }.frame(minWidth: 62).padding(.vertical, 3).padding(.horizontal, 4)
             } else {
                 HStack(spacing: 6) {
                     AccessIcon(name: item.icon, size: 16).frame(width: 18)
                     Text(item.title).font(.system(size: 12)).lineLimit(1)
                     Spacer(minLength: 0)
-                    if item.menu != nil { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
+                    if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
                 }.frame(minWidth: 96, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
             }
         }

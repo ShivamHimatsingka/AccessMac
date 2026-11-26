@@ -23,11 +23,11 @@ struct TableDesignView: View {
                 LazyVStack(spacing: 0) {
                     ForEach($rows) { $r in
                         HStack(spacing: 0) {
-                            ZStack { Rectangle().fill(sel == r.id ? Theme.rowSelectorCurrent : Theme.rowSelector); if r.f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 9)).foregroundColor(.orange) } else if sel == r.id { Text("▶").font(.system(size: 8)) } }.frame(width: 26)
+                            ZStack { Rectangle().fill(sel == r.id ? Theme.rowSelectorCurrent : Theme.rowSelector); if r.f.isPrimaryKey { AccessIcon(name: "key.fill", size: 12, color: .orange) } else if sel == r.id { Text("▶").font(.system(size: 8)) } }.frame(width: 26)
                             TextField("", text: $r.f.name, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).frame(width: 220).onChange(of: r.f.name) { _ in dirty = true }
                             Divider()
                             AccessMenuButton(entries: { FieldType.allCases.map { t in MenuEntry(title: t.rawValue, checked: r.f.type == t, action: { r.f.type = t; dirty = true; sel = r.id }) } }, minWidth: 150) {
-                                HStack(spacing: 0) { Text(r.f.type.rawValue).font(.system(size: 12)).foregroundColor(Theme.text); Spacer(minLength: 0); if sel == r.id { Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel) } }.padding(.horizontal, 4).frame(maxHeight: .infinity).contentShape(Rectangle())
+                                HStack(spacing: 0) { Text(r.f.type.rawValue).font(.system(size: 12)).foregroundColor(Theme.text); Spacer(minLength: 0); if sel == r.id { AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) } }.padding(.horizontal, 4).frame(maxHeight: .infinity).contentShape(Rectangle())
                             }.frame(width: 150)
                             Divider()
                             TextField("", text: $r.f.description, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).onChange(of: r.f.description) { _ in dirty = true }

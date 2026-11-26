@@ -68,7 +68,7 @@ struct QuickAccessBar: View {
             AccessMenuButton(entries: { [
                 MenuEntry(title: "Datasheet View", icon: "tablecells", large: true, action: { app.command("view.datasheet") }), MenuEntry(title: "Design View", icon: "ruler", large: true, action: { app.command("view.design") }),
                 MenuEntry(title: "Form View", icon: "rectangle.and.pencil.and.ellipsis", large: true, action: { app.command("view.form") }), MenuEntry(title: "Layout View", icon: "square.grid.2x2", large: true, action: { app.command("view.layout") })] }) {
-                Image(systemName: "rectangle.split.3x1").font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 26, height: 24)
+                AccessIcon(name: "rectangle.split.3x1", size: 15, color: Theme.text).frame(width: 26, height: 24)
             }.help("View / Design mode")
             qbtn("square.and.arrow.down.on.square", "Import") { app.command("import.csv") }
             qbtn("square.and.arrow.up.on.square", "Export") { app.command("export.csv") }
@@ -96,7 +96,7 @@ struct DocTabBar: View {
                     HStack(spacing: 6) {
                         AccessIcon(name: t.icon, size: 15)
                         Text(t.title).font(.system(size: 12)).foregroundColor(Theme.text)
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel).frame(width: 14, height: 14)
+                        AccessIcon(name: "xmark", size: 11, color: Theme.groupLabel).frame(width: 14, height: 14)
                             .contentShape(Rectangle()).onTapGesture { app.close(t.id) }
                     }
                     .padding(.horizontal, 12).frame(height: 28)
@@ -121,7 +121,7 @@ struct Workspace: View {
         ZStack {
             if app.project == nil {
                 VStack(spacing: 12) {
-                    Image(systemName: "cylinder.split.1x2").font(.system(size: 56, weight: .ultraLight)).foregroundColor(Theme.accent)
+                    AccessIcon(name: "cylinder.split.1x2", size: 59, color: Theme.accent)
                     Text("Access Alternative").font(.system(size: 22, weight: .light))
                     Text("Create or open a database to begin").foregroundColor(.secondary)
                     HStack { Button("New Database…") { app.newDatabase() }; Button("Open Database…") { app.openDatabase() } }
@@ -210,7 +210,7 @@ struct Backstage: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Button { app.showBackstage = false } label: { Image(systemName: "arrow.left.circle").font(.system(size: 24, weight: .light)).foregroundColor(Theme.text) }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 40).padding(.bottom, 18)
+                Button { app.showBackstage = false } label: { AccessIcon(name: "arrow.left.circle", size: 27, color: Theme.text) }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 40).padding(.bottom, 18)
                 item("home", "Home", "house"); item("new", "New", "plus.circle"); item("open", "Open", "folder")
                 Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 14).padding(.vertical, 8)
                 item("info", "Info", "info.circle"); item("save", "Save", "square.and.arrow.down", action: { app.showBackstage = false; app.saveActive() })
