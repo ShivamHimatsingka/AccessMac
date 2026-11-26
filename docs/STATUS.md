@@ -15,10 +15,10 @@ It is **not pixel-accurate**. It was built from knowledge of Access, **not** fro
 
 ## Verified working (tests and/or inspected in the running app)
 Database create/open/reopen · all 15 field types · required/unique/default/validation/index · record insert/edit/delete with friendly errors · relationships with enforced referential integrity, cascade update/delete, rejection of relationships that existing data violates · table rebuild preserving data and FKs · visual query → SQL for select/append/update/delete/make-table/crosstab, joins, totals, parameters · SQL validation/history/plan · form binding persistence · reports (grouping/aggregates/conditional colour/pagination/PDF) · CSV/TSV/JSON/XLSX/SQLite round trips (schema + relationships preserved for SQLite) · atomic failed imports · backup/restore with integrity check and rejection of corrupt backups · uncommitted-transaction crash behaviour · macros (If/Else, loops, error handling, SQL, stop) · script sandbox/permissions/consent · 50k-row table paging.
-Rendered and inspected in the app: datasheet, relationship designer, query designer, form view with live data and a filtered subform, report designer pane.
+Rendered and inspected in the app: datasheet, Table Design view, relationship designer, query designer, form view with live data and a filtered subform, report designer pane.
 
 ## Implemented but only lightly exercised
-The UI interaction paths (clicking through ribbon commands, typing in cells, drag & drop between designers, paste, import wizard, dialogs) compile and the views render, but there is **no UI automation**; expect bugs. Not manually exercised in this session: Table Design editing/save, SQL editor autocomplete, macro editor, script editor consent dialog, form designer drag/resize, report Print/PDF buttons, import wizard, backstage, undo/redo of datasheet edits.
+The UI interaction paths (clicking through ribbon commands, typing in cells, drag & drop between designers, paste, import wizard, dialogs) compile and the views render, but there is **no UI automation**; expect bugs. Not manually exercised in this session: Table Design editing/save (view only was rendered), SQL editor autocomplete, macro editor, script editor consent dialog, form designer drag/resize, report Print/PDF buttons, import wizard, backstage, undo/redo of datasheet edits.
 
 ## Not implemented / known gaps
 * Report **charts**; free-form report band designer (reports are configured by column/group/total settings; "Design View" shows a band schematic).
