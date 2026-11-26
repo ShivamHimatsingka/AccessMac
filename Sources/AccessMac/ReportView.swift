@@ -38,7 +38,7 @@ struct ReportDocView: View {
             }
             props.frame(width: 300)
         }
-        .onAppear { load() }
+        .onAppear { load() }.undoTracking($def, controller)
         .onChange(of: mode) { if $0 == 1 { render() } }
     }
 

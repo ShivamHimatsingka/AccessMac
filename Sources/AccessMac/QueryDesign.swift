@@ -35,7 +35,7 @@ struct QueryDocView: View {
             }
             if mode == 0 && !sqlOnly && showAddPane { addTablesPane.frame(width: 250) }
         }
-        .onAppear { load() }
+        .onAppear { load() }.undoTracking($q, controller)
     }
 
     // MARK: design view

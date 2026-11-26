@@ -54,7 +54,7 @@ struct TableDesignView: View {
                 }.frame(width: 300).padding(8)
             }.frame(height: 270).background(Theme.navBg)
         }
-        .onAppear { load(); wire() }
+        .onAppear { load(); wire() }.onChange(of: dirty) { controller.dirty = $0 }
     }
 
     func hdr(_ t: String, _ w: CGFloat?, bg: Color = .white) -> some View {

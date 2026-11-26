@@ -13,7 +13,7 @@ func promptText(_ title: String, _ message: String = "", initial: String = "") -
 extension AppState {
     func undo() { if let u = activeController?.undo { u() } else { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } }
     func redo() { if let r = activeController?.redo { r() } else { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } }
-    func saveActive() { activeController?.save?(); if saveDocumentNow() { statusText = "Saved" } }
+    func saveActive() { activeController?.save?(); activeController?.dirty = false; if saveDocumentNow() { statusText = "Saved" } }
 
     func command(_ id: String) {
         let needsDB = !["new.db", "open.db"].contains(id)

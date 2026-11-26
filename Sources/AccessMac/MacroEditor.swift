@@ -21,7 +21,7 @@ struct MacroDocView: View {
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }.background(Color.white)
             if !output.isEmpty { Divider(); ScrollView { Text(output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.frame(height: 80).background(Theme.statusBg) }
-        }.onAppear { load() }
+        }.onAppear { load() }.undoTracking($def, controller)
     }
 
     func load() {

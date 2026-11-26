@@ -201,13 +201,25 @@ final class AppState: ObservableObject, MacroHost {
         let t = DocTab(kind: kind, title: title, icon: icon, color: color); tabs.append(t); activeTab = t.id
         ribbonTab = defaultRibbonTab(for: kind)
     }
-    func close(_ id: UUID) {
-        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+    func kindLabel(_ k: DocKind) -> (String, String)? {
+        switch k { case .tableDesign(let n): return ("table", n); case .query(let n), .sql(let n): return ("query", n); case .formDesign(let n): return ("form", n); case .report(let n): return ("report", n)
+        case .macro(let n): return ("macro", n); case .module(let n): return ("module", n); case .relationships: return ("relationships layout", ""); default: return nil }
+    }
+    /// Closes a document tab; like Access, asks to save a modified design first.
+    @discardableResult func close(_ id: UUID, prompt: Bool = true) -> Bool {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return true }
+        if prompt, let c = controllers[id], c.dirty, let (kind, name) = kindLabel(tabs[i].kind) {
+            let a = AccessAlert(); a.messageText = "Microsoft Access Alternative"; a.alertStyle = .warning
+            a.informativeText = "Do you want to save changes to the design of \(kind)\(name.isEmpty ? "" : " '\(name)'")?"
+            a.addButton(withTitle: "Yes"); a.addButton(withTitle: "No"); a.addButton(withTitle: "Cancel")
+            switch a.runModal() { case .alertFirstButtonReturn: c.save?(); c.dirty = false; case .alertSecondButtonReturn: break; default: return false }
+        }
         tabs.remove(at: i); controllers[id] = nil
         if activeTab == id { activeTab = tabs.indices.contains(i) ? tabs[i].id : tabs.last?.id }
         if ribbonTab.hasSuffix("Design") || ribbonTab.contains("Fields") { ribbonTab = "Home" }
+        return true
     }
-    func closeTabs(for kindMatch: (DocKind) -> Bool) { for t in tabs where kindMatch(t.kind) { close(t.id) } }
+    func closeTabs(for kindMatch: (DocKind) -> Bool) { for t in tabs where kindMatch(t.kind) { close(t.id, prompt: false) } }
     func defaultRibbonTab(for k: DocKind) -> String {
         switch k { case .tableDesign: return "Table Design"; case .query, .sql: return "Query Design"; case .formDesign: return "Form Design"; case .report: return "Report Design"; case .relationships: return "Relationship Design"; case .macro: return "Macro Design"; default: return "Home" }
     }

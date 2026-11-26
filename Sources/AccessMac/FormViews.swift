@@ -119,7 +119,7 @@ struct FormDocView: View {
     var body: some View {
         Group {
             if let rt = rt { if design { designer(rt) } else { runtime(rt) } } else { Color.white }
-        }.onAppear { load() }
+        }.onAppear { load() }.undoTracking($def, controller)
     }
 
     func load() {

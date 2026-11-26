@@ -140,6 +140,28 @@ struct DatasheetBody: View {
         }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
     }
     func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain) }
+    /// Spelling: checks the table's text fields and reports misspelled words with suggestions.
+    func spellCheck() {
+        let checker = NSSpellChecker.shared
+        let fields = vm.model.td.def.fields.filter { [.shortText, .longText].contains($0.type) }
+        guard !fields.isEmpty else { app.info("This table has no text fields to check.", title: "Spelling"); return }
+        var found: [String: (count: Int, field: String)] = [:]
+        let cols = fields.map { quoteIdent($0.name) }.joined(separator: ", ")
+        let rows = (try? vm.project.db.query("SELECT \(cols) FROM \(quoteIdent(vm.table)) LIMIT 5000").rows) ?? []
+        for r in rows { for (i, v) in r.enumerated() { guard case .text(let t) = v else { continue }
+            var loc = 0
+            while loc < t.utf16.count {
+                let range = checker.checkSpelling(of: t, startingAt: loc); if range.location == NSNotFound { break }
+                let w = (t as NSString).substring(with: range); if w.rangeOfCharacter(from: .decimalDigits) == nil { found[w, default: (0, fields[i].name)].count += 1 }
+                loc = range.location + max(range.length, 1)
+            } } }
+        if found.isEmpty { app.info("The spelling check is complete. No misspelled words were found.", title: "Spelling"); return }
+        let lines = found.sorted { $0.value.count > $1.value.count }.prefix(12).map { w, v in
+            let sug = checker.guesses(forWordRange: NSRange(location: 0, length: w.utf16.count), in: w, language: nil, inSpellDocumentWithTag: 0)?.prefix(3).joined(separator: ", ") ?? ""
+            return "• \(w)  (\(v.field), ×\(v.count))" + (sug.isEmpty ? "" : "  →  \(sug)") }
+        app.info("Possible misspellings found in \(found.count) word(s):\n\n" + lines.joined(separator: "\n"), title: "Spelling")
+    }
+
     /// Access's sub-datasheet: expands the related rows of a child table for the clicked record.
     func showSubdatasheet(_ row: Int, _ rect: NSRect, _ anchor: NSView) {
         let rels = vm.model.children; guard !rels.isEmpty else { return }
@@ -204,6 +226,7 @@ struct DatasheetBody: View {
                 case "record.delete": vm.coord?.deleteSelected()
                 case "record.refresh": vm.reload()
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
+                case "spell": spellCheck()
                 case "fmt.bold": vm.bold.toggle(); vm.tick += 1
                 case "fmt.alt": vm.altRows.toggle(); vm.tick += 1
                 case "fmt.grid": vm.gridlines.toggle(); vm.tick += 1

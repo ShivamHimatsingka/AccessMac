@@ -184,3 +184,30 @@ struct AccessPicker<T: Hashable>: View {
         }.frame(width: width)
     }
 }
+
+
+/// Undo/redo + dirty tracking for design documents. Wire a design model (form, report, macro, query) to the active document.
+struct UndoTracking<T: Equatable>: ViewModifier {
+    @Binding var value: T
+    let controller: DocController
+    @State private var past: [T] = []
+    @State private var future: [T] = []
+    @State private var last: T?
+    @State private var applying = false
+    @State private var born = Date()
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: value) { new in
+                if applying { applying = false; last = new; return }
+                if Date().timeIntervalSince(born) < 1.0 { last = new; return }      // ignore the initial load
+                if let l = last, l != new { past.append(l); if past.count > 200 { past.removeFirst() }; future = []; controller.dirty = true }
+                last = new
+            }
+            .onAppear {
+                born = Date(); last = value
+                controller.undo = { if let p = past.popLast() { future.append(value); applying = true; value = p; controller.dirty = true } }
+                controller.redo = { if let f = future.popLast() { past.append(value); applying = true; value = f; controller.dirty = true } }
+            }
+    }
+}
+extension View { func undoTracking<T: Equatable>(_ value: Binding<T>, _ controller: DocController) -> some View { modifier(UndoTracking(value: value, controller: controller)) } }
