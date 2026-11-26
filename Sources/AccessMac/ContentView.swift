@@ -3,7 +3,7 @@ import AccessKit
 
 struct ContentView: View {
     @EnvironmentObject var app: AppState
-    @State private var navWidth: CGFloat = 240
+    @State private var navWidth: CGFloat = 326
 
     var body: some View {
         Group { if app.project == nil { StartScreen() } else if app.showBackstage { Backstage() } else { mainBody } }
@@ -43,7 +43,7 @@ struct ContentView: View {
                 }
             }
             StatusBar()
-        }
+        }.ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -78,7 +78,7 @@ struct QuickAccessBar: View {
             qbtn("gearshape", "Application Settings (⌘,)") { app.sheet = .prefs }
             Spacer().frame(width: 6)
         }
-        .frame(height: 36).background(Theme.chrome)
+        .frame(height: 40).background(Theme.chrome)
     }
     func qbtn(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 26, height: 24) }.buttonStyle(.plain).help(help)
@@ -188,7 +188,7 @@ struct StatusBar: View {
                 sb("rectangle.and.pencil.and.ellipsis", "Form View", 1) { app.command("view.form") }
                 sb("ruler", "Design View", 2) { app.command("view.design") }
             }
-        }.padding(.horizontal, 10).frame(height: 24).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
+        }.padding(.horizontal, 10).frame(height: 30).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
     }
     func sb(_ icon: String, _ help: String, _ idx: Int, _ a: @escaping () -> Void) -> some View {
         Button(action: a) { Image(systemName: icon).font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 26, height: 20) }.buttonStyle(.plain)

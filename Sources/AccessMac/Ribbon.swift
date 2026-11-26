@@ -46,7 +46,7 @@ struct RibbonView: View {
                 .popover(isPresented: $showResults, arrowEdge: .bottom) { commandResults }
                 Spacer()
             }
-            .padding(.leading, 12).frame(height: 30)
+            .padding(.leading, 12).frame(height: 38)
 
             // Ribbon body: white rounded panel (scrolls horizontally when the window is narrow)
             ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 0) {
@@ -72,10 +72,10 @@ struct RibbonView: View {
                 }
                 Spacer(minLength: 0)
             } }
-            .frame(height: 100)
+            .frame(height: 115)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.08), lineWidth: 1))
-            .padding(.horizontal, 8).padding(.bottom, 8)
+            .padding(.horizontal, 8).padding(.bottom, 7)
             .disabled(app.project == nil && app.ribbonTab != "Home")
         }
         .background(Theme.chrome)

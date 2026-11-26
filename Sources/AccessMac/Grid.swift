@@ -194,7 +194,7 @@ struct GridRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let sv = NSScrollView(); sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true; sv.borderType = .noBorder
         let tv = GridTableView(); tv.allowsMultipleSelection = true; tv.allowsColumnReordering = true; tv.allowsColumnResizing = true
-        tv.rowHeight = 20; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
+        tv.rowHeight = 18; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
         tv.gridColor = Theme.ns(0xDADADA); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
         tv.columnAutoresizingStyle = .noColumnAutoresizing; tv.allowsColumnSelection = false; tv.focusRingType = .none
         let hv = AccessHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24)); tv.headerView = hv
@@ -229,7 +229,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func applyStyle() {
         guard let t = table else { return }
         let key = "\(parent.fontSize)|\(parent.bold)|\(parent.altRows)|\(parent.gridlines)"; if key == lastStyle { return }; lastStyle = key
-        t.rowHeight = (parent.fontSize * 1.67).rounded()
+        t.rowHeight = (parent.fontSize * 1.5).rounded()
         t.gridStyleMask = parent.gridlines ? [.solidVerticalGridLineMask, .solidHorizontalGridLineMask] : []
     }
 
@@ -241,13 +241,13 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             let h = AccessHeaderCell(textCell: ""); h.showArrow = false; m.headerCell = h; t.addTableColumn(m)
         }
         for (i, title) in model.columnTitles.enumerated() {
-            let c = NSTableColumn(identifier: .init("c\(i)")); c.width = max(72, CGFloat(title.count) * 6.6 + 26); c.minWidth = 40
+            let c = NSTableColumn(identifier: .init("c\(i)")); c.width = max(96, CGFloat(title.count) * 6.6 + 26); c.minWidth = 40
             let h = AccessHeaderCell(textCell: title); h.coord = Unmanaged.passUnretained(self); h.colIndex = i
             c.headerCell = h; c.isHidden = parent.hiddenColumns.contains(title)
             c.sortDescriptorPrototype = NSSortDescriptor(key: "c\(i)", ascending: true); t.addTableColumn(c)
         }
         if parent.addColumn {
-            let c = NSTableColumn(identifier: .init("add")); c.width = 110; c.minWidth = 80
+            let c = NSTableColumn(identifier: .init("add")); c.width = 96; c.minWidth = 80
             let h = AccessHeaderCell(textCell: "Click to Add"); h.showArrow = true; h.italic = true; c.headerCell = h; t.addTableColumn(c)
         }
         t.reloadData()

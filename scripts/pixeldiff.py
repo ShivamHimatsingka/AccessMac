@@ -8,10 +8,12 @@ from PIL import Image, ImageChops
 import numpy as np
 real = Image.open(sys.argv[1]).convert('RGB'); mine = Image.open(sys.argv[2]).convert('RGB')
 out = sys.argv[3]
+H = min(real.size[1], mine.size[1], 1692)   # Access window is 846 logical px tall; the VM capture also holds the Windows taskbar
+real = real.crop((0, 0, real.size[0], H)); mine = mine.crop((0, 0, mine.size[0], H))
 if mine.size != real.size: mine = mine.resize(real.size, Image.LANCZOS)
 a = np.asarray(real, dtype=np.int16); b = np.asarray(mine, dtype=np.int16)
 d = np.abs(a - b).mean(axis=2)
-regions = {"titlebar": (0,0,1488,38), "tabstrip": (0,38,1488,78), "ribbon": (0,78,1488,196), "navpane": (0,196,332,826), "workspace": (332,196,1488,826), "statusbar": (0,826,1488,856), "all": (0,0,1488,856)}
+regions = {"titlebar": (0,0,1488,38), "tabstrip": (0,38,1488,78), "ribbon": (0,78,1488,196), "navpane": (0,196,332,814), "workspace": (332,196,1488,814), "statusbar": (0,814,1488,846), "all": (0,0,1488,846)}
 for r in sys.argv[4:]:
     n, c = r.split(':'); regions[n] = tuple(int(v) for v in c.split(','))
 res = {}
