@@ -87,6 +87,10 @@ public final class TableData {
             if f.required && f.type != .autoNumber { throw DBError("Field '\(f.name)' cannot contain a Null value because the Required property is set to True.") }
             return .null
         }
+        if !t.isEmpty, !f.inputMask.isEmpty, f.type == .shortText || f.type == .hyperlink {
+            guard let m = InputMask.apply(t, mask: f.inputMask) else { throw DBError("The value you entered doesn't match the format specified by the InputMask property of '\(f.name)' (\(f.inputMask)).") }
+            t = m
+        }
         switch f.type {
         case .integer, .bigInteger, .autoNumber:
             guard let v = Int64(t) else { throw DBError("The value '\(t)' isn't valid for field '\(f.name)' (whole number expected).") }
@@ -107,7 +111,7 @@ public final class TableData {
             return .text(DateParsing.parse(t)!)
         case .shortText:
             if t.count > f.maxLength && f.maxLength > 0 { throw DBError("Text too long for '\(f.name)' (max \(f.maxLength) characters).") }
-            return .text(text)
+            return .text(f.inputMask.isEmpty ? text : t)
         default: return .text(text)
         }
     }

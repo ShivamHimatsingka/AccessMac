@@ -71,6 +71,10 @@ extension AppState {
             guard let d = document else { return }
             runTool("Compact & Repair") { p in try DatabaseTools(project: p).compactAndOptimize(); try d.save(force: true)
                 return "The database was compacted and rewritten to \(d.url.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: DatabaseTools(project: p).fileSize(), countStyle: .file)))." }
+        case "tools.startup":
+            guard let p = project else { break }
+            let forms = ((try? p.objects(.form)) ?? []).map(\.name)
+            if let f = pickTable(["(none)"] + forms, "Display this form when the database opens (a macro named AutoExec also runs at startup; hold ⇧ to bypass):") { p.startupForm = f == "(none)" ? nil : f; info(f == "(none)" ? "No startup form." : "Startup form: \(f).", title: "Startup Options") }
         case "tools.integrity": sheet = .integrity
         case "tools.stats": sheet = .stats
         case "tools.documenter": sheet = .documenter

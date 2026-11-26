@@ -72,7 +72,7 @@ final class TableGridModel: GridModel {
         }
     }
     func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { lookups[col].map { ($0.options, $0.limit) } }
-    var columnTitles: [String] { td.def.fields.map(\.name) }
+    var columnTitles: [String] { td.def.fields.map { $0.caption.isEmpty ? $0.name : $0.caption } }
     var rowCount: Int { count + (editable ? 1 : 0) }
     var editable: Bool { td.linked == nil }
     var children: [Relationship] { ((try? td.project.relationships()) ?? []).filter { $0.parentTable == td.table && $0.childTable != td.table } }

@@ -874,4 +874,24 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .groupHeader }.map { $0.cells[0] }, ["Day: 2025 Q1", "Day: 2025 Q2"])
         XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).groupInterval, "")        // old reports still load
     }
+
+    func testInputMasksAndCaptions() throws {
+        XCTAssertEqual(InputMask.apply("5551234567", mask: "(000) 000-0000"), "(555) 123-4567")
+        XCTAssertEqual(InputMask.apply("(555) 123-4567", mask: "(000) 000-0000"), "(555) 123-4567")
+        XCTAssertNil(InputMask.apply("555123", mask: "(000) 000-0000"))                       // required digits missing
+        XCTAssertNil(InputMask.apply("55a1234567", mask: "(000) 000-0000"))
+        XCTAssertEqual(InputMask.apply("ab12", mask: ">LL00"), "AB12"); XCTAssertEqual(InputMask.apply("AB12", mask: "<LL00"), "ab12")
+        XCTAssertEqual(InputMask.apply("12", mask: "00999"), "12"); XCTAssertEqual(InputMask.apply("12345", mask: "00999"), "12345")
+        XCTAssertEqual(InputMask.apply("20260115", mask: "0000\\-00\\-00;0;_"), "2026-01-15")
+        XCTAssertEqual(InputMask.apply("anything", mask: ""), "anything")
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accmask-\(UUID().uuidString).sqlite"))
+        var f = FieldDef(name: "Phone", type: .shortText); f.inputMask = "(000) 000-0000"; f.caption = "Telephone"
+        try p.createTable(TableDef(name: "P", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), f]))
+        let td = try TableData(project: p, table: "P")
+        _ = try td.insert(["Phone": "5551234567"]); XCTAssertEqual(try p.db.scalar("SELECT Phone FROM P").description, "(555) 123-4567")
+        XCTAssertThrowsError(try td.insert(["Phone": "12"]))
+        XCTAssertEqual(try p.loadTable("P").fields[1].caption, "Telephone")
+        // startup form / AutoExec settings persist
+        p.startupForm = "Main"; XCTAssertEqual(p.startupForm, "Main"); p.startupForm = nil; XCTAssertNil(p.startupForm)
+    }
 }

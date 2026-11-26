@@ -129,6 +129,16 @@ final class AppState: ObservableObject, MacroHost {
         NSApp.mainWindow?.title = doc.url.lastPathComponent
         autosaveTimer?.invalidate()
         autosaveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.autosaveTick() }
+        DispatchQueue.main.async { self.runStartup() }
+    }
+
+    /// Opens the startup form and runs the AutoExec macro, like Access (hold ⇧ while opening to bypass).
+    func runStartup() {
+        guard let p = project, !NSEvent.modifierFlags.contains(.shift), !CommandLine.arguments.contains("--no-startup") else { return }
+        if let f = p.startupForm, (try? p.object(.form, f)) != nil { openDoc(.form(f)) }
+        if (try? p.object(.macro, "AutoExec")) != nil {
+            do { try MacroEngine(project: p, host: self).run(named: "AutoExec") } catch { showError(error) }
+        }
     }
 
     /// Writes pending changes to the Access file off the main thread.

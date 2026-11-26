@@ -217,3 +217,12 @@ public extension Project {
         else { try db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(key)]) }
     }
 }
+
+public extension Project {
+    /// File ▸ Options ▸ Current Database ▸ Display Form: the form opened when the database opens.
+    var startupForm: String? {
+        get { (try? db.scalar("SELECT json FROM _mx_layout WHERE key='startup:form'"))?.description.nilIfEmpty }
+        set { if let v = newValue, !v.isEmpty { try? db.execute("INSERT OR REPLACE INTO _mx_layout(key,json) VALUES('startup:form',?)", [.text(v)]) } else { try? db.execute("DELETE FROM _mx_layout WHERE key='startup:form'") } }
+    }
+}
+extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
