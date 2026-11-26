@@ -87,6 +87,7 @@ struct DatasheetBody: View {
                                 c.onDeleteRows = { rows in confirmDelete(rows) }
                                 c.onPasteRows = { rows in paste(rows) }
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
+                                c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
                               })
                 .id(vm.version)
             if vm.totalsOn { totalsRow }
@@ -134,6 +135,21 @@ struct DatasheetBody: View {
         }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
     }
     func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain) }
+    /// Access's sub-datasheet: expands the related rows of a child table for the clicked record.
+    func showSubdatasheet(_ row: Int, _ rect: NSRect, _ anchor: NSView) {
+        let rels = vm.model.children; guard !rels.isEmpty else { return }
+        func open(_ r: Relationship) {
+            guard let pi = vm.model.td.def.fields.firstIndex(where: { $0.name == r.parentField }), let ctd = try? TableData(project: vm.project, table: r.childTable) else { return }
+            let v = vm.model.value(row, pi)
+            ctd.filter = v.isNull ? "0" : "\(quoteIdent(r.childField)) = " + (v.doubleValue != nil && !{ if case .text = v { return true }; return false }() ? v.description : quoteLiteral(v.description))
+            let model = TableGridModel(td: ctd)
+            let grid = GridRepresentable(model: model, version: 0, hiddenColumns: [r.childField], rowMarkers: true).frame(width: 560, height: 190)
+            let pop = NSPopover(); pop.behavior = .transient; pop.contentViewController = NSHostingController(rootView: grid); pop.contentSize = NSSize(width: 560, height: 190)
+            pop.show(relativeTo: rect, of: anchor, preferredEdge: .maxX)
+        }
+        if rels.count == 1 { open(rels[0]) }
+        else if let w = anchor.window { AccessMenuController.shared.show(rels.map { r in MenuEntry(title: r.childTable, icon: "tablecells", action: { open(r) }) }, topLeft: NSEvent.mouseLocation, minWidth: 160); _ = w }
+    }
     /// "Click to Add": choose a data type to append a new field, like Access.
     func clickToAdd(_ anchor: NSView) {
         let types = [("Short Text", "textformat"), ("Long Text", "text.alignleft"), ("Number", "number"), ("Currency", "dollarsign"), ("Date & Time", "calendar"), ("Yes/No", "checkmark.square"), ("Hyperlink", "link"), ("Attachment", "paperclip")]

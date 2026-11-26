@@ -47,7 +47,9 @@ protocol GridModel: AnyObject {
     func set(row: Int, col: Int, text: String) throws
     func sortBy(col: Int, ascending: Bool?)
     func isNewRow(_ row: Int) -> Bool
+    var hasSubdatasheet: Bool { get }
 }
+extension GridModel { var hasSubdatasheet: Bool { false } }
 
 /// Lazy, chunk-cached model over a table (handles 100k+ rows).
 final class TableGridModel: GridModel {
@@ -62,6 +64,8 @@ final class TableGridModel: GridModel {
     var columnTitles: [String] { td.def.fields.map(\.name) }
     var rowCount: Int { count + (editable ? 1 : 0) }
     var editable: Bool { true }
+    var children: [Relationship] { ((try? td.project.relationships()) ?? []).filter { $0.parentTable == td.table && $0.childTable != td.table } }
+    var hasSubdatasheet: Bool { !children.isEmpty }
     func isNewRow(_ row: Int) -> Bool { row >= count }
     func chunk(_ i: Int) -> (ids: [Int64], rows: [[DBValue]]) {
         if let c = cache[i] { return c }
@@ -207,6 +211,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     var onPasteRows: (([[String]]) -> Void)?
     var onSortChanged: (() -> Void)?
     var onFilterSelection: ((Int, Int, String) -> Void)?   // col, row, op
+    var onMarkerClick: ((Int, NSRect, NSView) -> Void)?
 
     func rebuildColumns() {
         guard let t = table else { return }
@@ -247,7 +252,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if tc.identifier.rawValue == "marker" {
             let f = field(); f.isEditable = false; f.alignment = .center; f.textColor = .secondaryLabelColor
             f.drawsBackground = true; f.backgroundColor = Theme.ns(tv.selectedRow == row ? 0xFFDC61 : 0xDFE3E8)
-            f.stringValue = model.isNewRow(row) ? "✱" : ""; return f
+            f.stringValue = model.isNewRow(row) ? "✱" : (model.hasSubdatasheet ? "⊞" : ""); f.font = NSFont.systemFont(ofSize: 11); return f
         }
         if tc.identifier.rawValue == "add" { let f = field(); f.isEditable = false; f.stringValue = ""; f.drawsBackground = false; return f }
         guard let ci = colIndex(tc) else { return nil }
@@ -281,6 +286,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     @objc func clicked() {
         guard let t = table else { return }
         let col = t.clickedColumn, row = t.clickedRow
+        if col == 0, row >= 0, parent.rowMarkers, model.hasSubdatasheet, !model.isNewRow(row) { onMarkerClick?(row, t.frameOfCell(atColumn: 0, row: row), t); return }
         if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
                 let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") } }
