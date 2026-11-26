@@ -536,4 +536,12 @@ final class AccessKitTests: XCTestCase {
         var q = QueryDef(); q.tables = ["Customers"]; q.fields = picked.map { QueryField(table: "Customers", field: $0.name) }
         XCTAssertEqual(try QueryRunner(project: p).run(q).columns, ["Name", "Country"])
     }
+
+    func testControlStyleRoundTripAndOldFormsLoad() throws {
+        var c = ControlDef(type: .label, name: "L", caption: "x"); c.italic = true; c.underline = true; c.fontName = "Georgia"
+        let back = try JSONDecoder().decode(ControlDef.self, from: JSONEncoder().encode(c))
+        XCTAssertTrue(back.italic); XCTAssertTrue(back.underline); XCTAssertEqual(back.fontName, "Georgia")
+        let old = try JSONDecoder().decode(ControlDef.self, from: Data(#"{"type":"Label","name":"A"}"#.utf8))
+        XCTAssertFalse(old.italic); XCTAssertFalse(old.underline)
+    }
 }

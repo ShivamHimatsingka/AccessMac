@@ -26,7 +26,10 @@ struct ControlView: View {
     let master: FormRuntime?
 
     var fore: Color { Color(hexString: c.foreColor) }
-    var font: Font { .system(size: c.fontSize, weight: c.bold ? .bold : .regular) }
+    var font: Font {
+        var f: Font = (c.fontName.isEmpty || c.fontName == "Helvetica") ? .system(size: c.fontSize) : .custom(c.fontName, size: c.fontSize)
+        if c.bold { f = f.bold() }; if c.italic { f = f.italic() }; return f
+    }
     var frameAlign: Alignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
     var textAlignmentValue: TextAlignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
 
@@ -34,12 +37,12 @@ struct ControlView: View {
         let val = showData ? (c.field.hasPrefix("=") ? rt.evaluate(c.field) : rt.current(c.field)) : ""
         Group {
             switch c.type {
-            case .label: Text(c.caption).font(font).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
+            case .label: Text(c.caption).font(font).underline(c.underline).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
             case .textBox:
                 if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
                     BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
-                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
-            case .calculated: Text(showData ? rt.evaluate(c.field) : (c.field.isEmpty ? "=expression" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
+            case .calculated: Text(showData ? rt.evaluate(c.field) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
                 Button(c.caption.isEmpty ? "Button" : c.caption) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
             case .checkBox:
@@ -297,12 +300,16 @@ struct FormDocView: View {
             func each(_ change: (inout ControlDef) -> Void) { for i in def.controls.indices where sel.contains(def.controls[i].id) { change(&def.controls[i]) } }
             let key = String(f.dropFirst(8))
             if key == "bold" { let on = !(def.controls.first { sel.contains($0.id) }?.bold ?? false); each { $0.bold = on } }
+            else if key == "italic" { let on = !(def.controls.first { sel.contains($0.id) }?.italic ?? false); each { $0.italic = on } }
+            else if key == "underline" { let on = !(def.controls.first { sel.contains($0.id) }?.underline ?? false); each { $0.underline = on } }
+            else if key.hasPrefix("font:") { let v = String(key.dropFirst(5)); each { $0.fontName = v } }
+            else if key == "selectall" { sel = Set(def.controls.map(\.id)) }
             else if key.hasPrefix("size:") { let n = Double(key.dropFirst(5)) ?? 12; each { $0.fontSize = n } }
             else if key.hasPrefix("fore:") { let v = String(key.dropFirst(5)); each { $0.foreColor = v } }
             else if key.hasPrefix("back:") { let v = String(key.dropFirst(5)); each { $0.backColor = v } }
             else if key.hasPrefix("border:") { let v = String(key.dropFirst(7)); each { $0.borderColor = v } }
             else if key == "alignl" { each { $0.textAlign = "left" } } else if key == "alignc" { each { $0.textAlign = "center" } } else if key == "alignr" { each { $0.textAlign = "right" } }
-            if sel.isEmpty { app.info("Select one or more controls first.") }
+            if sel.isEmpty && key != "selectall" { app.info("Select one or more controls first.") }
         case "form.fieldlist": showFields.toggle()
         case "form.props": showProps.toggle()
         case "form.taborder": showTabOrder = true
@@ -444,7 +451,7 @@ struct PropertySheet: View {
         if t != .tab { row("Tab Page") { tf(c.page) } }
         Divider()
         row("Left") { num(c.x) }; row("Top") { num(c.y) }; row("Width") { num(c.w) }; row("Height") { num(c.h) }
-        row("Font Size") { num(c.fontSize) }; row("Bold") { Toggle("", isOn: c.bold).labelsHidden() }
+        row("Font Size") { num(c.fontSize) }; row("Bold") { Toggle("", isOn: c.bold).labelsHidden() }; row("Italic") { Toggle("", isOn: c.italic).labelsHidden() }; row("Underline") { Toggle("", isOn: c.underline).labelsHidden() }
         row("Fore Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.foreColor) }, set: { c.wrappedValue.foreColor = $0.hexString() })).labelsHidden() }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.backColor) }, set: { c.wrappedValue.backColor = $0.hexString() })).labelsHidden() }
         row("Border Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.borderColor) }, set: { c.wrappedValue.borderColor = $0.hexString() })).labelsHidden() }

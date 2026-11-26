@@ -23,14 +23,14 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var linkChild: String = "", linkMaster: String = ""   // parent-child linking fields
     public var onClick: String = ""          // macro name ("macro:Name") or script ("script:Name")
     public var fontName = "Helvetica", fontSize: Double = 11
-    public var bold = false
+    public var bold = false, italic = false, underline = false
     public var foreColor = "#000000", backColor = "#FFFFFF", borderColor = "#A6A6A6"
     public var validationRule = "", validationText = ""
     public var tabIndex: Int = 0
     public var enabled = true, visible = true
     public var textAlign: String? = nil      // nil/"left", "center", "right"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
-    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign }
+    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign }
     /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -45,6 +45,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
         onClick = try c.decodeIfPresent(String.self, forKey: .onClick) ?? ""
         fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? "Helvetica"; fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 11
         bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? false; underline = try c.decodeIfPresent(Bool.self, forKey: .underline) ?? false
         foreColor = try c.decodeIfPresent(String.self, forKey: .foreColor) ?? "#000000"; backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? "#FFFFFF"; borderColor = try c.decodeIfPresent(String.self, forKey: .borderColor) ?? "#A6A6A6"
         validationRule = try c.decodeIfPresent(String.self, forKey: .validationRule) ?? ""; validationText = try c.decodeIfPresent(String.self, forKey: .validationText) ?? ""
         tabIndex = try c.decodeIfPresent(Int.self, forKey: .tabIndex) ?? 0

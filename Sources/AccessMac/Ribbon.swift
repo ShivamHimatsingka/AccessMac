@@ -242,10 +242,14 @@ struct RibbonView: View {
         case "Format":
             let swatches: [(String, String)] = [("Black", "#000000"), ("Dark Gray", "#595959"), ("Red", "#C00000"), ("Orange", "#ED7D31"), ("Green", "#548235"), ("Blue", "#2F5597"), ("Purple", "#7030A0"), ("White", "#FFFFFF"), ("Light Gray", "#F2F2F2"), ("Light Blue", "#DDEBF7"), ("Light Yellow", "#FFF2CC")]
             return [
-                RGroup(title: "Font", cols: [.smalls([RItem("fmt.ctl.bold", "Bold", "bold"), RItem("fmt.ctl.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 22, 28].map { RItem("fmt.ctl.size:\($0)", "\($0)", "textformat") })]),
+                RGroup(title: "Selection", cols: [.large(RItem("fmt.ctl.selectall", "Select All", "checkmark.rectangle"))]),
+                RGroup(title: "Font", cols: [.smalls([RItem("fmt.ctl.fontmenu", "Font", "textformat", menu: ["Helvetica", "Helvetica Neue", "Arial", "Georgia", "Verdana", "Times New Roman", "Courier New", "Menlo"].map { RItem("fmt.ctl.font:" + $0, $0, "textformat") }),
+                                                       RItem("fmt.ctl.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 22, 28].map { RItem("fmt.ctl.size:\($0)", "\($0)", "textformat") }),
+                                                       RItem("fmt.ctl.bold", "Bold", "bold")]),
+                                              .smalls([RItem("fmt.ctl.italic", "Italic", "textformat"), RItem("fmt.ctl.underline", "Underline", "textformat"),
+                                                       RItem("fmt.ctl.foremenu", "Font Color", "a.circle", menu: swatches.map { RItem("fmt.ctl.fore:" + $0.1, $0.0, "circle.fill") })]),
                                               .smalls([RItem("fmt.ctl.alignl", "Align Left", "text.alignleft"), RItem("fmt.ctl.alignc", "Center", "text.aligncenter"), RItem("fmt.ctl.alignr", "Align Right", "text.alignright")])]),
-                RGroup(title: "Control Formatting", cols: [.smalls([RItem("fmt.ctl.foremenu", "Font Color", "a.circle", menu: swatches.map { RItem("fmt.ctl.fore:" + $0.1, $0.0, "circle.fill") }),
-                                                                  RItem("fmt.ctl.backmenu", "Background Color", "paintbucket", menu: swatches.map { RItem("fmt.ctl.back:" + $0.1, $0.0, "circle.fill") }),
+                RGroup(title: "Control Formatting", cols: [.smalls([RItem("fmt.ctl.backmenu", "Background Color", "paintbucket", menu: swatches.map { RItem("fmt.ctl.back:" + $0.1, $0.0, "circle.fill") }),
                                                                   RItem("fmt.ctl.bordermenu", "Border Color", "square.dashed", menu: swatches.map { RItem("fmt.ctl.border:" + $0.1, $0.0, "circle.fill") })])]),
             ]
         case "Arrange":
