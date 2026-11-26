@@ -58,7 +58,7 @@ struct QuickAccessBar: View {
             qbtn("square.and.arrow.down.on.square", "Import") { app.command("import.csv") }
             qbtn("square.and.arrow.up.on.square", "Export") { app.command("export.csv") }
             Spacer()
-            Text(app.project.map { "\($0.url.lastPathComponent) : Database" } ?? "Access Alternative").font(.system(size: 12)).foregroundColor(.white)
+            Text(app.document.map { "\($0.url.lastPathComponent) : Database" } ?? "Access Alternative").font(.system(size: 12)).foregroundColor(.white)
             Spacer()
             HStack(spacing: 4) {
                 Image(systemName: "magnifyingglass").font(.system(size: 10))
@@ -190,16 +190,16 @@ struct Backstage: View {
                 Text(page).font(.system(size: 26, weight: .light))
                 switch page {
                 case "Info":
-                    if let p = app.project {
-                        Text(p.url.lastPathComponent).font(.title3)
-                        Text(p.url.path).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
-                        let t = DatabaseTools(project: p)
-                        Text("Size: \(ByteCountFormatter.string(fromByteCount: t.fileSize(), countStyle: .file))")
+                    if let d = app.document {
+                        Text(d.url.lastPathComponent).font(.title3)
+                        Text(d.url.path).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
+                        let sz = ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0
+                        Text("Size: \(ByteCountFormatter.string(fromByteCount: sz, countStyle: .file))  •  Format: Access \(d.format.replacingOccurrences(of: "V", with: ""))  •  \(d.isDirty ? "Unsaved changes" : "All changes saved")")
                         HStack { Button("Compact & Repair Database") { app.showBackstage = false; app.command("tools.compact") }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Database Statistics") { app.showBackstage = false; app.sheet = .stats } }
                     } else { Text("No database is open.") }
                 case "Save As / Backup":
                     HStack { Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
-                    HStack { Button("Export as SQLite…") { app.showBackstage = false; app.command("export.sqlite") } }
+                    HStack { Button("Save Database As…") { app.showBackstage = false; app.saveAs() } }
                 default: EmptyView()
                 }
                 Divider()

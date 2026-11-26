@@ -4,7 +4,10 @@ import Foundation
 /// (a thin CLI over the open-source Jackcess library). This is a *compatibility subsystem*: the native format stays SQLite.
 /// Requires a Java runtime (`brew install openjdk`) and the bridge jar (`scripts/setup_access_bridge.sh`).
 public enum AccessBridge {
-    public struct ImportResult { public var tables: [String]; public var warnings: [String] }
+    public struct ImportResult { public var tables: [String]; public var warnings: [String]; public var foreign: [String] = []; public var format: String = "V2016" }
+    /// Tables the app creates inside the Access file to keep its own data (hidden from Access's navigation pane by the USys prefix).
+    public static let metaPrefix = "USysMx"
+    static let metaTables = ["USysMxFields", "USysMxTables", "USysMxObjects", "USysMxLayout", "USysMxInfo"]
 
     // MARK: discovery
     public static var javaPath: String? {
@@ -77,9 +80,30 @@ public enum AccessBridge {
         }
     }
 
+    /// Reads one table of an Access file as unescaped strings (nil = NULL).
+    static func readTable(_ url: URL, _ table: String) throws -> (header: [String], rows: [[String?]]) {
+        let data = try run(["rows", url.path, table])
+        var lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        guard let h = lines.first else { return ([], []) }
+        let header = h.split(separator: "\t", omittingEmptySubsequences: false).map { unescape(String($0)) ?? "" }
+        let rows = lines.dropFirst().map { $0.split(separator: "\t", omittingEmptySubsequences: false).map { unescape(String($0)) } }
+        return (header, rows)
+    }
+
     public static func importFile(project: Project, url: URL) throws -> ImportResult {
         let schemaData = try run(["inspect", url.path])
-        guard let schema = try JSONSerialization.jsonObject(with: schemaData) as? [String: Any], let tables = schema["tables"] as? [[String: Any]] else { throw DBError("Could not read the Access schema.") }
+        guard let schema = try JSONSerialization.jsonObject(with: schemaData) as? [String: Any], let allTables = schema["tables"] as? [[String: Any]] else { throw DBError("Could not read the Access schema.") }
+        let tables = allTables.filter { !(($0["name"] as? String ?? "").hasPrefix(metaPrefix)) }
+        let metaNames = Set(allTables.compactMap { $0["name"] as? String }.filter { $0.hasPrefix(metaPrefix) })
+        // AccessMac's own per-field design data (validation, defaults, formats, calculated fields, …) saved inside the file.
+        var savedFields: [String: [FieldDef]] = [:]
+        if metaNames.contains("USysMxFields"), let t = try? readTable(url, "USysMxFields"),
+           let ti = t.header.firstIndex(of: "Tbl"), let oi = t.header.firstIndex(of: "Ord"), let ji = t.header.firstIndex(of: "Json") {
+            for r in t.rows.sorted(by: { (Int($0[oi] ?? "0") ?? 0) < (Int($1[oi] ?? "0") ?? 0) }) {
+                if let tn = r[ti], let j = r[ji], let f = try? JSONDecoder().decode(FieldDef.self, from: Data(j.utf8)) { savedFields[tn, default: []].append(f) }
+            }
+        }
         var created: [String] = [], warnings: [String] = []
         var nameMap: [String: String] = [:]          // Access table name -> our table name
         let existing = Set(try project.tableNames().map { $0.lowercased() })
@@ -93,15 +117,31 @@ public enum AccessBridge {
             var fields: [FieldDef] = []
             for c in cols {
                 let ft = mapType(c)
-                var f = FieldDef(name: c["name"] as! String, type: ft, isPrimaryKey: c["pk"] as? Bool ?? false, required: (c["required"] as? Bool ?? false) && !(c["pk"] as? Bool ?? false))
+                var f = FieldDef(name: c["name"] as! String, type: ft, description: c["description"] as? String ?? "", isPrimaryKey: c["pk"] as? Bool ?? false, required: (c["required"] as? Bool ?? false) && !(c["pk"] as? Bool ?? false))
                 if ft == .shortText { f.maxLength = c["length"] as? Int ?? 255 }
                 fields.append(f)
+            }
+            if let saved = savedFields[aName] {
+                // Saved design wins for anything Access can't store; structure (names/types/keys) still comes from the Access columns.
+                var merged: [FieldDef] = []
+                for sf in saved {
+                    if sf.type == .calculated { merged.append(sf); continue }
+                    guard var live = fields.first(where: { $0.name == sf.name }) else { continue }
+                    let compatible = sf.type.sqliteType == live.type.sqliteType
+                    if compatible { live.type = sf.type }
+                    live.description = sf.description.isEmpty ? live.description : sf.description
+                    live.defaultValue = sf.defaultValue; live.validationRule = sf.validationRule; live.validationText = sf.validationText
+                    live.format = sf.format; live.indexed = sf.indexed; live.unique = sf.unique; live.maxLength = sf.maxLength
+                    merged.append(live)
+                }
+                for f in fields where !merged.contains(where: { $0.name == f.name }) { merged.append(f) }   // columns added in Access later
+                fields = merged
             }
             // AutoNumber only works as a single-column primary key in this engine; otherwise keep it numeric.
             let pks = fields.filter { $0.isPrimaryKey }
             for i in fields.indices where fields[i].type == .autoNumber && !(pks.count == 1 && fields[i].isPrimaryKey) { fields[i].type = .integer; warnings.append("\(aName).\(fields[i].name): AutoNumber that is not the sole primary key was imported as a plain number.") }
             try project.createTable(TableDef(name: tname, fields: fields)); created.append(tname)
-            pending.append((tname, aName, fields.map(\.type), fields.map(\.name), t["indexes"] as? [[String: Any]] ?? []))
+            pending.append((tname, aName, fields.filter { $0.type != .calculated }.map(\.type), fields.filter { $0.type != .calculated }.map(\.name), t["indexes"] as? [[String: Any]] ?? []))
         }
 
         try project.db.execute("PRAGMA foreign_keys = OFF")
@@ -147,8 +187,22 @@ public enum AccessBridge {
                                    enforceIntegrity: r["enforce"] as? Bool ?? false, cascadeUpdate: r["cascadeUpdate"] as? Bool ?? false, cascadeDelete: r["cascadeDelete"] as? Bool ?? false)
             do { try project.addRelationship(rel) } catch { warnings.append("Relationship \(pT).\(pc[0]) → \(cT).\(cc[0]) was skipped: \((error as? DBError)?.message ?? "\(error)")") }
         }
-        warnings.append("Queries, forms, reports, macros and VBA stored in the Access file are not converted.")
-        return ImportResult(tables: created, warnings: warnings)
+        // restore AccessMac objects stored in the file
+        if metaNames.contains("USysMxObjects"), let t = try? readTable(url, "USysMxObjects"),
+           let ki = t.header.firstIndex(of: "Kind"), let ni = t.header.firstIndex(of: "Name"), let fi = t.header.firstIndex(of: "Folder"), let di = t.header.firstIndex(of: "Definition"), let mi = t.header.firstIndex(of: "Modified") {
+            for r in t.rows { guard let k = r[ki], let n = r[ni] else { continue }
+                try project.db.execute("INSERT OR REPLACE INTO _mx_objects(kind,name,folder,definition,modified) VALUES(?,?,?,?,?)", [.text(k), .text(n), .text(r[fi] ?? ""), .text(r[di] ?? ""), .real(Double(r[mi] ?? "") ?? Date().timeIntervalSince1970)]) }
+        }
+        if metaNames.contains("USysMxLayout"), let t = try? readTable(url, "USysMxLayout"), let ki = t.header.firstIndex(of: "Key"), let ji = t.header.firstIndex(of: "Json") {
+            for r in t.rows { if let k = r[ki], let j = r[ji] { try project.db.execute("INSERT OR REPLACE INTO _mx_layout(key,json) VALUES(?,?)", [.text(k), .text(j)]) } }
+        }
+        if metaNames.contains("USysMxTables"), let t = try? readTable(url, "USysMxTables"), let ni = t.header.firstIndex(of: "Name"), let di = t.header.firstIndex(of: "Description") {
+            for r in t.rows { if let n = r[ni], let nm = nameMap[n] { try project.db.execute("UPDATE _mx_tables SET description=? WHERE name=?", [.text(r[di] ?? ""), .text(nm)]) } }
+        }
+        let foreign: [String] = ((schema["foreign"] as? [[String: Any]]) ?? []).map { "\($0["kind"] ?? "Object"): \($0["name"] ?? "")" }
+        if !foreign.isEmpty { warnings.append("This file contains \(foreign.count) Access object(s) that this app cannot read or edit: " + foreign.prefix(8).joined(separator: ", ") + (foreign.count > 8 ? ", …" : "")) }
+        let fmt = ((schema["format"] as? String) ?? "V2016").components(separatedBy: " ").first ?? "V2016"
+        return ImportResult(tables: created, warnings: warnings, foreign: foreign, format: fmt)
     }
 
     static func unescape(_ s: String) -> String? {
@@ -171,10 +225,13 @@ public enum AccessBridge {
     }
 
     // MARK: export (creates a NEW .mdb / .accdb)
-    public static func export(project: Project, to url: URL) throws {
+    public static func export(project: Project, to url: URL, format: String? = nil) throws {
         let ext = url.pathExtension.lowercased()
         guard ext == "mdb" || ext == "accdb" else { throw DBError("Choose a .accdb or .mdb file name.") }
-        var spec = "FORMAT\t\(ext == "mdb" ? "V2000" : "V2016")\n"
+        let validFormats: Set<String> = ["V2000", "V2003", "V2007", "V2010", "V2013", "V2016", "V2019"]
+        var fmtName = ext == "mdb" ? "V2000" : "V2016"
+        if let f = format, validFormats.contains(f), (ext == "mdb") == (["V2000", "V2003"].contains(f)) { fmtName = f }
+        var spec = "FORMAT\t\(fmtName)\n"
         let rels = try project.relationships()
         for tn in try project.tableNames() {
             let def = try project.loadTable(tn)
@@ -197,7 +254,7 @@ public enum AccessBridge {
                 case .blob, .attachment: (code, auto) = ("OLE", false)
                 case .calculated: continue
                 }
-                spec += "C\t\(esc(f.name))\t\(code)\t\(f.isPrimaryKey ? 1 : 0)\t\(f.required ? 1 : 0)\t\(auto ? 1 : 0)\t\(f.maxLength)\n"
+                spec += "C\t\(esc(f.name))\t\(code)\t\(f.isPrimaryKey ? 1 : 0)\t\(f.required ? 1 : 0)\t\(auto ? 1 : 0)\t\(f.maxLength)\t\(esc(f.description))\n"
             }
             for f in fields where !f.isPrimaryKey && (f.unique || f.indexed) { spec += "\(f.unique ? "U" : "I")\t\(esc("ix_\(tn)_\(f.name)"))\t\(esc(f.name))\n" }
             let cols = fields.map { quoteIdent($0.name) }.joined(separator: ",")
@@ -208,7 +265,24 @@ public enum AccessBridge {
                 spec += "\n"
             }
         }
-        for r in rels where r.parentTable != r.childTable || true {
+
+        // --- AccessMac's own data, stored inside the Access file in USysMx* tables ---
+        func addTable(_ name: String, _ cols: [(String, String)], _ rows: [[String?]]) {
+            spec += "T\t\(name)\n"
+            for c in cols { spec += "C\t\(c.0)\t\(c.1)\t0\t0\t0\t255\t\n" }
+            for r in rows { spec += "D" + r.map { "\t" + ($0.map(esc) ?? "\\N") }.joined() + "\n" }
+        }
+        var fieldRows: [[String?]] = []
+        for tn in try project.tableNames() {
+            for (i, f) in try project.loadTable(tn).fields.enumerated() { fieldRows.append([tn, String(i), String(data: try JSONEncoder().encode(f), encoding: .utf8)]) }
+        }
+        addTable("USysMxFields", [("Tbl", "TEXT"), ("Ord", "LONG"), ("Json", "MEMO")], fieldRows)
+        addTable("USysMxTables", [("Name", "TEXT"), ("Description", "MEMO")], try project.db.query("SELECT name, description FROM _mx_tables").rows.map { [$0[0].description, $0[1].description] })
+        addTable("USysMxObjects", [("Kind", "TEXT"), ("Name", "TEXT"), ("Folder", "TEXT"), ("Definition", "MEMO"), ("Modified", "DOUBLE")],
+                 try project.db.query("SELECT kind,name,folder,definition,modified FROM _mx_objects").rows.map { $0.map { Optional($0.description) } })
+        addTable("USysMxLayout", [("Key", "TEXT"), ("Json", "MEMO")], try project.db.query("SELECT key,json FROM _mx_layout").rows.map { [$0[0].description, $0[1].description] })
+        addTable("USysMxInfo", [("Key", "TEXT"), ("Value", "TEXT")], [["app", "AccessMac"], ["metadataVersion", "1"], ["saved", ISO8601DateFormatter().string(from: Date())]])
+        for r in rels {
             spec += "REL\t\(esc(r.name))\t\(esc(r.parentTable))\t\(esc(r.parentField))\t\(esc(r.childTable))\t\(esc(r.childField))\t\(r.enforceIntegrity ? 1 : 0)\t\(r.cascadeUpdate ? 1 : 0)\t\(r.cascadeDelete ? 1 : 0)\n"
         }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("accessspec-\(UUID().uuidString).tsv")

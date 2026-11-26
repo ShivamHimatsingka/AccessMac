@@ -9,7 +9,7 @@ final class AccessKitTests: XCTestCase {
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
 
-    func newProject(_ n: String = "test.macdb") throws -> Project { try Project(url: dir.appendingPathComponent(n)) }
+    func newProject(_ n: String = "test.sqlite") throws -> Project { try Project(url: dir.appendingPathComponent(n)) }
 
     /// Customers 1—∞ Orders 1—∞ OrderLines, with thousands of rows.
     func seedSales(_ p: Project, customers: Int = 200, orders: Int = 2000) throws {
@@ -204,7 +204,7 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try ImportExport.readXLSX(url: x).count, 101)
         XCTAssertEqual(try ImportExport.importXLSX(project: p, url: x, table: "OrdersX"), 100)
         let sq = dir.appendingPathComponent("out.sqlite"); try ImportExport.exportSQLite(project: p, to: sq)
-        let p2 = try newProject("imp.macdb"); let names = try ImportExport.importSQLite(project: p2, url: sq)
+        let p2 = try newProject("imp.sqlite"); let names = try ImportExport.importSQLite(project: p2, url: sq)
         XCTAssertTrue(names.contains("Orders")); XCTAssertGreaterThanOrEqual(try p2.relationships().count, 1)   // schema + relationships preserved
         XCTAssertEqual(try p2.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 100)
     }
@@ -220,21 +220,6 @@ final class AccessKitTests: XCTestCase {
         let f = dir.appendingPathComponent("bad.csv"); try "A\n1\n2\nxyz\n".write(to: f, atomically: true, encoding: .utf8)
         XCTAssertThrowsError(try ImportExport.importDelimited(project: p, url: f, delimiter: ",", table: "N", createTable: false))
         XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM N").intValue, 0)   // rolled back
-    }
-
-    func testBackupRestoreAndIntegrity() throws {
-        let p = try newProject(); try seedSales(p, customers: 10, orders: 200)
-        let t = DatabaseTools(project: p); let bk = dir.appendingPathComponent("bk.macdb")
-        try t.backup(to: bk)
-        try p.db.execute("PRAGMA foreign_keys=OFF"); try p.db.execute("DELETE FROM Orders")
-        XCTAssertEqual(try t.integrityCheck(), ["ok"])
-        p.db.close()
-        let target = dir.appendingPathComponent("restored.macdb"); try DatabaseTools.restore(from: bk, to: target)
-        let p2 = try Project(url: target); XCTAssertEqual(try p2.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 200)
-        XCTAssertEqual(try p2.relationships().count, 1)
-        // corrupt backup is rejected
-        let bad = dir.appendingPathComponent("bad.macdb"); try Data("garbage not sqlite".utf8).write(to: bad)
-        XCTAssertThrowsError(try DatabaseTools.restore(from: bad, to: dir.appendingPathComponent("x.macdb")))
     }
 
     func testCrashDoesNotCorruptUncommittedTransaction() throws {
@@ -327,7 +312,7 @@ final class AccessKitTests: XCTestCase {
     }
 
     func testSampleDatabaseEndToEnd() throws {
-        let p = try SampleDatabase.create(at: dir.appendingPathComponent("sample.macdb"))
+        let p = try newProject("sample.sqlite"); try SampleDatabase.populate(p)
         XCTAssertEqual(try p.tableNames().count, 4)
         XCTAssertEqual(try p.relationships().count, 3)
         for k in [ObjectKind.query, .form, .report, .macro, .module] { XCTAssertFalse(try p.objects(k).isEmpty, "\(k)") }
@@ -346,7 +331,7 @@ final class AccessKitTests: XCTestCase {
     // MARK: Microsoft Access (.accdb / .mdb) read + write via the Jackcess bridge
     func accessRoundTrip(ext: String) throws {
         try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
-        let src = try SampleDatabase.create(at: dir.appendingPathComponent("src.macdb"), customers: 25, orders: 120)
+        let src = try newProject("src.sqlite"); try SampleDatabase.populate(src, customers: 25, orders: 120)
         try src.db.execute("UPDATE Customers SET Notes = 'Line1\nLine2\ttab' WHERE CustomerID = 3")   // newline/tab escaping
         let file = dir.appendingPathComponent("out.\(ext)")
         try AccessBridge.export(project: src, to: file)
@@ -355,12 +340,13 @@ final class AccessKitTests: XCTestCase {
         // Independent validation: a different implementation (mdbtools) must also recognise the file as Access.
         if ImportExport.mdbToolsAvailable {
             let t = String(data: try ImportExport.shellData(ImportExport.mdbBin("mdb-tables")!, ["-1", file.path]), encoding: .utf8)!
-            XCTAssertEqual(Set(t.split(separator: "\n").map(String.init)), ["Customers", "Products", "Orders", "OrderDetails"])
+            XCTAssertEqual(Set(t.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("USysMx") }), ["Customers", "Products", "Orders", "OrderDetails"])
+            XCTAssertTrue(t.contains("USysMxObjects"))   // app data lives inside the Access file
             let csv = String(data: try ImportExport.shellData(ImportExport.mdbBin("mdb-export")!, [file.path, "Products"]), encoding: .utf8)!
             XCTAssertEqual(CSV.parse(csv).count, 25)   // header + 24 products
         }
 
-        let dst = try newProject("back-\(ext).macdb")
+        let dst = try newProject("back-\(ext).sqlite")
         let r = try AccessBridge.importFile(project: dst, url: file)
         XCTAssertEqual(Set(r.tables), Set(try src.tableNames()))
         for t in try src.tableNames() {
@@ -404,5 +390,101 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try AccessBridge.export(project: p, to: f)) { XCTAssertFalse("\($0)".contains("TblSpec"), "bridge packaging error: \($0)"); XCTAssertFalse("\($0)".contains("couldn’t be")) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: f.path))
         XCTAssertThrowsError(try AccessBridge.export(project: p, to: dir.appendingPathComponent("x.txt")))
+    }
+
+    // MARK: AccessDocument — the .accdb is the only file
+    func docDir() throws -> URL { let d = dir.appendingPathComponent("docs-\(UUID().uuidString.prefix(4))"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d }
+
+    func testDocumentStoresEverythingInAccdbOnly() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let file = d.appendingPathComponent("Sales.accdb")
+        let doc = try SampleDatabase.createDocument(at: file, customers: 15, orders: 60)
+        // a design change with metadata Access can't hold natively
+        var t = try doc.project.loadTable("Customers"); t.fields[1].description = "Legal name"; t.fields[2].validationRule = "length(Contact) > 2"; t.fields[2].validationText = "Too short"; t.fields[2].format = ">"
+        t.fields.append(FieldDef(name: "NameLen", type: .calculated, calculation: "length(Company)"))
+        try doc.project.alterTable("Customers", to: t)
+        let formJSON = try doc.project.object(.form, "Customer Details")!.definition
+        let macroJSON = try doc.project.object(.macro, "Open Customers")!.definition
+        try doc.project.setFolder(.table, "Products", folder: "Catalog")
+        try doc.project.db.execute("INSERT INTO Customers(Company,Contact,Email) VALUES('Zed Co','Zed Z','z@z.z')")
+        XCTAssertTrue(doc.isDirty)
+        var expectedNames: [ObjectKind: [String]] = [:]
+        for k in [ObjectKind.query, .form, .report, .macro, .module] { expectedNames[k] = try doc.project.objects(k).map(\.name) }
+        try doc.close()
+        // at rest: ONLY the Access file exists, nowhere else
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: d.path), ["Sales.accdb"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: AccessDocument.workingDir(for: file).path), "working copy must be removed on clean close")
+
+        let re = try AccessDocument.open(url: file)
+        XCTAssertFalse(re.isDirty)
+        XCTAssertEqual(try re.project.db.scalar("SELECT COUNT(*) FROM Customers").intValue, 16)
+        XCTAssertEqual(try re.project.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 60)
+        XCTAssertEqual(try re.project.relationships().count, 3)
+        for k in [ObjectKind.query, .form, .report, .macro, .module] { XCTAssertEqual(try re.project.objects(k).map(\.name), expectedNames[k], "\(k)") }
+        XCTAssertEqual(try re.project.object(.form, "Customer Details")!.definition, formJSON)       // forms live inside the accdb
+        XCTAssertEqual(try re.project.object(.macro, "Open Customers")!.definition, macroJSON)
+        XCTAssertEqual(try re.project.objects(.table).first { $0.name == "Products" }?.folder, "Catalog")
+        let cu = try re.project.loadTable("Customers")
+        XCTAssertEqual(cu.fields.first { $0.name == "Company" }!.description, "Legal name")
+        XCTAssertEqual(cu.fields.first { $0.name == "Contact" }!.validationRule, "length(Contact) > 2")
+        XCTAssertEqual(cu.fields.first { $0.name == "Contact" }!.format, ">")
+        XCTAssertEqual(cu.fields.first { $0.name == "NameLen" }?.type, .calculated)
+        XCTAssertEqual(try re.project.db.scalar("SELECT NameLen FROM Customers WHERE Company='Zed Co'").intValue, 6)
+        XCTAssertThrowsError(try TableData(project: re.project, table: "Customers").insert(["Company": "X", "Contact": "ab"]))   // validation survived
+        // the user-visible table list does not include app-internal tables
+        XCTAssertFalse(try re.project.tableNames().contains { $0.hasPrefix("USysMx") })
+        // edit → save → reopen shows the change
+        try re.project.db.execute("UPDATE Customers SET Company='Renamed Co' WHERE Company='Zed Co'")
+        try re.close()
+        let again = try AccessDocument.open(url: file)
+        XCTAssertEqual(try again.project.db.scalar("SELECT COUNT(*) FROM Customers WHERE Company='Renamed Co'").intValue, 1)
+        try again.close()
+    }
+
+    func testDocumentCrashRecoveryAndNoDataLossOnFailedSave() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let file = d.appendingPathComponent("Crash.accdb")
+        let doc = try AccessDocument.create(at: file)
+        try doc.project.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "V", type: .shortText)]))
+        try doc.project.db.execute("INSERT INTO T(V) VALUES('saved')")
+        try doc.save()
+        XCTAssertNil(AccessDocument.pendingRecovery(for: file))
+        Thread.sleep(forTimeInterval: 1.2)
+        try doc.project.db.execute("INSERT INTO T(V) VALUES('unsaved')")       // changed after last save...
+        doc.project.db.close()                                                 // ...then "crash": no save, no cleanup
+        XCTAssertNotNil(AccessDocument.pendingRecovery(for: file))
+        // the file on disk still has the last saved state (never half-written)
+        let plain = try AccessDocument.open(url: file, recover: false)
+        XCTAssertEqual(try plain.project.db.scalar("SELECT COUNT(*) FROM T").intValue, 1)
+        try plain.close(save: false)
+        // simulate crash again, then recover
+        let doc2 = try AccessDocument.open(url: file)
+        Thread.sleep(forTimeInterval: 1.2)
+        try doc2.project.db.execute("INSERT INTO T(V) VALUES('unsaved2')"); doc2.project.db.close()
+        let rec = try AccessDocument.open(url: file, recover: true)
+        XCTAssertEqual(try rec.project.db.scalar("SELECT COUNT(*) FROM T").intValue, 2)
+        XCTAssertTrue(rec.isDirty)
+        try rec.close()                                                        // recovery then save → in the file
+        XCTAssertNil(AccessDocument.pendingRecovery(for: file))
+        let fin = try AccessDocument.open(url: file); XCTAssertEqual(try fin.project.db.scalar("SELECT COUNT(*) FROM T").intValue, 2); try fin.close()
+    }
+
+    func testDocumentSaveAsAndCopyLeaveOriginalIntact() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let a = d.appendingPathComponent("A.accdb"), b = d.appendingPathComponent("B.accdb"), c = d.appendingPathComponent("C.mdb")
+        let doc = try SampleDatabase.createDocument(at: a, customers: 5, orders: 10)
+        try doc.saveCopy(to: c)                                               // backup as another Access file (old .mdb format)
+        XCTAssertEqual(doc.url, a)
+        try doc.project.db.execute("DELETE FROM OrderDetails; DELETE FROM Orders")
+        try doc.saveAs(b); XCTAssertEqual(doc.url, b)
+        try doc.close()
+        let ra = try AccessDocument.open(url: a), rb = try AccessDocument.open(url: b), rc = try AccessDocument.open(url: c)
+        XCTAssertEqual(try ra.project.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 10)     // original untouched by SaveAs
+        XCTAssertEqual(try rb.project.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 0)
+        XCTAssertEqual(try rc.project.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 10)     // backup is a valid .mdb with the same content
+        XCTAssertEqual(rc.format, "V2000")
+        for x in [ra, rb, rc] { try x.close(save: false) }
+        XCTAssertThrowsError(try AccessDocument.open(url: d.appendingPathComponent("x.macdb")))   // no other storage format
+        XCTAssertThrowsError(try AccessDocument.create(at: d.appendingPathComponent("x.sqlite")))
     }
 }

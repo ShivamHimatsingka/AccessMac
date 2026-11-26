@@ -13,7 +13,7 @@ func promptText(_ title: String, _ message: String = "", initial: String = "") -
 extension AppState {
     func undo() { if let u = activeController?.undo { u() } else { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } }
     func redo() { if let r = activeController?.redo { r() } else { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } }
-    func saveActive() { activeController?.save?() ; statusText = "Saved" }
+    func saveActive() { activeController?.save?(); if saveDocumentNow() { statusText = "Saved" } }
 
     func command(_ id: String) {
         let needsDB = !["new.db", "open.db"].contains(id)
@@ -61,7 +61,10 @@ extension AppState {
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)
         case "tools.relationships": openDoc(.relationships)
-        case "tools.compact": runTool("Compact & Repair") { try DatabaseTools(project: $0).compactAndOptimize(); return "The database was compacted and optimized." }
+        case "tools.compact":
+            guard let d = document else { return }
+            runTool("Compact & Repair") { p in try DatabaseTools(project: p).compactAndOptimize(); try d.save(force: true)
+                return "The database was compacted and rewritten to \(d.url.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: DatabaseTools(project: p).fileSize(), countStyle: .file)))." }
         case "tools.integrity": sheet = .integrity
         case "tools.stats": sheet = .stats
         case "tools.documenter": sheet = .documenter
@@ -137,35 +140,45 @@ extension AppState {
         if p.runModal() == .OK, let u = p.url { sheet = .importWizard(u) }
     }
 
+    /// A backup is simply another Access file.
     func backupDatabase() {
-        guard let p = project else { return }
-        let s = NSSavePanel(); let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HHmm"
-        s.nameFieldStringValue = p.url.deletingPathExtension().lastPathComponent + "_backup_" + f.string(from: Date()) + ".macdb"
+        guard let d = document else { return }
+        let s = NSSavePanel(); let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HHmm"; s.title = "Back Up Database As"
+        s.nameFieldStringValue = d.url.deletingPathExtension().lastPathComponent + "_backup_" + f.string(from: Date()) + "." + d.url.pathExtension; s.allowedContentTypes = [Self.accdbType, Self.mdbType]
         guard s.runModal() == .OK, let u = s.url else { return }
-        do { try DatabaseTools(project: p).backup(to: u); info("Backup saved to \(u.lastPathComponent).", title: "Back Up Database") } catch { showError(error) }
+        do { try d.saveCopy(to: u); info("Backup saved to \(u.lastPathComponent).", title: "Back Up Database") } catch { showError(error) }
     }
     func restoreDatabase() {
-        guard let p = project else { return }
-        let o = NSOpenPanel(); o.title = "Choose a backup to restore"
+        guard let d = document else { return }
+        let o = NSOpenPanel(); o.title = "Choose a backup to restore"; o.allowedContentTypes = [Self.accdbType, Self.mdbType]
         guard o.runModal() == .OK, let u = o.url else { return }
-        confirm("Restore Backup", "This replaces the current database (\(p.url.lastPathComponent)) with the backup. Continue?", ok: "Restore") { [self] in
-            let target = p.url; p.db.close()
-            do { try DatabaseTools.restore(from: u, to: target); open(url: target); info("Database restored from backup.") } catch { open(url: target); showError(error) }
+        confirm("Restore Backup", "This replaces \(d.url.lastPathComponent) with the backup \(u.lastPathComponent). Unsaved changes are discarded. Continue?", ok: "Restore") { [self] in
+            let target = d.url
+            do {
+                let check = try AccessDocument.open(url: u); try check.close(save: false)     // verify the backup is readable before touching anything
+                let staged = target.deletingLastPathComponent().appendingPathComponent(".restore-\(UUID().uuidString.prefix(6))-" + target.lastPathComponent)
+                try FileManager.default.copyItem(at: u, to: staged)
+                try? document?.close(save: false); document = nil; project = nil; tabs = []; activeTab = nil
+                _ = try FileManager.default.replaceItemAt(target, withItemAt: staged)
+                open(url: target); info("Database restored from backup.")
+            } catch { showError(error, title: "Restore failed"); if document == nil { open(url: target) } }
         }
     }
 }
 
 extension AppState {
     func newSampleDatabase() {
-        let p = NSSavePanel(); p.title = "New Sample Database"; p.nameFieldStringValue = "Sales Sample.macdb"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        do { let proj = try SampleDatabase.create(at: url); proj.db.close(); open(url: url) } catch { showError(error) }
+        let p = NSSavePanel(); p.title = "New Sample Database"; p.nameFieldStringValue = "Sales Sample.accdb"; p.allowedContentTypes = [Self.accdbType, Self.mdbType]
+        guard p.runModal() == .OK, var url = p.url else { return }
+        if !AccessDocument.isAccessFile(url) { url.appendPathExtension("accdb") }
+        guard closeCurrent() else { return }
+        do { try? FileManager.default.removeItem(at: url); attach(try SampleDatabase.createDocument(at: url)) } catch { showError(error) }
     }
     /// `--open <path>` and `--sample <path>` launch arguments (used for automation / demos).
     func handleLaunchArguments() {
         let a = CommandLine.arguments
         if let i = a.firstIndex(of: "--sample"), a.indices.contains(i + 1) {
-            let url = URL(fileURLWithPath: a[i + 1]); if let p = try? SampleDatabase.create(at: url) { p.db.close(); open(url: url) }
+            let url = URL(fileURLWithPath: a[i + 1]); if let d = try? SampleDatabase.createDocument(at: url) { attach(d) }
         } else if let i = a.firstIndex(of: "--open"), a.indices.contains(i + 1) { open(url: URL(fileURLWithPath: a[i + 1])) }
         if let i = a.firstIndex(of: "--snapshot"), a.indices.contains(i + 1) {
             let out = a[i + 1]
@@ -185,19 +198,12 @@ extension AppState {
 }
 
 extension AppState {
-    /// Writes the whole project to a NEW Access file (tables, data, keys, indexes, relationships). Queries/forms/reports stay in the .macdb.
+    /// Export ▸ Access: saves a copy of the whole database (including forms, reports, macros and scripts) as a new Access file.
     func exportAccess(_ ext: String) {
-        guard let p = project else { return }
-        guard AccessBridge.isAvailable else { info(AccessBridge.missingReason, title: "Export to Access"); return }
-        let s = NSSavePanel(); s.title = "Export to Access"; s.nameFieldStringValue = p.url.deletingPathExtension().lastPathComponent + "." + ext
+        guard let d = document else { return }
+        let s = NSSavePanel(); s.title = "Export a copy as Access database"; s.nameFieldStringValue = d.url.deletingPathExtension().lastPathComponent + " copy." + ext; s.allowedContentTypes = [ext == "mdb" ? Self.mdbType : Self.accdbType]
         guard s.runModal() == .OK, var u = s.url else { return }
         if u.pathExtension.lowercased() != ext { u.deletePathExtension(); u.appendPathExtension(ext) }
-        statusText = "Exporting to Access…"
-        DispatchQueue.global().async {
-            do {
-                try AccessBridge.export(project: p, to: u)
-                DispatchQueue.main.async { self.statusText = "Exported \(u.lastPathComponent)"; self.info("Exported tables, data, keys, indexes and relationships to \(u.lastPathComponent).\n\nQueries, forms, reports, macros and scripts stay in your .macdb project — Access can't store them in this format.", title: "Export to Access") }
-            } catch { DispatchQueue.main.async { self.statusText = "Export failed"; self.showError(error, title: "Export to Access failed") } }
-        }
+        do { try d.saveCopy(to: u); info("Saved a copy as \(u.lastPathComponent).", title: "Export") } catch { showError(error, title: "Export failed") }
     }
 }

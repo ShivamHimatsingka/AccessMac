@@ -8,19 +8,6 @@ public final class DatabaseTools {
     public let project: Project
     public init(project: Project) { self.project = project }
 
-    /// Consistent online backup (VACUUM INTO produces a defragmented, transactionally-consistent copy).
-    public func backup(to url: URL) throws {
-        try? FileManager.default.removeItem(at: url)
-        try project.db.execute("VACUUM INTO \(quoteLiteral(url.path))")
-    }
-    public static func restore(from backup: URL, to target: URL) throws {
-        let check = try SQLiteDB(path: backup.path, readOnly: true)
-        guard try check.scalar("PRAGMA integrity_check").description == "ok" else { throw DBError("The backup file failed its integrity check; it was not restored.") }
-        check.close()
-        let fm = FileManager.default
-        for ext in ["", "-wal", "-shm"] { try? fm.removeItem(atPath: target.path + ext) }
-        try fm.copyItem(at: backup, to: target)
-    }
     public func compactAndOptimize() throws { try project.db.execute("PRAGMA wal_checkpoint(TRUNCATE); VACUUM; ANALYZE; PRAGMA optimize") }
     public func integrityCheck() throws -> [String] {
         var out = try project.db.query("PRAGMA integrity_check").rows.map { $0[0].description }

@@ -24,16 +24,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
  <key>NSHighResolutionCapable</key><true/>
  <key>NSPrincipalClass</key><string>NSApplication</string>
  <key>CFBundleDocumentTypes</key><array><dict>
-   <key>CFBundleTypeName</key><string>Access Alternative Database</string>
+   <key>CFBundleTypeName</key><string>Microsoft Access Database</string>
    <key>CFBundleTypeRole</key><string>Editor</string>
-   <key>LSItemContentTypes</key><array><string>com.example.accessmac.macdb</string></array>
-   <key>CFBundleTypeExtensions</key><array><string>macdb</string></array>
- </dict></array>
- <key>UTExportedTypeDeclarations</key><array><dict>
-   <key>UTTypeIdentifier</key><string>com.example.accessmac.macdb</string>
-   <key>UTTypeDescription</key><string>Access Alternative Database</string>
-   <key>UTTypeConformsTo</key><array><string>public.database</string><string>public.data</string></array>
-   <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>macdb</string></array></dict>
+   <key>LSHandlerRank</key><string>Alternate</string>
+   <key>CFBundleTypeExtensions</key><array><string>accdb</string><string>mdb</string></array>
  </dict></array>
 </dict></plist>
 PLIST

@@ -7,12 +7,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { NSApp.windows.first?.isMovableByWindowBackground = false }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+    /// Everything must be in the Access file before the app exits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let st = AppState.shared
+        if st.document != nil { return st.closeCurrent() ? .terminateNow : .terminateCancel }
+        return .terminateNow
+    }
 }
 
 @main
 struct AccessMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    @StateObject var state = AppState()
+    @StateObject var state = AppState.shared
 
     var body: some Scene {
         WindowGroup("Access Alternative") {
@@ -30,6 +36,7 @@ struct AccessMacApp: App {
                 Menu("Open Recent") { ForEach(state.recent, id: \.self) { u in Button(u.lastPathComponent) { state.open(url: u) } } }
                 Divider()
                 Button("Close Database") { state.closeDatabase() }
+                Button("Save Database As…") { state.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .saveItem) { Button("Save") { state.saveActive() }.keyboardShortcut("s") }
             CommandGroup(replacing: .undoRedo) {

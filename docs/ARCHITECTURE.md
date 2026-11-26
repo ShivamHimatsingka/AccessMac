@@ -7,13 +7,17 @@
 * **Jackcess** (Java, via `tools/AccessBridge.jar`) for reading and writing Microsoft Access `.mdb`/`.accdb`, isolated in `AccessBridge.swift` so it never affects the native format. The bridge speaks a simple line protocol (JSON schema out, escaped TSV rows out, TSV spec in). **mdbtools** remains as an optional data-only fallback and as an independent reader used in tests.
 * Not Electron. Apple Silicon is built and tested; Intel is expected to work (pure Swift/system frameworks) but has not been built here.
 
-## Project file format
-A project is **one SQLite file** (`.macdb`): user tables are ordinary SQLite tables; app metadata lives in `_mx_*` tables:
-`_mx_fields` (field designs), `_mx_tables`, `_mx_relationships`, `_mx_objects` (queries/forms/reports/macros/scripts as JSON/text + folder + modified), `_mx_layout`, `_mx_history`. `PRAGMA user_version` drives migrations (`Project.migrate`).
-A single file is trivially portable/backup-able, and any SQLite tool can read the data. Exporting "SQLite database" strips the metadata.
+## Storage: the Access file is the database
+The document is a Microsoft Access file (`.accdb` Access 2016 format, or `.mdb` Access 2000). `AccessDocument` owns it:
+* **open** → Jackcess reads schema + rows into a private SQLite *working engine* in `~/Library/Caches/AccessMac/Working/<hash>/` (fast SQL, constraints, transactions) and restores app data from the file.
+* **save** (autosave ~2 s after an edit, ⌘S, close, quit) → `VACUUM INTO` takes a consistent snapshot, the whole database is written to a staged file, then atomically replaces the Access file. A failed save never leaves a half-written file.
+* **close** → final save, working copy deleted. At rest only the Access file exists.
+* **crash** → the working copy is newer than the file; next open offers recovery.
+What goes where inside the Access file: tables/columns/types/PKs/AutoNumber/indexes/relationships (+cascade flags)/field descriptions/Required are **native Access structures**. Everything Access can't express — forms, reports, macros, scripts, saved queries (JSON), per-field validation/default/format/calculated-field definitions, table folders, relationship layout — is stored in hidden `USysMxFields/Tables/Objects/Layout/Info` tables (`USys` is Access's prefix for hidden user system tables). Real Access ignores them; this app restores them.
+Files that came from real Access and contain queries/forms/reports/macros/VBA are detected; the app offers a converted copy rather than silently destroying those objects on save.
 
 ## Crash safety
-WAL journal + `synchronous=NORMAL`; every multi-statement change (schema rebuild, import, paste, macro loops…) runs in a transaction and rolls back on error. Schema changes that SQLite can't `ALTER` are done by create-copy-drop-rename inside one transaction with foreign-key checking. Covered by `testCrashDoesNotCorruptUncommittedTransaction`, `testImportFailsAtomically`, `testRelationshipRejectedWhenDataOrphaned`.
+WAL journal + `synchronous=NORMAL`; every multi-statement change (schema rebuild, import, paste, macro loops…) runs in a transaction and rolls back on error. The working engine handles schema changes SQLite can't `ALTER` by create-copy-drop-rename inside one transaction. (Schema changes that SQLite can't `ALTER` are done by create-copy-drop-rename inside one transaction with foreign-key checking. Covered by `testCrashDoesNotCorruptUncommittedTransaction`, `testImportFailsAtomically`, `testRelationshipRejectedWhenDataOrphaned`.
 
 ## Modules (AccessKit)
 | File | Responsibility |

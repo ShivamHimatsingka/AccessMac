@@ -1,6 +1,6 @@
 # AccessMac — a native macOS database application builder inspired by Microsoft Access
 
-Swift / SwiftUI / AppKit, SQLite storage, offline-first, no cloud account.
+Swift / SwiftUI / AppKit. **The database is a Microsoft Access file (`.accdb`/`.mdb`) — the only file you ever see.** Offline-first, no cloud account.
 
 > **Status: early development (v0.1).** It is a working application with a real engine and 28 passing automated tests,
 > but it is *not* a finished Access replacement. Read [docs/STATUS.md](docs/STATUS.md) for exactly what works,
@@ -8,7 +8,7 @@ Swift / SwiftUI / AppKit, SQLite storage, offline-first, no cloud account.
 
 ## Build & run
 
-Requirements: macOS 14+, Xcode 15+ / Swift 5.9+. For Access `.mdb`/`.accdb` read/write: `brew install openjdk` then `./scripts/setup_access_bridge.sh` (optional `brew install mdbtools` as a data-only fallback).
+Requirements: macOS 14+, Xcode 15+ / Swift 5.9+, and a Java runtime (`brew install openjdk`) because Access files are read/written through the Jackcess library: run `./scripts/setup_access_bridge.sh` once (optional `brew install mdbtools` is only used by tests as an independent reader).
 
 ```bash
 swift test                      # 28 tests (core engine + Access round trips)
@@ -16,8 +16,11 @@ swift test                      # 28 tests (core engine + Access round trips)
 open build/AccessMac.app
 ```
 
-File ▸ **New Sample Database…** creates a multi-table sample (customers/orders/products) with relationships,
+File ▸ **New Sample Database…** creates a multi-table `.accdb` sample (customers/orders/products) with relationships,
 queries, forms (incl. parent/child subform), a report, a macro and a script.
+
+## Storage model
+Open/Save work directly on `.accdb`/`.mdb` files. Tables, data, keys, indexes and relationships are stored as native Access structures; the app's own objects (forms, reports, macros, scripts, saved queries, per-field extras, layouts) are stored **inside the same file** in hidden `USysMx*` tables. Changes are written back automatically (a few seconds after an edit, on ⌘S, on close and on quit). While a database is open, a private working copy lives in `~/Library/Caches/AccessMac`; it is deleted on a clean close, and offered for recovery after a crash. Nothing else is written next to your file.
 
 ## What's in it
 
@@ -32,7 +35,7 @@ queries, forms (incl. parent/child subform), a report, a macro and a script.
 | Reports | Grouping, sorting, aggregates, conditional formatting, page numbers/date, pagination, PDF export, print preview, printing |
 | Automation | Visual macro builder (If/Else, Loop, error handling, SQL, import/export, open form/report…) |
 | Scripting | JavaScript (JavaScriptCore), no file/network APIs, permission-gated, user consent every run |
-| Import/Export | CSV, TSV, XLSX, JSON, SQLite (schema + relationships preserved) with preview, type detection, append/new-table; Microsoft Access `.mdb`/`.accdb` import (schema, data, keys, indexes, relationships) and **export to a new `.accdb`/`.mdb`** via Jackcess — see STATUS.md for limits |
+| Import/Export | CSV, TSV, XLSX, JSON, SQLite (as interchange formats) with preview, type detection, append/new-table; Microsoft Access `.mdb`/`.accdb` import (schema, data, keys, indexes, relationships) and **export to a new `.accdb`/`.mdb`** via Jackcess — see STATUS.md for limits |
 | Tools | Backup/restore (verified), compact & repair, integrity check, index manager, duplicate finder, find & replace, documenter, dependencies, statistics, query performance analyzer |
 
 ## Project layout

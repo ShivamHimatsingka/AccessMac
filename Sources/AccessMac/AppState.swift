@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AccessKit
+import UniformTypeIdentifiers
 
 enum DocKind: Hashable {
     case datasheet(String), tableDesign(String), query(String), sql(String), relationships
@@ -32,6 +33,8 @@ final class DocController: ObservableObject {
 
 final class AppState: ObservableObject, MacroHost {
     @Published var project: Project?
+    @Published var document: AccessDocument?
+    var _lastSaveError: String?
     @Published var tabs: [DocTab] = []
     @Published var activeTab: UUID?
     @Published var ribbonTab = "Home"
@@ -52,7 +55,7 @@ final class AppState: ObservableObject, MacroHost {
     enum SheetKind: Identifiable { case newTable, importWizard(URL), exportDialog(String), findReplace(String), backup, backupRestore, documenter, stats, integrity, dependencies(String), indexes(String), duplicates(String), planner, relEdit(Int64), prefs, about
         var id: String { "\(self)" } }
 
-    init() { loadRecent() }
+    private init() { loadRecent() }
 
     var activeController: DocController? { activeTab.flatMap { controllers[$0] } }
     func controller(for id: UUID) -> DocController { if let c = controllers[id] { return c }; let c = DocController(); controllers[id] = c; return c }
@@ -62,43 +65,116 @@ final class AppState: ObservableObject, MacroHost {
     func info(_ m: String, title: String = "Message") { alert = AlertInfo(title: title, message: m) }
     func confirm(_ title: String, _ message: String, ok: String = "Yes", action: @escaping () -> Void) { alert = AlertInfo(title: title, message: message, primary: ok, action: action, cancel: true) }
 
-    // MARK: project lifecycle
+    // MARK: document lifecycle — the .accdb/.mdb file is the database
+    static let shared = AppState()
+    static let accdbType = UTType(filenameExtension: "accdb") ?? .data
+    static let mdbType = UTType(filenameExtension: "mdb") ?? .data
+    private var autosaveTimer: Timer?
+    private var saving = false
+
     func newDatabase() {
-        let p = NSSavePanel(); p.title = "New Database"; p.nameFieldStringValue = "Database1.macdb"; p.allowedContentTypes = [.init(filenameExtension: "macdb")!]; p.prompt = "Create"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        do { try? FileManager.default.removeItem(at: url); open(url: url) } catch { showError(error) }
+        let p = NSSavePanel(); p.title = "New Database"; p.nameFieldStringValue = "Database1.accdb"; p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.prompt = "Create"
+        guard p.runModal() == .OK, var url = p.url else { return }
+        if !AccessDocument.isAccessFile(url) { url.appendPathExtension("accdb") }
+        guard closeCurrent() else { return }
+        do { try? FileManager.default.removeItem(at: url); attach(try AccessDocument.create(at: url)) } catch { showError(error, title: "Cannot create database") }
     }
     func openDatabase() {
-        let p = NSOpenPanel(); p.allowedContentTypes = ["macdb", "sqlite", "sqlite3", "db", "mdb", "accdb"].compactMap { .init(filenameExtension: $0) }
-        p.allowsOtherFileTypes = true; p.title = "Open Database"
+        let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database"; p.allowsMultipleSelection = false
         if p.runModal() == .OK, let url = p.url { open(url: url) }
     }
     func open(url: URL) {
-        let ext = url.pathExtension.lowercased()
-        if ext == "mdb" || ext == "accdb" { openAccessFile(url); return }
+        guard AccessDocument.isAccessFile(url) else { alert = .init(title: "Unsupported file", message: "Only Microsoft Access databases (.accdb, .mdb) can be opened. Use External Data ▸ Import for other formats."); return }
+        guard AccessBridge.isAvailable else { alert = .init(title: "Access support not installed", message: AccessBridge.missingReason); return }
+        if let d = document, d.url.standardizedFileURL == url.standardizedFileURL { showBackstage = false; return }
+        guard closeCurrent() else { return }
+        var recover = false
+        if let when = AccessDocument.pendingRecovery(for: url) {
+            let a = NSAlert(); a.messageText = "Recover unsaved changes?"
+            a.informativeText = "\(url.lastPathComponent) was not closed properly. Changes made up to \(when.formatted(date: .abbreviated, time: .standard)) were not yet written to the file.\n\nRecover them, or open the file as it was last saved?"
+            a.addButton(withTitle: "Recover Changes"); a.addButton(withTitle: "Open Last Saved"); a.addButton(withTitle: "Cancel")
+            switch a.runModal() { case .alertFirstButtonReturn: recover = true; case .alertSecondButtonReturn: AccessDocument.discardWorkingCopy(for: url); default: return }
+        }
+        statusText = "Opening \(url.lastPathComponent)…"; NSCursor.arrow.push(); defer { NSCursor.pop() }
         do {
-            tabs = []; activeTab = nil; controllers = [:]
-            project = try Project(url: url); showBackstage = false; statusText = "Opened \(url.lastPathComponent)"
-            recent.removeAll { $0 == url }; recent.insert(url, at: 0); recent = Array(recent.prefix(10)); saveRecent(); navVersion += 1
-            NSApp.mainWindow?.title = url.lastPathComponent
-        } catch { showError(error, title: "Cannot open database") }
-    }
-    /// Microsoft Access files are READ via the mdbtools-based compatibility subsystem and converted into a new native project.
-    func openAccessFile(_ url: URL) {
-        guard AccessBridge.isAvailable || ImportExport.mdbToolsAvailable else { alert = .init(title: "Access support not installed", message: AccessBridge.missingReason); return }
-        let dest = url.deletingPathExtension().appendingPathExtension("macdb")
-        let p = NSSavePanel(); p.title = "Convert Access database to…"; p.message = "The Access file is not modified. A native project is created from its tables, data, keys, indexes and relationships."; p.nameFieldStringValue = dest.lastPathComponent
-        guard p.runModal() == .OK, let out = p.url else { return }
-        do {
-            try? FileManager.default.removeItem(at: out)
-            let proj = try Project(url: out)
-            let names = try ImportExport.importAccessFile(project: proj, url: url)
-            proj.db.close(); open(url: out)
-            info("Imported \(names.count) table(s) from \(url.lastPathComponent).\n\n" + ImportExport.lastAccessWarnings.joined(separator: "\n") + "\n\nUse Database ▸ Export ▸ Access to write changes back to a new .accdb/.mdb.", title: "Access import")
-        } catch { try? FileManager.default.removeItem(at: out); showError(error, title: "Access import failed") }
+            let doc = try AccessDocument.open(url: url, recover: recover)
+            if !doc.foreignObjects.isEmpty {
+                let a = NSAlert(); a.alertStyle = .warning; a.messageText = "This database contains objects that can't be edited here"
+                a.informativeText = doc.foreignObjects.prefix(10).joined(separator: "\n") + (doc.foreignObjects.count > 10 ? "\n…" : "") + "\n\nTables, data, keys, indexes and relationships were read. These queries, forms, reports, macros or VBA modules are not understood by this app and would be lost if the file were saved over.\n\nOpen a converted copy to keep the original untouched."
+                a.addButton(withTitle: "Open Copy…"); a.addButton(withTitle: "Open Original (objects lost on save)"); a.addButton(withTitle: "Cancel")
+                switch a.runModal() {
+                case .alertFirstButtonReturn:
+                    let sp = NSSavePanel(); sp.title = "Save converted copy"; sp.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + " (converted)." + url.pathExtension; sp.allowedContentTypes = [Self.accdbType, Self.mdbType]
+                    guard sp.runModal() == .OK, let out = sp.url else { try? doc.close(save: false); return }
+                    do { try doc.saveAs(out) } catch { try? doc.close(save: false); showError(error); return }
+                case .alertSecondButtonReturn: doc.mayDiscardForeignObjects = true
+                default: try? doc.close(save: false); return
+                }
+            }
+            attach(doc)
+        } catch { statusText = "Ready"; showError(error, title: "Cannot open database") }
     }
 
-    func closeDatabase() { tabs = []; activeTab = nil; project = nil; controllers = [:]; NSApp.mainWindow?.title = "Access Alternative" }
+    func attach(_ doc: AccessDocument) {
+        tabs = []; activeTab = nil; controllers = [:]
+        document = doc; project = doc.project; showBackstage = false; statusText = "Opened \(doc.url.lastPathComponent)"
+        recent.removeAll { $0 == doc.url }; recent.insert(doc.url, at: 0); recent = Array(recent.prefix(10)); saveRecent(); navVersion += 1
+        NSApp.mainWindow?.title = doc.url.lastPathComponent
+        autosaveTimer?.invalidate()
+        autosaveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.autosaveTick() }
+    }
+
+    /// Writes pending changes to the Access file off the main thread.
+    private func autosaveTick() {
+        guard let doc = document, doc.isDirty, !saving else { return }
+        saving = true; statusText = "Saving…"
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let r = Result { try doc.save() }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.saving = false
+                switch r {
+                case .success: self.statusText = "All changes saved to \(doc.url.lastPathComponent)"
+                case .failure(let e): self.statusText = "Save failed"; if self.lastSaveError != "\(e)" { self.lastSaveError = "\(e)"; self.showError(e, title: "Could not save to \(doc.url.lastPathComponent)") }
+                }
+            }
+        }
+    }
+    var lastSaveError: String? { get { _lastSaveError } set { _lastSaveError = newValue } }
+
+    /// Synchronous save (⌘S, close, quit). Returns false if it failed.
+    @discardableResult func saveDocumentNow() -> Bool {
+        guard let doc = document else { return true }
+        while saving { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        do { try doc.save(); statusText = "All changes saved to \(doc.url.lastPathComponent)"; return true }
+        catch { showError(error, title: "Could not save to \(doc.url.lastPathComponent)"); return false }
+    }
+    /// Saves and closes the current database. Returns false if the user cancelled / save failed.
+    @discardableResult func closeCurrent() -> Bool {
+        guard let doc = document else { return true }
+        for t in tabs { controllers[t.id]?.save?() }
+        if doc.isDirty || !doc.foreignObjects.isEmpty && doc.mayDiscardForeignObjects {
+            do { try doc.save() } catch {
+                let a = NSAlert(); a.alertStyle = .critical; a.messageText = "Could not save \(doc.url.lastPathComponent)"; a.informativeText = "\((error as? DBError)?.message ?? error.localizedDescription)\n\nClose anyway? Your unsaved changes stay in a recovery copy and are offered the next time you open the file."
+                a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Close Anyway")
+                if a.runModal() != .alertSecondButtonReturn { return false }
+                autosaveTimer?.invalidate(); document = nil; project = nil; tabs = []; activeTab = nil
+                doc.project.db.close()      // keep the working copy for recovery
+                return true
+            }
+        }
+        autosaveTimer?.invalidate(); autosaveTimer = nil
+        try? doc.close(save: false)
+        document = nil; project = nil; tabs = []; activeTab = nil; controllers = [:]
+        return true
+    }
+    func closeDatabase() { if closeCurrent() { NSApp.mainWindow?.title = "Access Alternative"; statusText = "Ready" } }
+    func saveAs() {
+        guard let doc = document else { return }
+        let p = NSSavePanel(); p.nameFieldStringValue = doc.url.lastPathComponent; p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Save Database As"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try doc.saveAs(u); recent.insert(u, at: 0); saveRecent(); statusText = "Saved as \(u.lastPathComponent)"; NSApp.mainWindow?.title = u.lastPathComponent; navVersion += 1 } catch { showError(error) }
+    }
 
     private var recentKey: String { "recentDatabases" }
     func loadRecent() { recent = (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }

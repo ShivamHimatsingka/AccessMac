@@ -68,7 +68,7 @@ public class AccessBridge {
                      .append(",\"auto\":").append(c.isAutoNumber())
                      .append(",\"hyperlink\":").append(c.isHyperlink())
                      .append(",\"pk\":").append(pk.contains(c.getName()))
-                     .append(",\"required\":").append(isRequired(c)).append('}');
+                     .append(",\"required\":").append(isRequired(c)).append(",\"description\":").append(js(describe(c))).append('}');
                 }
                 o.append("],\"indexes\":[");
                 boolean fi = true;
@@ -95,10 +95,30 @@ public class AccessBridge {
                      .append(",\"cascadeDelete\":").append(r.cascadeDeletes()).append(",\"oneToOne\":").append(r.isOneToOne()).append('}');
                 }
             } catch (Exception e) { /* some files expose no relationship catalog */ }
-            o.append("]}");
+            o.append("],\"foreign\":").append(foreignObjects(db)).append("}");
             System.out.println(o);
         }
     }
+    static String describe(Column c) { try { Object d = c.getProperties().getValue(PropertyMap.DESCRIPTION_PROP); return d == null ? "" : d.toString(); } catch (Exception e) { return ""; } }
+
+    /** Objects stored in the file that AccessMac cannot read or preserve (queries, forms, reports, macros, modules). */
+    static String foreignObjects(Database db) {
+        StringBuilder b = new StringBuilder("["); boolean f = true;
+        try {
+            for (Row r : ((com.healthmarketscience.jackcess.impl.DatabaseImpl) db).getSystemCatalog()) {
+                Object n = r.get("Name"), ty = r.get("Type");
+                if (n == null || ty == null) continue;
+                String name = n.toString(); int type = ((Number) ty).intValue();
+                if (name.startsWith("~") || name.startsWith("MSys")) continue;
+                String kind = type == 5 ? "Query" : type == -32768 ? "Form" : type == -32764 ? "Report" : type == -32766 ? "Macro" : type == -32761 ? "Module" : null;
+                if (kind == null) continue;
+                if (!f) b.append(','); f = false;
+                b.append("{\"name\":").append(js(name)).append(",\"kind\":").append(js(kind)).append('}');
+            }
+        } catch (Exception e) { /* catalog unreadable: report none */ }
+        return b.append(']').toString();
+    }
+
     static boolean isNum(Column c) { DataType t = c.getType(); return t == DataType.NUMERIC || t == DataType.MONEY; }
     static boolean isRequired(Column c) { try { Object p = c.getProperties().getValue(PropertyMap.REQUIRED_PROP); return p instanceof Boolean && (Boolean) p; } catch (Exception e) { return false; } }
 
@@ -143,7 +163,7 @@ public class AccessBridge {
         }
         return b.toString();
     }
-    static class ColSpec { String name, type; boolean pk, req, auto; int len; }
+    static class ColSpec { String name, type, desc = ""; boolean pk, req, auto; int len; }
     static class TblSpec { String name; List<ColSpec> cols = new ArrayList<>(); List<String[]> idx = new ArrayList<>(); List<String[]> data = new ArrayList<>(); }
 
     static void write(String file, String spec) throws Exception {
@@ -156,7 +176,7 @@ public class AccessBridge {
             switch (p[0]) {
                 case "FORMAT": fmt = Database.FileFormat.valueOf(p[1]); break;
                 case "T": cur = new TblSpec(); cur.name = unesc(p[1]); tables.add(cur); break;
-                case "C": { ColSpec c = new ColSpec(); c.name = unesc(p[1]); c.type = p[2]; c.pk = p[3].equals("1"); c.req = p[4].equals("1"); c.auto = p[5].equals("1"); c.len = Integer.parseInt(p[6]); cur.cols.add(c); break; }
+                case "C": { ColSpec c = new ColSpec(); c.name = unesc(p[1]); c.type = p[2]; c.pk = p[3].equals("1"); c.req = p[4].equals("1"); c.auto = p[5].equals("1"); c.len = Integer.parseInt(p[6]); if (p.length > 7) c.desc = unesc(p[7]) == null ? "" : unesc(p[7]); cur.cols.add(c); break; }
                 case "U": case "I": cur.idx.add(p); break;
                 case "D": cur.data.add(Arrays.copyOfRange(p, 1, p.length)); break;
                 case "REL": rels.add(p); break;
@@ -187,6 +207,8 @@ public class AccessBridge {
                         case "OLE": cb.setType(DataType.OLE); break;
                         default: throw new IOException("Unknown column type " + c.type);
                     }
+                    if (!c.desc.isEmpty()) cb.putProperty(PropertyMap.DESCRIPTION_PROP, c.desc);
+                    if (c.req && !c.pk) cb.putProperty(PropertyMap.REQUIRED_PROP, Boolean.TRUE);
                     tb.addColumn(cb);
                     if (c.pk) pks.add(c.name);
                 }

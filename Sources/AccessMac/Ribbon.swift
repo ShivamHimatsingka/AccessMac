@@ -36,7 +36,7 @@ struct RibbonView: View {
                         .accessibilityLabel(t)
                 }
                 Spacer()
-                Text(app.project?.url.lastPathComponent ?? "Access Alternative").font(.system(size: 11)).foregroundColor(.white.opacity(0.85)).padding(.trailing, 10)
+                Text(app.document?.url.lastPathComponent ?? "Access Alternative").font(.system(size: 11)).foregroundColor(.white.opacity(0.85)).padding(.trailing, 10)
             }
             .padding(.leading, 6).background(Theme.accent)
 

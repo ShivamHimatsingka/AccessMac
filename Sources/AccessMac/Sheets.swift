@@ -199,7 +199,7 @@ struct ExportDialog: View {
     }
     func go() {
         guard let p = app.project else { return }
-        let ext = String(fmt.dropFirst(7)); let sp = NSSavePanel(); sp.nameFieldStringValue = fmt == "export.sqlite" ? "\(p.url.deletingPathExtension().lastPathComponent).sqlite" : "\(table).\(ext)"
+        let ext = String(fmt.dropFirst(7)); let sp = NSSavePanel(); sp.nameFieldStringValue = fmt == "export.sqlite" ? "\(app.document?.url.deletingPathExtension().lastPathComponent ?? "database").sqlite" : "\(table).\(ext)"
         guard sp.runModal() == .OK, let u = sp.url else { return }
         do {
             switch ext { case "csv": try ImportExport.exportDelimited(project: p, table: table, to: u); case "tsv": try ImportExport.exportDelimited(project: p, table: table, to: u, delimiter: "\t")

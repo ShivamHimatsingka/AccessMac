@@ -2,9 +2,16 @@ import Foundation
 
 /// Creates a realistic multi-table sample project (customers, products, orders, order lines) with forms, a query, a report and a macro.
 public enum SampleDatabase {
-    public static func create(at url: URL, customers: Int = 60, orders: Int = 400) throws -> Project {
-        try? FileManager.default.removeItem(at: url)
-        let p = try Project(url: url)
+    /// Creates the sample as a real Access database file and returns the open document.
+    public static func createDocument(at url: URL, customers: Int = 60, orders: Int = 400) throws -> AccessDocument {
+        let doc = try AccessDocument.create(at: url)
+        try populate(doc.project, customers: customers, orders: orders)
+        try doc.save()
+        return doc
+    }
+
+    /// Fills an (empty) project with the sample tables, data, queries, forms, report, macro and script.
+    public static func populate(_ p: Project, customers: Int = 60, orders: Int = 400) throws {
         try p.createTable(TableDef(name: "Customers", fields: [
             FieldDef(name: "CustomerID", type: .autoNumber, isPrimaryKey: true),
             FieldDef(name: "Company", type: .shortText, description: "Company name", required: true),
@@ -70,6 +77,5 @@ public enum SampleDatabase {
                                  MacroStep(.openForm, ["form": "Customer Details"])])
         try p.saveObject(.macro, name: "Open Customers", definition: m.json())
         try p.saveObject(.module, name: "Count Rows", definition: "// @permissions read\nfor (const t of db.tables()) {\n  const n = db.query('SELECT COUNT(*) AS n FROM \"' + t + '\"')[0].n;\n  console.log(t + ': ' + n + ' rows');\n}\n")
-        return p
     }
 }

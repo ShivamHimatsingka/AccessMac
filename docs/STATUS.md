@@ -1,22 +1,28 @@
 # Status — what is real, what is approximate, what is missing
 
-Last updated at the end of the first development session. Verified = covered by automated tests (`swift test`, 28 tests, all passing)
+Last updated at the end of the first development session. Verified = covered by automated tests (`swift test`, 30 tests, all passing)
 or by rendering the running app to PNG and inspecting it.
 
-## Microsoft Access file compatibility
-Implemented through the **Access bridge** (`tools/src/AccessBridge.java`, a small CLI over the open-source **Jackcess** library, Apache-2.0) driven from Swift (`AccessBridge.swift`). It needs a Java runtime (`brew install openjdk`) and the jar (`scripts/setup_access_bridge.sh`, which downloads Jackcess from Maven Central; the jars are not committed). `build_app.sh` bundles it into the `.app`.
+## Storage & Microsoft Access file compatibility
+**The `.accdb`/`.mdb` file is the only user-visible file and the only persistent store** (see ARCHITECTURE.md). The earlier private project format has been removed from the app, the file dialogs, the document types and the tests (SQLite remains only as an internal working engine in a cache folder, and as an optional *import/export interchange* format).
 
-**Reads** `.mdb` and `.accdb`: tables, column types, primary keys, AutoNumber, required flags, secondary/unique indexes, relationships (integrity + cascade flags) and all rows. Result is a new native `.macdb` project; the Access file is never modified.
-**Writes** a *new* `.accdb` (Access 2016 format) or `.mdb` (Access 2000 format) from a project: tables, data, keys, AutoNumber, indexes, relationships. There is no in-place editing of an existing Access file.
+Implemented with the **Access bridge** (`tools/src/AccessBridge.java`, a CLI over the open-source **Jackcess** library, Apache-2.0; needs a JDK; `scripts/setup_access_bridge.sh`; bundled into the `.app`). Opening and saving go through it.
 
-Verified by tests (`testAccessAccdbRoundTrip`, `testAccessMdbRoundTrip`, `testAccessExportFailureLeavesNoFile`): export the multi-table sample → check an *independent* reader (mdbtools) lists the same tables and row counts → import back → compare table/row counts, field types, keys, values (text with newlines/tabs, dates, currency, booleans, nulls), relationships and cascade flags, enforced integrity after import, and AutoNumber continuation.
+**Verified**
+* Automated tests (30 total, all passing): create → populate → close leaves **exactly one file** on disk; reopen restores tables, rows, relationships, forms, reports, macros, scripts, queries, table folders, field descriptions/validation/format/calculated fields and keeps validation enforced; edit → save → reopen; crash after a save is detected and recovered, while the file on disk keeps the last good state; Save As leaves the original untouched; backup copy as `.mdb`; `.accdb`/`.mdb` round trips; failed export leaves no file; non-Access extensions rejected.
+* **Independent Microsoft verification:** the Windows 11 VM (Parallels) was used to open an `.mdb` written by the app with **Microsoft's own Jet 4.0 database engine**. It listed all tables, returned correct values (text, currency, dates, Yes/No, nulls), ran a four-table Access-SQL join with GROUP BY/SUM on the 60/400/800-row sample, and reported the relationships with the correct cascade rules (update/delete). This is real Microsoft code reading our file — but it is the *Jet/.mdb* engine; the *ACE/.accdb* engine and Microsoft Access itself were **not** available.
+* mdbtools (a third implementation) also reads the files.
 
-**Not verified:** opening the written files in real Microsoft Access (not installed here). Jackcess is a widely used library that targets Access compatibility, and mdbtools reads our output, but treat Access opening as untested. Importing *real-world* Access files (as opposed to files we wrote) is also untested — none was available; expect edge cases (system tables, linked tables, multi-value/attachment fields, composite keys).
-**Limits:** queries, forms, reports, macros and VBA are neither read nor written (different object model; they stay in `.macdb`). Multi-column relationships are skipped with a warning on import. Validation rules, default values, descriptions and display formats are not carried (different expression language). Decimal exports as Double; Big Integer as Numeric(28,0); Attachment as OLE; Calculated fields are omitted. Without a JDK the app falls back to mdbtools for data-only import and cannot export to Access.
+**Not verified / limits**
+* Opening our files in **Microsoft Access itself** (full product). Microsoft Access is **not installed** in the VM: it requires a paid Microsoft 365/Office licence and Microsoft-account sign-in, which cannot be done on the user's behalf. The ACE engine (needed to test `.accdb` with Microsoft code) is likewise a separate Microsoft download.
+* Real-world Access files made by Access: import is tested only on files this app wrote. Files containing Access queries/forms/reports/macros/VBA are detected; those objects are **not read, shown or preserved** (a converted copy is offered). Linked tables, multi-value/attachment fields, composite-key relationships and Access validation/default expressions are not converted.
+* Access's own table properties for validation rules/defaults/formats are kept in the app's hidden tables, not as native Access properties, so real Access will not enforce them. (Field description and Required are native.)
+* Saves rewrite the whole file (snapshot → staged file → atomic replace). Fine for typical sizes; very large databases will autosave slowly. No multi-user locking (`.laccdb`).
+* Only one app instance should open a given file at a time.
 
-## Visual fidelity ⚠️
+## Visual fidelity ⚠️ — NOT "exactly like Access"
 Layout and workflow follow Access (maroon title bar + Quick Access toolbar, File + tabs ribbon with contextual tabs, grouped ribbon commands with large/small buttons, Navigation Pane with categories and search, tabbed documents, datasheet with row selectors and `✱` new row, record navigator, status bar with view buttons, Table/Query/Form/Report/Relationship designers).
-It is **not pixel-accurate**. It was built from knowledge of Access, **not** from a screenshot reference gallery or automated screenshot comparison (not done). Icons are SF Symbols (Microsoft's icons are proprietary); fonts are the macOS system font; colours/metrics are approximations. Dark mode is untested.
+It is **not pixel-accurate and not verified against real Access**. A genuine Access instance could not be installed (licence/sign-in), and Microsoft's published pages only contain small, old-version screenshots, so no reference gallery exists. `scripts/capture_vm_reference.sh` is ready to capture the real UI from the Parallels VM once Access is installed there. It was built from knowledge of Access, **not** from a screenshot reference gallery or automated screenshot comparison (not done). Icons are SF Symbols (Microsoft's icons are proprietary); fonts are the macOS system font; colours/metrics are approximations. Dark mode is untested.
 
 ## Verified working (tests and/or inspected in the running app)
 Database create/open/reopen · all 15 field types · required/unique/default/validation/index · record insert/edit/delete with friendly errors · relationships with enforced referential integrity, cascade update/delete, rejection of relationships that existing data violates · table rebuild preserving data and FKs · visual query → SQL for select/append/update/delete/make-table/crosstab, joins, totals, parameters · SQL validation/history/plan · form binding persistence · reports (grouping/aggregates/conditional colour/pagination/PDF) · CSV/TSV/JSON/XLSX/SQLite round trips (schema + relationships preserved for SQLite) · atomic failed imports · backup/restore with integrity check and rejection of corrupt backups · uncommitted-transaction crash behaviour · macros (If/Else, loops, error handling, SQL, stop) · script sandbox/permissions/consent · 50k-row table paging.
@@ -33,6 +39,7 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * Scripts have no execution time limit; queries can't be cancelled.
 * Undo/redo: datasheet cell edits only (+ text editors). Designers have no undo stack.
 * Preferences are minimal.
+* No Layout View engine, no Access-style Report band designer, no charts, no Access query/form/report/VBA import (listed above).
 * Only arm64 was built and run. No universal binary, signing or notarization (ad-hoc codesign only).
 * The preview PDF pane did not appear in my window snapshot (the snapshot method doesn't capture PDFKit layers); PDF generation itself is tested.
 
