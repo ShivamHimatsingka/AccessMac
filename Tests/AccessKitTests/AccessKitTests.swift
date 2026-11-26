@@ -544,4 +544,16 @@ final class AccessKitTests: XCTestCase {
         let old = try JSONDecoder().decode(ControlDef.self, from: Data(#"{"type":"Label","name":"A"}"#.utf8))
         XCTAssertFalse(old.italic); XCTAssertFalse(old.underline)
     }
+
+    func testNumberFormats() {
+        XCTAssertEqual(NumberFormat.apply("1234.5", format: "Currency"), "$1,234.50")
+        XCTAssertEqual(NumberFormat.apply("-1234.5", format: "Currency"), "-$1,234.50")
+        XCTAssertEqual(NumberFormat.apply("0.256", format: "Percent"), "25.60%")
+        XCTAssertEqual(NumberFormat.apply("1234.5", format: "Standard", decimals: 0), "1,235")
+        XCTAssertEqual(NumberFormat.apply("3.14159", format: "Fixed", decimals: 3), "3.142")
+        XCTAssertEqual(NumberFormat.apply("abc", format: "Currency"), "abc")
+        XCTAssertEqual(NumberFormat.apply("12", format: ""), "12")
+        let c = ControlDef(type: .textBox, name: "T")
+        XCTAssertEqual(c.format, ""); XCTAssertNil(c.decimals)
+    }
 }

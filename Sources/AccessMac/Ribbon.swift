@@ -249,6 +249,8 @@ struct RibbonView: View {
                                               .smalls([RItem("fmt.ctl.italic", "Italic", "textformat"), RItem("fmt.ctl.underline", "Underline", "textformat"),
                                                        RItem("fmt.ctl.foremenu", "Font Color", "a.circle", menu: swatches.map { RItem("fmt.ctl.fore:" + $0.1, $0.0, "circle.fill") })]),
                                               .smalls([RItem("fmt.ctl.alignl", "Align Left", "text.alignleft"), RItem("fmt.ctl.alignc", "Center", "text.aligncenter"), RItem("fmt.ctl.alignr", "Align Right", "text.alignright")])]),
+                RGroup(title: "Number", cols: [.smalls([RItem("fmt.ctl.nfmenu", "Format", "number", menu: NumberFormat.names.map { RItem("fmt.ctl.nf:" + $0, $0, "number") }), RItem("fmt.ctl.nf:Currency", "Currency", "dollarsign.circle"), RItem("fmt.ctl.nf:Percent", "Percent", "number")]),
+                                              .smalls([RItem("fmt.ctl.nf:Standard", "Comma", "number"), RItem("fmt.ctl.dec+", "Increase Decimal", "plus"), RItem("fmt.ctl.dec-", "Decrease Decimal", "minus.rectangle")])]),
                 RGroup(title: "Control Formatting", cols: [.smalls([RItem("fmt.ctl.backmenu", "Background Color", "paintbucket", menu: swatches.map { RItem("fmt.ctl.back:" + $0.1, $0.0, "circle.fill") }),
                                                                   RItem("fmt.ctl.bordermenu", "Border Color", "square.dashed", menu: swatches.map { RItem("fmt.ctl.border:" + $0.1, $0.0, "circle.fill") })])]),
             ]

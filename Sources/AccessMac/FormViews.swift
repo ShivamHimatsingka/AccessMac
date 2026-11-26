@@ -3,16 +3,19 @@ import AppKit
 import AccessKit
 
 struct BoundText: View {
-    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; var align: TextAlignment = .leading; let onCommit: (String) -> Void
+    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; var align: TextAlignment = .leading; var display: ((String) -> String)? = nil; let onCommit: (String) -> Void
     @State private var text = ""
+    @State private var editing = false
     @FocusState private var focused: Bool
+    var showFormatted: Bool { display != nil && !editing && !multiline }
     var body: some View {
         Group {
-            if multiline { TextEditor(text: $text).font(font).focused($focused).scrollContentBackground(.hidden) }
+            if showFormatted { Text(display?(text) ?? text).font(font).frame(maxWidth: .infinity, alignment: align == .trailing ? .trailing : (align == .center ? .center : .leading)).contentShape(Rectangle()).onTapGesture { editing = true; DispatchQueue.main.async { focused = true } } }
+            else if multiline { TextEditor(text: $text).font(font).focused($focused).scrollContentBackground(.hidden) }
             else { TextField("", text: $text).textFieldStyle(.plain).font(font).multilineTextAlignment(align).focused($focused).onSubmit { onCommit(text) } }
         }
         .onAppear { text = initial }.onChange(of: initial) { text = $0 }
-        .onChange(of: focused) { if !$0 { onCommit(text) } }
+        .onChange(of: focused) { if !$0 { editing = false; onCommit(text) } }
         .disabled(!enabled)
     }
 }
@@ -40,9 +43,9 @@ struct ControlView: View {
             case .label: Text(c.caption).font(font).underline(c.underline).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
             case .textBox:
                 if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
-                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
-                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
-            case .calculated: Text(showData ? rt.evaluate(c.field) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue, display: c.format.isEmpty || c.format == "General Number" ? nil : { NumberFormat.apply($0, format: c.format, decimals: c.decimals) }) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
+                } else { Text(showData ? NumberFormat.apply(val, format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
+            case .calculated: Text(showData ? NumberFormat.apply(rt.evaluate(c.field), format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
                 Button(c.caption.isEmpty ? "Button" : c.caption) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
             case .checkBox:
@@ -303,6 +306,10 @@ struct FormDocView: View {
             else if key == "italic" { let on = !(def.controls.first { sel.contains($0.id) }?.italic ?? false); each { $0.italic = on } }
             else if key == "underline" { let on = !(def.controls.first { sel.contains($0.id) }?.underline ?? false); each { $0.underline = on } }
             else if key.hasPrefix("font:") { let v = String(key.dropFirst(5)); each { $0.fontName = v } }
+            else if key.hasPrefix("nf:") { let v = String(key.dropFirst(3)); each { $0.format = v; $0.decimals = nil } }
+            else if key == "dec+" || key == "dec-" {
+                each { let base = $0.decimals ?? NumberFormat.defaultDecimals($0.format); $0.decimals = max(0, min(10, base + (key == "dec+" ? 1 : -1))); if $0.format.isEmpty { $0.format = "Fixed" } }
+            }
             else if key == "selectall" { sel = Set(def.controls.map(\.id)) }
             else if key.hasPrefix("size:") { let n = Double(key.dropFirst(5)) ?? 12; each { $0.fontSize = n } }
             else if key.hasPrefix("fore:") { let v = String(key.dropFirst(5)); each { $0.foreColor = v } }
@@ -451,7 +458,7 @@ struct PropertySheet: View {
         if t != .tab { row("Tab Page") { tf(c.page) } }
         Divider()
         row("Left") { num(c.x) }; row("Top") { num(c.y) }; row("Width") { num(c.w) }; row("Height") { num(c.h) }
-        row("Font Size") { num(c.fontSize) }; row("Bold") { Toggle("", isOn: c.bold).labelsHidden() }; row("Italic") { Toggle("", isOn: c.italic).labelsHidden() }; row("Underline") { Toggle("", isOn: c.underline).labelsHidden() }
+        row("Font Size") { num(c.fontSize) }; row("Bold") { Toggle("", isOn: c.bold).labelsHidden() }; row("Italic") { Toggle("", isOn: c.italic).labelsHidden() }; row("Format") { AccessPicker(selection: c.format, options: [("(none)", "")] + NumberFormat.names.map { ($0, $0) }) }; row("Underline") { Toggle("", isOn: c.underline).labelsHidden() }
         row("Fore Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.foreColor) }, set: { c.wrappedValue.foreColor = $0.hexString() })).labelsHidden() }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.backColor) }, set: { c.wrappedValue.backColor = $0.hexString() })).labelsHidden() }
         row("Border Color") { ColorPicker("", selection: Binding(get: { Color(hexString: c.wrappedValue.borderColor) }, set: { c.wrappedValue.borderColor = $0.hexString() })).labelsHidden() }

@@ -28,9 +28,10 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var validationRule = "", validationText = ""
     public var tabIndex: Int = 0
     public var enabled = true, visible = true
+    public var format = "", decimals: Int? = nil     // number format (see NumberFormat)
     public var textAlign: String? = nil      // nil/"left", "center", "right"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
-    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign }
+    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals }
     /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -51,6 +52,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
         tabIndex = try c.decodeIfPresent(Int.self, forKey: .tabIndex) ?? 0
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true; visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
         page = try c.decodeIfPresent(String.self, forKey: .page) ?? ""; textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign)
+        format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""; decimals = try c.decodeIfPresent(Int.self, forKey: .decimals)
     }
     public init(type: ControlType, name: String, x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24, caption: String = "", field: String = "") {
         self.type = type; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h; self.caption = caption; self.field = field
