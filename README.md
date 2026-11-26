@@ -2,16 +2,16 @@
 
 Swift / SwiftUI / AppKit, SQLite storage, offline-first, no cloud account.
 
-> **Status: early development (v0.1).** It is a working application with a real engine and 25 passing automated tests,
+> **Status: early development (v0.1).** It is a working application with a real engine and 28 passing automated tests,
 > but it is *not* a finished Access replacement. Read [docs/STATUS.md](docs/STATUS.md) for exactly what works,
-> what is approximate, and what is missing — including Access file compatibility.
+> what is approximate, and what is missing — including Access file compatibility (read + write via Jackcess; not yet verified in real Access).
 
 ## Build & run
 
-Requirements: macOS 14+, Xcode 15+ / Swift 5.9+. Optional: `brew install mdbtools` (to import `.mdb`/`.accdb`).
+Requirements: macOS 14+, Xcode 15+ / Swift 5.9+. For Access `.mdb`/`.accdb` read/write: `brew install openjdk` then `./scripts/setup_access_bridge.sh` (optional `brew install mdbtools` as a data-only fallback).
 
 ```bash
-swift test                      # 25 tests (core engine)
+swift test                      # 28 tests (core engine + Access round trips)
 ./scripts/build_app.sh release  # produces build/AccessMac.app
 open build/AccessMac.app
 ```
@@ -32,7 +32,7 @@ queries, forms (incl. parent/child subform), a report, a macro and a script.
 | Reports | Grouping, sorting, aggregates, conditional formatting, page numbers/date, pagination, PDF export, print preview, printing |
 | Automation | Visual macro builder (If/Else, Loop, error handling, SQL, import/export, open form/report…) |
 | Scripting | JavaScript (JavaScriptCore), no file/network APIs, permission-gated, user consent every run |
-| Import/Export | CSV, TSV, XLSX, JSON, SQLite (schema + relationships preserved) with preview, type detection, append/new-table; MDB/ACCDB **read-only** via mdbtools |
+| Import/Export | CSV, TSV, XLSX, JSON, SQLite (schema + relationships preserved) with preview, type detection, append/new-table; Microsoft Access `.mdb`/`.accdb` import (schema, data, keys, indexes, relationships) and **export to a new `.accdb`/`.mdb`** via Jackcess — see STATUS.md for limits |
 | Tools | Backup/restore (verified), compact & repair, integrity check, index manager, duplicate finder, find & replace, documenter, dependencies, statistics, query performance analyzer |
 
 ## Project layout

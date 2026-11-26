@@ -4,7 +4,7 @@
 * **Swift + SwiftUI, AppKit where needed.** The datasheet grid, code editor and PDF preview are AppKit (`NSTableView`, `NSTextView`, `PDFView`) because SwiftUI cannot deliver Access-grade grids/editing performance. Ribbon, navigation pane, designers and dialogs are SwiftUI.
 * **SQLite via the system `libsqlite3`** through a ~150-line wrapper (`SQLiteDB`) instead of GRDB. Rationale: zero third-party dependencies, offline build, full control of pragmas (WAL, foreign keys), and the app only needs prepared statements, transactions and typed values. GRDB can be swapped in behind `SQLiteDB` if migrations/observation are needed later.
 * **JavaScriptCore** for scripting: built into macOS, no runtime to ship, and a fresh `JSContext` has no file/network/process access, which makes sandboxing straightforward.
-* **mdbtools** (external CLI, optional) for reading Microsoft Access `.mdb`/`.accdb`, isolated in `ImportExport.importAccessFile` so it never affects the native format.
+* **Jackcess** (Java, via `tools/AccessBridge.jar`) for reading and writing Microsoft Access `.mdb`/`.accdb`, isolated in `AccessBridge.swift` so it never affects the native format. The bridge speaks a simple line protocol (JSON schema out, escaped TSV rows out, TSV spec in). **mdbtools** remains as an optional data-only fallback and as an independent reader used in tests.
 * Not Electron. Apple Silicon is built and tested; Intel is expected to work (pure Swift/system frameworks) but has not been built here.
 
 ## Project file format

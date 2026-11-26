@@ -78,8 +78,9 @@ extension AppState {
         case "import.access":
             let p = NSOpenPanel(); p.title = "Import from Access (.mdb / .accdb)"; p.allowedContentTypes = ["mdb", "accdb"].compactMap { UTType(filenameExtension: $0) }
             guard p.runModal() == .OK, let u = p.url, let proj = project else { return }
-            guard ImportExport.mdbToolsAvailable else { info("Reading .mdb/.accdb requires mdbtools:\n\n  brew install mdbtools"); return }
-            do { let n = try ImportExport.importAccessFile(project: proj, url: u); navVersion += 1; info("Imported \(n.count) table(s) from the Access file.\nQueries, forms, reports and VBA are not converted.") } catch { showError(error) }
+            guard AccessBridge.isAvailable || ImportExport.mdbToolsAvailable else { info(AccessBridge.missingReason); return }
+            do { let n = try ImportExport.importAccessFile(project: proj, url: u); navVersion += 1; info("Imported \(n.count) table(s) from the Access file.\n\n" + ImportExport.lastAccessWarnings.joined(separator: "\n"), title: "Access import") } catch { showError(error) }
+        case "export.accdb", "export.mdb": exportAccess(id == "export.mdb" ? "mdb" : "accdb")
         case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.sqlite": exportFormat = id; sheet = .exportDialog(currentTableName() ?? "")
         case "find": if let t = currentTableName() { activeController?.perform?("find") ; _ = t } 
         case "replace": if let t = currentTableName() { sheet = .findReplace(t) } else { info("Open a table first.") }
@@ -179,6 +180,24 @@ extension AppState {
             let parts = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
             if parts.count == 2 { switch parts[0] { case "table": openDoc(.datasheet(parts[1])); case "design": openDoc(.tableDesign(parts[1])); case "query": openDoc(.query(parts[1])); case "form": openDoc(.form(parts[1])); case "formdesign": openDoc(.formDesign(parts[1])); case "report": openDoc(.report(parts[1])); case "macro": openDoc(.macro(parts[1])); default: break } }
             else if a[i + 1] == "relationships" { openDoc(.relationships) }
+        }
+    }
+}
+
+extension AppState {
+    /// Writes the whole project to a NEW Access file (tables, data, keys, indexes, relationships). Queries/forms/reports stay in the .macdb.
+    func exportAccess(_ ext: String) {
+        guard let p = project else { return }
+        guard AccessBridge.isAvailable else { info(AccessBridge.missingReason, title: "Export to Access"); return }
+        let s = NSSavePanel(); s.title = "Export to Access"; s.nameFieldStringValue = p.url.deletingPathExtension().lastPathComponent + "." + ext
+        guard s.runModal() == .OK, var u = s.url else { return }
+        if u.pathExtension.lowercased() != ext { u.deletePathExtension(); u.appendPathExtension(ext) }
+        statusText = "Exporting to Access…"
+        DispatchQueue.global().async {
+            do {
+                try AccessBridge.export(project: p, to: u)
+                DispatchQueue.main.async { self.statusText = "Exported \(u.lastPathComponent)"; self.info("Exported tables, data, keys, indexes and relationships to \(u.lastPathComponent).\n\nQueries, forms, reports, macros and scripts stay in your .macdb project — Access can't store them in this format.", title: "Export to Access") }
+            } catch { DispatchQueue.main.async { self.statusText = "Export failed"; self.showError(error, title: "Export to Access failed") } }
         }
     }
 }

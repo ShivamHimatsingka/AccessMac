@@ -12,11 +12,11 @@ Milestones from the original brief and where they stand (details in STATUS.md).
 | 6 | Report designer + PDF | Done for table-style grouped reports; no free-form band designer, no charts yet |
 | 7 | Macros | Done |
 | 8 | Scripting | Done (JS). No execution timeout/cancel yet |
-| 9 | Import/export + DB tools | Done; Access import untested on real files |
-| 10 | Testing, polish, packaging | Partial: 25 core tests, app bundle script. No UI test suite, no notarization, no universal binary, no visual-diff tooling |
+| 9 | Import/export + DB tools | Done; Access read+write via Jackcess verified by round-trip tests, not yet in real Access |
+| 10 | Testing, polish, packaging | Partial: 28 tests, app bundle script. No UI test suite, no notarization, no universal binary, no visual-diff tooling |
 
 ## Next up
-1. Obtain real `.accdb`/`.mdb` fixtures; test and harden the mdbtools importer (types, relationships, memo/OLE columns).
+1. Verify written files open in real Microsoft Access; obtain real-world `.accdb`/`.mdb` fixtures and harden import (system/linked tables, composite keys, attachments, validation rules/defaults).
 2. Visual-fidelity pass against reference screenshots (spacing, icon set, ribbon metrics, dialog layouts) with a screenshot-diff harness. A `--snapshot <png>` launch option already renders the app window to PNG for this.
 3. Report designer with free-form bands/controls and charts.
 4. UI automation tests (datasheet editing, designers).

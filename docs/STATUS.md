@@ -1,13 +1,18 @@
 # Status — what is real, what is approximate, what is missing
 
-Last updated at the end of the first development session. Verified = covered by automated tests (`swift test`, 25 tests, all passing)
+Last updated at the end of the first development session. Verified = covered by automated tests (`swift test`, 28 tests, all passing)
 or by rendering the running app to PNG and inspecting it.
 
-## Microsoft Access file compatibility  ⚠️
-The brief asks the app to read **and write** Access files. **That is not achieved.**
-* **Reading `.mdb`/`.accdb`:** implemented as a *conversion import* of **table data only**, by shelling out to `mdbtools` (`brew install mdbtools`). Types are re-detected from the data (not from Access's schema); relationships, queries, forms, reports, macros and VBA are **not** imported. **This has never been run against a real Access file** — none was available on the machine and a public fixture could not be fetched. Only the failure path (invalid file → clean error, project untouched) is tested. Treat it as unverified.
-* **Writing `.mdb`/`.accdb`:** **not implemented.** The Jet/ACE formats are proprietary and undocumented; no maintained open-source writer exists (mdbtools is essentially read-only). Realistic options: export to CSV/XLSX/SQLite and import into Access, or go through an ODBC/ACE driver on Windows. The native format is `.macdb` (SQLite).
-* Microsoft Access is not installed here, so REA (reverse-engineering tool) had nothing to analyse; no proprietary format work was attempted.
+## Microsoft Access file compatibility
+Implemented through the **Access bridge** (`tools/src/AccessBridge.java`, a small CLI over the open-source **Jackcess** library, Apache-2.0) driven from Swift (`AccessBridge.swift`). It needs a Java runtime (`brew install openjdk`) and the jar (`scripts/setup_access_bridge.sh`, which downloads Jackcess from Maven Central; the jars are not committed). `build_app.sh` bundles it into the `.app`.
+
+**Reads** `.mdb` and `.accdb`: tables, column types, primary keys, AutoNumber, required flags, secondary/unique indexes, relationships (integrity + cascade flags) and all rows. Result is a new native `.macdb` project; the Access file is never modified.
+**Writes** a *new* `.accdb` (Access 2016 format) or `.mdb` (Access 2000 format) from a project: tables, data, keys, AutoNumber, indexes, relationships. There is no in-place editing of an existing Access file.
+
+Verified by tests (`testAccessAccdbRoundTrip`, `testAccessMdbRoundTrip`, `testAccessExportFailureLeavesNoFile`): export the multi-table sample → check an *independent* reader (mdbtools) lists the same tables and row counts → import back → compare table/row counts, field types, keys, values (text with newlines/tabs, dates, currency, booleans, nulls), relationships and cascade flags, enforced integrity after import, and AutoNumber continuation.
+
+**Not verified:** opening the written files in real Microsoft Access (not installed here). Jackcess is a widely used library that targets Access compatibility, and mdbtools reads our output, but treat Access opening as untested. Importing *real-world* Access files (as opposed to files we wrote) is also untested — none was available; expect edge cases (system tables, linked tables, multi-value/attachment fields, composite keys).
+**Limits:** queries, forms, reports, macros and VBA are neither read nor written (different object model; they stay in `.macdb`). Multi-column relationships are skipped with a warning on import. Validation rules, default values, descriptions and display formats are not carried (different expression language). Decimal exports as Double; Big Integer as Numeric(28,0); Attachment as OLE; Calculated fields are omitted. Without a JDK the app falls back to mdbtools for data-only import and cannot export to Access.
 
 ## Visual fidelity ⚠️
 Layout and workflow follow Access (maroon title bar + Quick Access toolbar, File + tabs ribbon with contextual tabs, grouped ribbon commands with large/small buttons, Navigation Pane with categories and search, tabbed documents, datasheet with row selectors and `✱` new row, record navigator, status bar with view buttons, Table/Query/Form/Report/Relationship designers).
@@ -32,5 +37,6 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * The preview PDF pane did not appear in my window snapshot (the snapshot method doesn't capture PDFKit layers); PDF generation itself is tested.
 
 ## Design deviations
+* Access file support depends on an external Java runtime (not bundled).
 * SQLite wrapper instead of GRDB (see ARCHITECTURE.md).
 * Project is a single SQLite file, not a directory package.

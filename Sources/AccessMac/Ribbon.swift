@@ -96,10 +96,10 @@ struct RibbonView: View {
             return [
                 RGroup(title: "Import", cols: [.large(RItem("import.menu", "Import File", "square.and.arrow.down.on.square", menu: [
                     RItem("import.csv", "Text / CSV File", "doc.plaintext"), RItem("import.tsv", "Tab-Separated File", "doc.plaintext"), RItem("import.xlsx", "Excel Workbook", "tablecells"),
-                    RItem("import.json", "JSON File", "curlybraces"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access (.mdb / .accdb) — read only", "externaldrive")]))]),
+                    RItem("import.json", "JSON File", "curlybraces"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access Database (.mdb / .accdb)", "externaldrive")]))]),
                 RGroup(title: "Export", cols: [.large(RItem("export.menu", "Export", "square.and.arrow.up.on.square", menu: [
                     RItem("export.csv", "Text / CSV File", "doc.plaintext"), RItem("export.tsv", "Tab-Separated File", "doc.plaintext"), RItem("export.xlsx", "Excel Workbook", "tablecells"),
-                    RItem("export.json", "JSON File", "curlybraces"), RItem("export.pdf", "PDF (active report)", "doc.richtext"), RItem("export.sqlite", "SQLite Database", "cylinder")]))]),
+                    RItem("export.json", "JSON File", "curlybraces"), RItem("export.accdb", "Access Database (.accdb)", "externaldrive"), RItem("export.mdb", "Access 2000 Database (.mdb)", "externaldrive"), RItem("export.pdf", "PDF (active report)", "doc.richtext"), RItem("export.sqlite", "SQLite Database", "cylinder")]))]),
             ]
         case "Database Tools":
             return [

@@ -85,19 +85,19 @@ final class AppState: ObservableObject, MacroHost {
     }
     /// Microsoft Access files are READ via the mdbtools-based compatibility subsystem and converted into a new native project.
     func openAccessFile(_ url: URL) {
-        guard ImportExport.mdbToolsAvailable else {
-            alert = .init(title: "mdbtools required", message: "Reading .mdb/.accdb files requires mdbtools.\n\nInstall it with:  brew install mdbtools"); return }
+        guard AccessBridge.isAvailable || ImportExport.mdbToolsAvailable else { alert = .init(title: "Access support not installed", message: AccessBridge.missingReason); return }
         let dest = url.deletingPathExtension().appendingPathExtension("macdb")
-        let p = NSSavePanel(); p.title = "Import Access database as…"; p.nameFieldStringValue = dest.lastPathComponent
+        let p = NSSavePanel(); p.title = "Convert Access database to…"; p.message = "The Access file is not modified. A native project is created from its tables, data, keys, indexes and relationships."; p.nameFieldStringValue = dest.lastPathComponent
         guard p.runModal() == .OK, let out = p.url else { return }
         do {
             try? FileManager.default.removeItem(at: out)
             let proj = try Project(url: out)
             let names = try ImportExport.importAccessFile(project: proj, url: url)
             proj.db.close(); open(url: out)
-            info("Imported \(names.count) table(s) from \(url.lastPathComponent).\n\nNote: tables and data are imported. Queries, forms, reports, macros and VBA stored in the Access file are not converted. Writing back to .accdb/.mdb is not supported.", title: "Access import")
-        } catch { showError(error, title: "Access import failed") }
+            info("Imported \(names.count) table(s) from \(url.lastPathComponent).\n\n" + ImportExport.lastAccessWarnings.joined(separator: "\n") + "\n\nUse Database ▸ Export ▸ Access to write changes back to a new .accdb/.mdb.", title: "Access import")
+        } catch { try? FileManager.default.removeItem(at: out); showError(error, title: "Access import failed") }
     }
+
     func closeDatabase() { tabs = []; activeTab = nil; project = nil; controllers = [:]; NSApp.mainWindow?.title = "Access Alternative" }
 
     private var recentKey: String { "recentDatabases" }

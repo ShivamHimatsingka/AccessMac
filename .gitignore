@@ -2,3 +2,6 @@
 *.xcodeproj
 .DS_Store
 build/
+tools/lib/
+tools/build/
+tools/AccessBridge.jar

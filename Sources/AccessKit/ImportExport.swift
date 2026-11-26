@@ -246,7 +246,15 @@ public enum ImportExport {
     public static var mdbToolsAvailable: Bool { mdbBin("mdb-tables") != nil }
     static func mdbBin(_ n: String) -> String? { ["/opt/homebrew/bin/", "/usr/local/bin/", "/usr/bin/"].map { $0 + n }.first { FileManager.default.isExecutableFile(atPath: $0) } }
 
+    /// Warnings from the most recent Access import (e.g. skipped relationships, unconverted objects).
+    public static var lastAccessWarnings: [String] = []
+
     public static func importAccessFile(project: Project, url: URL) throws -> [String] {
+        lastAccessWarnings = []
+        if AccessBridge.isAvailable {
+            let r = try AccessBridge.importFile(project: project, url: url); lastAccessWarnings = r.warnings; return r.tables
+        }
+        lastAccessWarnings = ["Imported with mdbtools (data only, types re-detected). Install a JDK for full schema/relationship import: brew install openjdk"]
         guard let tables = mdbBin("mdb-tables"), let export = mdbBin("mdb-export") else {
             throw DBError("Reading .mdb/.accdb needs mdbtools. Install with: brew install mdbtools")
         }

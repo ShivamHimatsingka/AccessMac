@@ -342,4 +342,67 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try DatabaseTools(project: p).integrityCheck(), ["ok"])
         XCTAssertEqual(ObjectKind.query.singular, "Query")
     }
+
+    // MARK: Microsoft Access (.accdb / .mdb) read + write via the Jackcess bridge
+    func accessRoundTrip(ext: String) throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let src = try SampleDatabase.create(at: dir.appendingPathComponent("src.macdb"), customers: 25, orders: 120)
+        try src.db.execute("UPDATE Customers SET Notes = 'Line1\nLine2\ttab' WHERE CustomerID = 3")   // newline/tab escaping
+        let file = dir.appendingPathComponent("out.\(ext)")
+        try AccessBridge.export(project: src, to: file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+
+        // Independent validation: a different implementation (mdbtools) must also recognise the file as Access.
+        if ImportExport.mdbToolsAvailable {
+            let t = String(data: try ImportExport.shellData(ImportExport.mdbBin("mdb-tables")!, ["-1", file.path]), encoding: .utf8)!
+            XCTAssertEqual(Set(t.split(separator: "\n").map(String.init)), ["Customers", "Products", "Orders", "OrderDetails"])
+            let csv = String(data: try ImportExport.shellData(ImportExport.mdbBin("mdb-export")!, [file.path, "Products"]), encoding: .utf8)!
+            XCTAssertEqual(CSV.parse(csv).count, 25)   // header + 24 products
+        }
+
+        let dst = try newProject("back-\(ext).macdb")
+        let r = try AccessBridge.importFile(project: dst, url: file)
+        XCTAssertEqual(Set(r.tables), Set(try src.tableNames()))
+        for t in try src.tableNames() {
+            XCTAssertEqual(try dst.db.scalar("SELECT COUNT(*) FROM \(t)").intValue, try src.db.scalar("SELECT COUNT(*) FROM \(t)").intValue, t)
+        }
+        // schema fidelity
+        let oc = try dst.loadTable("Orders"), cu = try dst.loadTable("Customers")
+        XCTAssertTrue(oc.fields.first { $0.name == "OrderID" }!.isPrimaryKey)
+        XCTAssertEqual(oc.fields.first { $0.name == "OrderID" }!.type, .autoNumber)
+        XCTAssertEqual(oc.fields.first { $0.name == "OrderDate" }!.type, .dateTime)
+        XCTAssertEqual(oc.fields.first { $0.name == "Shipped" }!.type, .boolean)
+        XCTAssertEqual(try dst.loadTable("Products").fields.first { $0.name == "UnitPrice" }!.type, .currency)
+        XCTAssertEqual(cu.fields.first { $0.name == "Notes" }!.type, .longText)
+        XCTAssertEqual(cu.fields.first { $0.name == "Email" }!.type, .hyperlink)
+        // values
+        XCTAssertEqual(try dst.db.scalar("SELECT Notes FROM Customers WHERE CustomerID=3").description, "Line1\nLine2\ttab")
+        XCTAssertEqual(try dst.db.scalar("SELECT Company FROM Customers WHERE CustomerID=7").description, "Company 7 Ltd")
+        XCTAssertEqual(try dst.db.scalar("SELECT OrderDate FROM Orders WHERE OrderID=1").description, try src.db.scalar("SELECT OrderDate FROM Orders WHERE OrderID=1").description.prefix(10) + " 00:00:00")
+        XCTAssertEqual(try dst.db.scalar("SELECT ROUND(SUM(UnitPrice),2) FROM Products").doubleValue, try src.db.scalar("SELECT ROUND(SUM(UnitPrice),2) FROM Products").doubleValue)
+        XCTAssertEqual(try dst.db.scalar("SELECT SUM(Active) FROM Customers").intValue, try src.db.scalar("SELECT SUM(Active) FROM Customers").intValue)
+        XCTAssertEqual(try dst.db.scalar("SELECT COUNT(*) FROM Customers WHERE Contact IS NULL").intValue, 0)
+        // relationships incl. integrity + cascade flags
+        let rels = try dst.relationships()
+        XCTAssertEqual(rels.count, 3)
+        let od = rels.first { $0.childTable == "OrderDetails" && $0.parentTable == "Orders" }!
+        XCTAssertTrue(od.enforceIntegrity); XCTAssertTrue(od.cascadeDelete); XCTAssertTrue(od.cascadeUpdate)
+        XCTAssertThrowsError(try dst.db.execute("INSERT INTO Orders(CustomerID) VALUES(9999)"))      // enforced after import
+        XCTAssertEqual(try DatabaseTools(project: dst).integrityCheck(), ["ok"])
+        // new rows continue the AutoNumber sequence
+        try dst.db.execute("INSERT INTO Orders(CustomerID) VALUES(1)")
+        XCTAssertEqual(try dst.db.scalar("SELECT MAX(OrderID) FROM Orders").intValue, 121)
+    }
+    func testAccessAccdbRoundTrip() throws { try accessRoundTrip(ext: "accdb") }
+    func testAccessMdbRoundTrip() throws { try accessRoundTrip(ext: "mdb") }
+
+    func testAccessExportFailureLeavesNoFile() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let p = try newProject()
+        try p.createTable(TableDef(name: "Bad", fields: [FieldDef(name: "has.dot!", type: .shortText)]))   // illegal Access column name
+        let f = dir.appendingPathComponent("bad.accdb")
+        XCTAssertThrowsError(try AccessBridge.export(project: p, to: f)) { XCTAssertFalse("\($0)".contains("TblSpec"), "bridge packaging error: \($0)"); XCTAssertFalse("\($0)".contains("couldn’t be")) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: f.path))
+        XCTAssertThrowsError(try AccessBridge.export(project: p, to: dir.appendingPathComponent("x.txt")))
+    }
 }
