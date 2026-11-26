@@ -649,4 +649,42 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(r.rows.map { $0.map(\.description) }, [["East", "350", "2"]])
         XCTAssertEqual(QueryRunner(project: p).validate("SELECT IIf([Amount Due] > 90, 'big', 'small') FROM Sales"), nil)
     }
+
+    func testAccessDDL() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accddl-\(UUID().uuidString).sqlite"))
+        let r = QueryRunner(project: p)
+        func exec(_ sql: String) throws -> String { try r.execute(sql: sql).rows.first?.first?.description ?? "" }
+        _ = try exec("CREATE TABLE Clients (ClientID COUNTER PRIMARY KEY, [Full Name] TEXT(80) NOT NULL, Notes MEMO, Balance CURRENCY, Joined DATETIME, Active YESNO)")
+        var t = try p.loadTable("Clients")
+        XCTAssertEqual(t.fields.map(\.type), [.autoNumber, .shortText, .longText, .currency, .dateTime, .boolean])
+        XCTAssertEqual(t.fields[1].name, "Full Name"); XCTAssertEqual(t.fields[1].maxLength, 80); XCTAssertTrue(t.fields[1].required); XCTAssertTrue(t.fields[0].isPrimaryKey)
+        _ = try exec("CREATE TABLE Invoices (InvID LONG, ClientID LONG, Amount DOUBLE, CONSTRAINT pk PRIMARY KEY (InvID), CONSTRAINT fk FOREIGN KEY (ClientID) REFERENCES Clients (ClientID))")
+        XCTAssertEqual(try p.relationships().count, 1)
+        XCTAssertEqual(try p.loadTable("Invoices").primaryKeys.map(\.name), ["InvID"])
+        _ = try exec("ALTER TABLE Clients ADD COLUMN Region TEXT(20), Rating SINGLE")
+        t = try p.loadTable("Clients"); XCTAssertEqual(t.fields.suffix(2).map(\.name), ["Region", "Rating"])
+        _ = try exec("ALTER TABLE Clients ALTER COLUMN Rating DOUBLE"); XCTAssertEqual(try p.loadTable("Clients").fields.last?.type, .double)
+        _ = try exec("ALTER TABLE Clients DROP COLUMN Region"); XCTAssertFalse(try p.loadTable("Clients").fields.contains { $0.name == "Region" })
+        _ = try exec("CREATE UNIQUE INDEX ixName ON Clients ([Full Name])")
+        XCTAssertThrowsError(try exec("CREATE TABLE Clients (A TEXT)"))
+        XCTAssertThrowsError(try exec("CREATE TABLE Bad (A NOSUCHTYPE)"))
+        try p.db.execute("INSERT INTO Clients([Full Name]) VALUES ('A')")
+        XCTAssertThrowsError(try p.db.execute("INSERT INTO Clients([Full Name]) VALUES ('A')"))     // the unique index is enforced
+        _ = try exec("DROP TABLE Invoices"); XCTAssertFalse(try p.tableNames().contains("Invoices"))
+    }
+    func testAccessCrosstabSQL() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acctx-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Sales", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Region", type: .shortText), FieldDef(name: "Quarter", type: .shortText), FieldDef(name: "Amount", type: .currency)]))
+        try p.db.execute("INSERT INTO Sales(Region,Quarter,Amount) VALUES ('East','Q1',100),('East','Q2',50),('East','Q1',25),('West','Q2',70),('West','Q3',10)")
+        let r = QueryRunner(project: p)
+        var res = try r.execute(sql: "TRANSFORM Sum([Amount]) AS Total SELECT [Region] FROM Sales GROUP BY [Region] ORDER BY [Region] PIVOT [Quarter]")
+        XCTAssertEqual(res.columns, ["Region", "Q1", "Q2", "Q3"])
+        XCTAssertEqual(res.rows.map { $0.map(\.description) }, [["East", "125", "50", ""], ["West", "", "70", "10"]])
+        res = try r.execute(sql: "TRANSFORM Count(*) SELECT Region FROM Sales GROUP BY Region PIVOT Quarter IN ('Q1','Q2')")
+        XCTAssertEqual(res.columns, ["Region", "Q1", "Q2"]); XCTAssertEqual(res.rows[0].map(\.description), ["East", "2", "1"])
+        // through a saved QueryDef with a parameter
+        var q = QueryDef(); q.rawSQL = "TRANSFORM Sum(Amount) SELECT Region FROM Sales WHERE Amount >= [Min] GROUP BY Region PIVOT Quarter"
+        let rr = try r.run(q, parameters: ["Min": "50"]); XCTAssertEqual(rr.columns, ["Region", "Q1", "Q2"])
+        XCTAssertNil(r.validate("TRANSFORM Sum(Amount) SELECT Region FROM Sales GROUP BY Region PIVOT Quarter"))
+    }
 }

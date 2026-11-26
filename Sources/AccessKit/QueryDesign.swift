@@ -198,8 +198,38 @@ public final class QueryRunner {
     public let project: Project
     public init(project: Project) { self.project = project }
 
+    /// Data-definition and TRANSFORM/PIVOT statements are handled before dialect translation.
+    private func special(_ raw: String, _ parameters: [String: String]) throws -> QueryResult? {
+        if AccessDDL.isDDL(raw) { let m = try AccessDDL.run(raw, project: project); return QueryResult(columns: ["Result"], rows: [[.text(m)]]) }
+        if AccessCrosstab.isCrosstab(raw) { return try runCrosstab(raw, parameters) }
+        return nil
+    }
+
+    func runCrosstab(_ raw: String, _ parameters: [String: String]) throws -> QueryResult {
+        let parts = try AccessCrosstab.parse(raw)
+        let cols = project.knownColumnNames()
+        func bound(_ sql: String) throws -> (String, [DBValue]) {
+            let t = AccessSQL.translate(sql, knownColumns: cols)
+            return (t.sql, try t.parameters.map { n -> DBValue in
+                guard let v = parameters[n] else { throw DBError("Parameter value required: [\(n)]") }
+                return Double(v) != nil ? .real(Double(v)!) : .text(v) })
+        }
+        var values = parts.inList ?? []
+        if parts.inList == nil {
+            guard let fromR = parts.select.range(of: " FROM ", options: .caseInsensitive) else { throw DBError("The crosstab query needs a FROM clause.") }
+            var fromPart = String(parts.select[fromR.upperBound...])
+            if let g = fromPart.range(of: " GROUP BY", options: .caseInsensitive) { fromPart = String(fromPart[..<g.lowerBound]) }
+            if let o = fromPart.range(of: " ORDER BY", options: .caseInsensitive) { fromPart = String(fromPart[..<o.lowerBound]) }
+            let (sql, params) = try bound("SELECT DISTINCT \(parts.pivot) FROM \(fromPart) ORDER BY 1")
+            values = try project.db.query(sql, params).rows.compactMap { $0.first }.filter { !$0.isNull }.map { $0.description }
+        }
+        let (sql, params) = try bound(AccessCrosstab.expand(parts, values: values))
+        return try execute(sql: sql, params: params.isEmpty ? [] : params, alreadyTranslated: true)
+    }
+
     public func run(_ q: QueryDef, parameters: [String: String] = [:]) throws -> QueryResult {
         var q = q
+        if let raw = q.rawSQL, !raw.isEmpty, let r = try special(raw, parameters) { return r }
         if q.type == .crosstab, q.rawSQL == nil, let c = q.fields.first(where: { $0.crosstab == "Column Heading" }) {
             let r = try project.db.query("SELECT DISTINCT \(quoteIdent(c.table)).\(quoteIdent(c.field)) FROM \(quoteIdent(q.tables.first ?? c.table)) ORDER BY 1")
             q.crosstabColumnValues = r.rows.map { $0[0].description }
@@ -212,9 +242,10 @@ public final class QueryRunner {
         return try execute(sql: sql, params: params)
     }
 
-    public func execute(sql: String, params: [DBValue] = []) throws -> QueryResult {
+    public func execute(sql: String, params: [DBValue] = [], alreadyTranslated: Bool = false) throws -> QueryResult {
         var sql = sql, params = params
-        if params.isEmpty { let t = AccessSQL.translate(sql, knownColumns: project.knownColumnNames()); if t.parameters.isEmpty { sql = t.sql } }   // raw SQL typed in SQL view / Database Tools
+        if !alreadyTranslated, params.isEmpty, let r = try special(sql, [:]) { return r }
+        if !alreadyTranslated, params.isEmpty { let t = AccessSQL.translate(sql, knownColumns: project.knownColumnNames()); if t.parameters.isEmpty { sql = t.sql } }   // raw SQL typed in SQL view / Database Tools
         let r = try project.db.query(sql, params)
         _ = try? project.db.execute("INSERT INTO _mx_history(sql, at) VALUES(?,?)", [.text(sql), .real(Date().timeIntervalSince1970)])
         return r
@@ -224,6 +255,8 @@ public final class QueryRunner {
     }
     /// Validate SQL without executing it (EXPLAIN compiles the statement).
     public func validate(_ sql: String) -> String? {
+        if AccessDDL.isDDL(sql) { return nil }
+        if AccessCrosstab.isCrosstab(sql) { do { _ = try AccessCrosstab.parse(sql); return nil } catch { return (error as? DBError)?.message ?? "\(error)" } }
         do { _ = try project.db.query("EXPLAIN " + AccessSQL.translate(sql, knownColumns: project.knownColumnNames()).sql); return nil } catch { return (error as? DBError)?.message ?? "\(error)" }
     }
     public func explain(_ sql: String) throws -> [String] {
