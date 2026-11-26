@@ -894,4 +894,17 @@ final class AccessKitTests: XCTestCase {
         // startup form / AutoExec settings persist
         p.startupForm = "Main"; XCTAssertEqual(p.startupForm, "Main"); p.startupForm = nil; XCTAssertNil(p.startupForm)
     }
+
+    func testFilterByFormCriteria() throws {
+        let db = try accessDB()
+        func rows(_ c: String) throws -> [String] { try db.query("SELECT Name FROM Emp WHERE \(c) ORDER BY ID").rows.map { $0[0].description } }
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Dept", text: "Sales")), ["Ann Lee", "Cy Dunn"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Name", text: "B*")), ["Bob Ray"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Salary", text: ">45000")), ["Ann Lee"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Dept", text: "\"Ops\" Or \"HR\"")), ["Bob Ray"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Salary", text: "Is Null")), ["Cy Dunn"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Salary", text: "Between 40000 And 60000")), ["Ann Lee", "Bob Ray"])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Hired", text: "1/1/2021")), [])
+        XCTAssertEqual(try rows(AccessSQL.criteria(field: "Active", text: "1")), ["Ann Lee", "Cy Dunn"])
+    }
 }

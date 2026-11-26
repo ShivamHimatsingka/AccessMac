@@ -179,6 +179,9 @@ public enum AccessSQL {
             let u = c.uppercased()
             if c.isEmpty { return c }
             if ops.contains(where: { u.hasPrefix($0) }) { return "\(col) \(c)" }
+            // a bare value (a lone quoted string or number) means "equals"
+            if let q = c.first, q == "\"" || q == "'", c.count >= 2, !c.dropFirst().dropLast().contains(q) || c.dropFirst().dropLast().replacingOccurrences(of: String([q, q]), with: "").contains(q) == false, c.last == q { return "\(col) = \(c)" }
+            if Double(c) != nil { return "\(col) = \(c)" }
             return c
         }
         var out = ""
@@ -255,5 +258,18 @@ public enum AccessSQL {
             i += 1
         }
         return String(c)
+    }
+
+    /// One Filter-By-Form cell: plain text means "equals" (with `*`/`?` meaning LIKE); operators, Like, Between, In, Is Null, And/Or work as in a rule.
+    public static func criteria(field: String, text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespaces); let u = t.uppercased()
+        let col = quoteIdent(field)
+        let isRule = t.hasPrefix("<") || t.hasPrefix(">") || t.hasPrefix("=") || ["LIKE ", "BETWEEN ", "IN ", "IN(", "IS ", "NOT "].contains { u.hasPrefix($0) } || u.contains(" AND ") || u.contains(" OR ")
+        if isRule { return "(" + fieldRule(field: field, rule: t) + ")" }
+        var lit = t; if (lit.hasPrefix("\"") && lit.hasSuffix("\"")) || (lit.hasPrefix("'") && lit.hasSuffix("'")), lit.count >= 2 { lit = String(lit.dropFirst().dropLast()) }
+        if lit.contains("*") || lit.contains("?") { return "\(col) LIKE \(quoteLiteral(lit.replacingOccurrences(of: "*", with: "%").replacingOccurrences(of: "?", with: "_")))" }
+        if let _ = Double(lit) { return "\(col) = \(lit)" }
+        if let d = AccessDates.parse(lit), lit.contains("/") { return "\(col) = \(quoteLiteral(AccessDates.iso(d, includeTime: lit.contains(":"))))" }
+        return "\(col) = \(quoteLiteral(lit))"
     }
 }

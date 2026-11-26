@@ -117,7 +117,7 @@ struct RibbonView: View {
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: viewItems))]),
                 RGroup(title: "Clipboard", cols: [.large(RItem("paste", "Paste", "doc.on.clipboard")), .smalls([RItem("cut", "Cut", "scissors"), RItem("copy", "Copy", "doc.on.doc")])]),
                 RGroup(title: "Sort & Filter", cols: [.smalls([RItem("sort.asc", "Ascending", "arrow.up"), RItem("sort.desc", "Descending", "arrow.down"), RItem("sort.clear", "Remove Sort", "xmark.circle")]),
-                                                      .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3"), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
+                                                      .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.byform", "Filter by Form", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3"), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
                 RGroup(title: "Records", cols: [.large(RItem("record.refresh", "Refresh All", "arrow.clockwise")),
                                                 .smalls([RItem("record.new", "New", "plus.rectangle"), RItem("save", "Save", "square.and.arrow.down"), RItem("record.delete", "Delete", "trash")]),
                                                 .smalls([RItem("record.totals", "Totals", "sum"), RItem("spell", "Spelling", "textformat.abc")])]),

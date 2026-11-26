@@ -31,7 +31,7 @@ final class DatasheetVM: ObservableObject {
     func refreshOnly() { model.reload(); tick += 1 }
     var total: Int { model.count }
 
-    func applyFilter(_ f: String) { model.td.filter = f; filterText = f; model.reload(); tick += 1 }
+    func applyFilter(_ f: String) { model.td.filter = f.isEmpty ? f : AccessSQL.translate(f, bracketsAreColumns: true).sql; filterText = f; model.reload(); tick += 1 }
     func applySearch(_ s: String) { model.td.search = s; model.reload(); tick += 1 }
     func filterBySelection(col: Int, row: Int, op: String) {
         let f = model.td.def.fields[col]; let raw = model.rawText(row, col)
@@ -78,6 +78,7 @@ struct DatasheetBody: View {
     @ObservedObject var vm: DatasheetVM
     let controller: DocController
     @State private var showFilter = false
+    @State private var showFilterForm = false
     @State private var findText = ""
     @State private var showFind = false
 
@@ -101,6 +102,7 @@ struct DatasheetBody: View {
         .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
         .onAppear { wire(); syncSelectedField() }
         .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
+        .sheet(isPresented: $showFilterForm) { FilterByFormSheet(vm: vm, isPresented: $showFilterForm) }
     }
 
     /// Access's Totals row: one cell per column; click a cell to pick Sum / Average / Count / Minimum / Maximum.
@@ -233,6 +235,7 @@ struct DatasheetBody: View {
                 case "sort.clear": vm.model.sortBy(col: 0, ascending: nil); vm.tick += 1
                 case "filter.selection": if vm.selRow >= 0, vm.selRow < vm.total { vm.filterBySelection(col: vm.selCol, row: vm.selRow, op: "=") } else { app.info("Select a cell first.") }
                 case "filter.advanced": showFilter = true
+                case "filter.byform": showFilterForm = true
                 case "filter.toggle": vm.applyFilter("")
                 case "record.new": goto(vm.total)
                 case "record.delete": vm.coord?.deleteSelected()
@@ -306,7 +309,7 @@ struct FilterSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Advanced Filter").font(.headline)
-            Text("Enter a SQL condition (WHERE clause), e.g.  Total > 100 AND Country = 'UK'").font(.caption).foregroundColor(.secondary)
+            Text("Enter a condition, e.g.  [Total] > 100 And [Country] = \"UK\"  or  Like \"A*\"  (Access or SQL syntax)").font(.caption).foregroundColor(.secondary)
             TextEditor(text: $text).font(.system(.body, design: .monospaced)).frame(width: 440, height: 90).border(Theme.ribbonBorder)
             Text("Fields: " + vm.model.td.def.fields.map(\.name).joined(separator: ", ")).font(.caption).foregroundColor(.secondary)
             if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
@@ -319,3 +322,34 @@ struct FilterSheet: View {
     }
 }
 
+
+
+/// Filter by Form: type criteria under the fields; all filled-in cells must match (Access: `>5`, `Like "A*"`, `"UK" Or "US"`, Is Null …).
+struct FilterByFormSheet: View {
+    @ObservedObject var vm: DatasheetVM
+    @Binding var isPresented: Bool
+    @State private var values: [String: String] = [:]
+    @State private var error = ""
+    var fields: [FieldDef] { vm.model.td.def.fields.filter { $0.type != .blob && $0.type != .attachment } }
+    func build() -> String {
+        fields.compactMap { f in let t = (values[f.name] ?? "").trimmingCharacters(in: .whitespaces); return t.isEmpty ? nil : AccessSQL.criteria(field: f.name, text: t) }.joined(separator: " AND ")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Filter by Form").font(.headline)
+            Text("Type a value or criteria under any field. Examples: Canada   >100   Like \"A*\"   Between 1 And 5   Is Null").font(.caption).foregroundColor(.secondary)
+            ScrollView { VStack(spacing: 4) {
+                ForEach(fields, id: \.name) { f in
+                    HStack { Text(f.name).font(.system(size: 12)).frame(width: 130, alignment: .trailing)
+                        TextField("", text: Binding(get: { values[f.name] ?? "" }, set: { values[f.name] = $0 })).textFieldStyle(.roundedBorder) }
+                }
+            } }.frame(width: 420, height: 240)
+            if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
+            HStack { Button("Clear") { values = [:] }; Spacer(); Button("Cancel") { isPresented = false }
+                Button("Apply Filter") {
+                    vm.applyFilter(build())
+                    if (try? vm.model.td.count()) == nil { error = "That criteria is not valid for these fields."; vm.applyFilter("") } else { isPresented = false }
+                }.keyboardShortcut(.defaultAction) }
+        }.padding(14)
+    }
+}
