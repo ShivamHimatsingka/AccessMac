@@ -272,16 +272,16 @@ struct RibbonButton: View {
     var body: some View {
         let content = Group {
             if iconOnly {
-                Image(systemName: item.icon).font(.system(size: 15, weight: .light)).frame(width: 28, height: 28)
+                AccessIcon(name: item.icon, size: 18).frame(width: 28, height: 28)
             } else if large {
                 VStack(spacing: 3) {
-                    Image(systemName: item.icon).font(.system(size: 26, weight: .ultraLight)).frame(height: 34)
+                    AccessIcon(name: item.icon, size: 32).frame(height: 34)
                     Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).frame(width: 64)
                     if item.menu != nil { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
                 }.frame(minWidth: 62).padding(.vertical, 3).padding(.horizontal, 4)
             } else {
                 HStack(spacing: 6) {
-                    Image(systemName: item.icon).font(.system(size: 13, weight: .light)).frame(width: 18)
+                    AccessIcon(name: item.icon, size: 16).frame(width: 18)
                     Text(item.title).font(.system(size: 12)).lineLimit(1)
                     Spacer(minLength: 0)
                     if item.menu != nil { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }

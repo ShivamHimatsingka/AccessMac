@@ -81,7 +81,7 @@ struct QuickAccessBar: View {
         .frame(height: 40).background(Theme.chrome)
     }
     func qbtn(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 26, height: 24) }.buttonStyle(.plain).help(help)
+        Button(action: action) { AccessIcon(name: icon, size: 15).frame(width: 26, height: 24) }.buttonStyle(.plain).help(help)
     }
 }
 
@@ -94,7 +94,7 @@ struct DocTabBar: View {
                 ForEach(app.tabs) { t in
                     let sel = app.activeTab == t.id
                     HStack(spacing: 6) {
-                        Image(systemName: t.icon).font(.system(size: 11)).foregroundColor(t.color)
+                        AccessIcon(name: t.icon, size: 15)
                         Text(t.title).font(.system(size: 12)).foregroundColor(Theme.text)
                         Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel).frame(width: 14, height: 14)
                             .contentShape(Rectangle()).onTapGesture { app.close(t.id) }

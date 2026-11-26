@@ -51,8 +51,8 @@ struct NavPane: View {
             let key = "rel/\(t.name)"
             HStack(spacing: 4) {
                 Image(systemName: collapsed.contains(key) ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).frame(width: 10)
-                Image(systemName: objectIcon(.table).0).font(.system(size: 11)).foregroundColor(objectIcon(.table).1)
-                Text(t.name).font(.system(size: 12, weight: .semibold)); Spacer()
+                AccessIcon(name: objectIcon(.table).0, size: 15)
+                Text(t.name).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text); Spacer()
             }.padding(.horizontal, 8).frame(height: 24).background(Theme.navHeader).contentShape(Rectangle())
             .onTapGesture { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
             if !collapsed.contains(key) { row(t, indent: 22); ForEach(related, id: \.name) { row($0, indent: 22) } }
@@ -64,8 +64,8 @@ struct NavPane: View {
         let isCollapsed = collapsed.contains(kind.rawValue)
         HStack(spacing: 4) {
             Image(systemName: isCollapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).frame(width: 10)
-            Image(systemName: objectIcon(kind).0).font(.system(size: 11)).foregroundColor(objectIcon(kind).1)
-            Text(kind.rawValue).font(.system(size: 12, weight: .semibold))
+            AccessIcon(name: objectIcon(kind).0, size: 15)
+            Text(kind.rawValue).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
             Spacer()
         }
         .padding(.horizontal, 8).frame(height: 24).background(Theme.navHeader).contentShape(Rectangle())
@@ -77,7 +77,7 @@ struct NavPane: View {
             ForEach(folders, id: \.self) { f in
                 let key = "\(kind.rawValue)/\(f)"
                 HStack(spacing: 4) {
-                    Image(systemName: collapsed.contains(key) ? "folder" : "folder.fill").font(.system(size: 11)).foregroundColor(.orange)
+                    AccessIcon(name: "folder", size: 15)
                     Text(f).font(.system(size: 12))
                     Spacer()
                 }.padding(.leading, 18).frame(height: 20).contentShape(Rectangle())
@@ -103,8 +103,8 @@ struct NavPane: View {
     func row(_ o: DBObject, indent: CGFloat) -> some View {
         let sel = selected == "\(o.kind.rawValue)|\(o.name)"
         return HStack(spacing: 5) {
-            Image(systemName: objectIcon(o.kind).0).font(.system(size: 11)).foregroundColor(objectIcon(o.kind).1).frame(width: 16)
-            Text(o.name).font(.system(size: 12)).lineLimit(1)
+            AccessIcon(name: objectIcon(o.kind).0, size: 15).frame(width: 16)
+            Text(o.name).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1)
             Spacer()
         }
         .padding(.leading, indent).padding(.trailing, 6).frame(height: 21)
