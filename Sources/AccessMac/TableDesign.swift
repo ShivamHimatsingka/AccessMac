@@ -133,6 +133,14 @@ struct TableDesignView: View {
                 case "design.up": if let i = selIndex, i > 0 { rows.swapAt(i, i - 1); dirty = true }
                 case "design.down": if let i = selIndex, i < rows.count - 1 { rows.swapAt(i, i + 1); dirty = true }
                 case "design.indexes": app.sheet = .indexes(table)
+                case "design.test":
+                    guard let p = app.project else { return }
+                    var lines: [String] = []
+                    for r in rows where !r.f.validationRule.isEmpty && r.orig != nil && r.f.type != .calculated {
+                        let n = (try? p.db.scalar("SELECT COUNT(*) FROM \(quoteIdent(table)) WHERE \(quoteIdent(r.f.name)) IS NOT NULL AND NOT (\(r.f.validationRule))").intValue) ?? -1
+                        lines.append(n < 0 ? "• \(r.f.name): the rule \"\(r.f.validationRule)\" is not valid SQL" : (n == 0 ? "• \(r.f.name): all records satisfy \"\(r.f.validationRule)\"" : "• \(r.f.name): \(n) record(s) violate \"\(r.f.validationRule)\""))
+                    }
+                    app.info(lines.isEmpty ? "No field validation rules are defined in this table." : "Validation rule test results:\n\n" + lines.joined(separator: "\n"), title: "Test Validation Rules")
                 default: break
                 }
             }

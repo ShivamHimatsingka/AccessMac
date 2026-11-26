@@ -196,14 +196,21 @@ struct RibbonView: View {
         case "Table Design":
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.datasheet", "Datasheet View", "tablecells"))]),
-                RGroup(title: "Tools", cols: [.large(RItem("design.pk", "Primary Key", "key")), .smalls([RItem("design.insert", "Insert Rows", "plus.rectangle.on.rectangle"), RItem("design.delete", "Delete Rows", "minus.rectangle"), RItem("design.up", "Move Up", "arrow.up")]), .smalls([RItem("save", "Save", "square.and.arrow.down"), RItem("design.indexes", "Indexes", "list.number"), RItem("design.down", "Move Down", "arrow.down")])]),
+                RGroup(title: "Tools", cols: [.large(RItem("design.pk", "Primary Key", "key")), .large(RItem("design.test", "Test Validation Rules", "checkmark.shield")),
+                                              .smalls([RItem("design.insert", "Insert Rows", "plus.rectangle.on.rectangle"), RItem("design.delete", "Delete Rows", "minus.rectangle"), RItem("design.up", "Move Up", "arrow.up")]),
+                                              .smalls([RItem("save", "Save", "square.and.arrow.down"), RItem("design.indexes", "Indexes", "list.number"), RItem("design.down", "Move Down", "arrow.down")])]),
+                RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
             ]
         case "Query Design":
             let types: [(QueryType, String)] = [(.select, "magnifyingglass"), (.makeTable, "tablecells.badge.ellipsis"), (.append, "plus.rectangle.on.rectangle"), (.update, "pencil.line"), (.crosstab, "tablecells"), (.delete, "trash")]
             return [
                 RGroup(title: "Results", cols: [.large(RItem("run", "Run", "play.fill")), .large(RItem("query.viewmenu", "View", "rectangle.split.3x1", menu: [RItem("query.design", "Design View", "ruler"), RItem("query.sql", "SQL View", "chevron.left.forwardslash.chevron.right"), RItem("query.datasheet", "Datasheet View", "tablecells")]))]),
-                RGroup(title: "Query Type", cols: [.smalls(types.prefix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) }), .smalls(types.suffix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) })]),
-                RGroup(title: "Query Setup", cols: [.large(RItem("query.addtable", "Add Tables", "plus.square.on.square")), .smalls([RItem("query.totals", "Totals", "sum"), RItem("query.distinct", "Unique Values", "line.3.horizontal.decrease"), RItem("query.params", "Parameters", "brackets")])]),
+                RGroup(title: "Query Type", cols: [.smalls(types.prefix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) }), .smalls(types.suffix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) }),
+                                                   .smalls([RItem("query.union", "Union", "rectangle.on.rectangle"), RItem("query.ddl", "Data Definition", "doc.text")])]),
+                RGroup(title: "Query Setup", cols: [.large(RItem("query.addtable", "Add Tables", "plus.square.on.square")),
+                                                    .smalls([RItem("query.inscol", "Insert Columns", "plus.rectangle"), RItem("query.delcol", "Delete Columns", "minus.rectangle"),
+                                                             RItem("query.return", "Return: \(app.activeController?.queryTop ?? 0 == 0 ? "All" : String(app.activeController?.queryTop ?? 0))", "line.3.horizontal.decrease", menu: [0, 5, 25, 100].map { RItem("query.top:\($0)", $0 == 0 ? "All" : "\($0)", "number") })])]),
+                RGroup(title: "Show/Hide", cols: [.large(RItem("query.totals", "Totals", "sum")), .large(RItem("query.params", "Parameters", "brackets")), .smalls([RItem("query.distinct", "Unique Values", "line.3.horizontal.decrease"), RItem("query.tablenames", "Table Names", "list.bullet.rectangle")])]),
                 RGroup(title: "Save", cols: [.large(RItem("save", "Save", "square.and.arrow.down"))]),
             ]
         case "Form Design", "Report Design":

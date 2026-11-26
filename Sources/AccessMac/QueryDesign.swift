@@ -18,6 +18,7 @@ struct QueryDocView: View {
     @State private var selectedCol: UUID?
     @State private var positions: [String: CGPoint] = [:]
     @State private var showAddPane = true
+    @State private var showTableRow = true
     @State private var paneSearch = ""
     @State private var paneSel: Set<String> = []
 
@@ -50,10 +51,10 @@ struct QueryDocView: View {
                         ForEach(q.tables, id: \.self) { t in tableBox(t) }
                         if q.tables.isEmpty { Text("Use “Show Table” on the ribbon to add tables to the query.").foregroundColor(.secondary).padding() }
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(height: 190).background(Theme.designCanvas)
+                }.frame(maxHeight: .infinity).background(Theme.designCanvas)
                 if !q.joins.isEmpty { joinsBar }
-                Divider()
-                designGrid
+                Rectangle().fill(Color(hex: 0xB9BBC4)).frame(height: 3)
+                designGrid.frame(height: CGFloat(rowLabels.count) * 24 + 22)
             }
         }
     }
@@ -94,7 +95,7 @@ struct QueryDocView: View {
     }
 
     var rowLabels: [String] {
-        var r = ["Field:", "Table:"]
+        var r = ["Field:"] + (showTableRow ? ["Table:"] : [])
         if q.useGrouping { r.append("Total:") }
         if q.type == .update { r.append("Update To:") }
         if q.type == .crosstab { r.append("Crosstab:") }
@@ -111,13 +112,13 @@ struct QueryDocView: View {
                     let i = q.fields.firstIndex { $0.id == f.id } ?? 0
                     VStack(spacing: 0) {
                         cell { TextField("", text: $f.field).textFieldStyle(.plain) }
-                        cell { AccessPicker(selection: $f.table, options: [("(expression)", "")] + q.tables.map { ($0, $0) }) }
+                        if showTableRow { cell { AccessPicker(selection: $f.table, options: [("(expression)", "")] + q.tables.map { ($0, $0) }) } }
                         if q.useGrouping { cell { AccessPicker(selection: $f.aggregate, options: Aggregate.allCases.map { ($0.rawValue, $0) }) } }
                         if q.type == .update { cell { TextField("", text: $f.updateTo).textFieldStyle(.plain) } }
                         if q.type == .crosstab { cell { AccessPicker(selection: $f.crosstab, options: [("(not shown)", ""), ("Row Heading", "Row Heading"), ("Column Heading", "Column Heading"), ("Value", "Value")]) } }
                         if q.type != .update && q.type != .delete {
                             cell { AccessPicker(selection: $f.sort, options: [("", ""), ("Ascending", "ASC"), ("Descending", "DESC")]) }
-                            cell { Toggle("", isOn: $f.show).labelsHidden() }
+                            cell { Image(systemName: f.show ? "checkmark.square" : "square").font(.system(size: 14)).foregroundColor(Theme.text).frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { f.show.toggle() } }
                         }
                         cell { TextField("", text: $f.criteria).textFieldStyle(.plain) }
                         cell { TextField("", text: Binding(get: { f.or.indices.contains(0) ? f.or[0] : "" }, set: { setOr(&f, 0, $0) })).textFieldStyle(.plain) }
@@ -207,6 +208,12 @@ struct QueryDocView: View {
         case "query.datasheet": run(forceSelect: true)
         case "query.addtable": showAddPane.toggle()
         case "query.totals": q.useGrouping.toggle()
+        case "query.inscol": q.fields.append(QueryField(table: "", field: ""))
+        case "query.delcol": if let id = selectedCol { q.fields.removeAll { $0.id == id }; selectedCol = nil } else if !q.fields.isEmpty { q.fields.removeLast() }
+        case "query.tablenames": showTableRow.toggle()
+        case let t where t.hasPrefix("query.top:"): q.top = Int(t.dropFirst(10)) ?? 0; controller.queryTop = q.top; app.objectWillChange.send()
+        case "query.union": sql = "SELECT * FROM \(quoteIdent(q.tables.first ?? ((try? project.tableNames())?.first ?? "Table1")))\nUNION\nSELECT * FROM \(quoteIdent((try? project.tableNames())?.dropFirst().first ?? ((try? project.tableNames())?.first ?? "Table1")));"; q.rawSQL = sql; mode = 1; validate()
+        case "query.ddl": sql = "CREATE TABLE NewTable (\n  ID INTEGER PRIMARY KEY AUTOINCREMENT,\n  Name TEXT NOT NULL\n);"; q.rawSQL = sql; mode = 1; validate()
         case "query.distinct": q.distinct.toggle(); app.statusText = "Unique Values: \(q.distinct ? "Yes" : "No")"
         case "query.params": app.info(q.parameters.isEmpty ? "No parameters. Put a name in square brackets in the Criteria row, e.g. [Enter country]." : "Parameters: " + q.parameters.joined(separator: ", "), title: "Query Parameters")
         case let s where s.hasPrefix("query.type:"):
