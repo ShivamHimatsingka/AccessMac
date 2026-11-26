@@ -6,6 +6,7 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case exportData = "ExportWithFormatting", importData = "ImportData", runSQL = "RunSQL", runScript = "RunScript"
     case ifBlock = "If", loop = "Loop", onError = "OnError", comment = "Comment", setVariable = "SetLocalVar", stop = "StopMacro", runMacro = "RunMacro"
     case openTable = "OpenTable", requery = "Requery", saveRecord = "SaveRecord", deleteRecord = "DeleteRecord", cancelEvent = "CancelEvent"
+    case setProperty = "SetProperty", goToControl = "GoToControl"
     case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
     public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
 }
@@ -56,8 +57,11 @@ public protocol MacroHost: AnyObject {
     func beep()
     func quitApplication()
     func closeWindow(type: String, name: String)
+    func setProperty(item: String, property: String, value: String)
+    func goToControl(_ name: String)
 }
-public extension MacroHost {       // optional hooks: hosts that don't care (tests) can ignore them
+public extension MacroHost {
+    func setProperty(item: String, property: String, value: String) {}; func goToControl(_ name: String) {}       // optional hooks: hosts that don't care (tests) can ignore them
     func openTable(_ name: String) {}; func requery() {}; func saveRecord() {}; func deleteRecord() {}
     func runMenuCommand(_ name: String) {}; func beep() {}; func quitApplication() {}; func closeWindow(type: String, name: String) {}
 }
@@ -125,6 +129,8 @@ public final class MacroEngine {
             case .comment: break
             case .openTable: host?.openTable(expand(s.args["table"] ?? ""))
             case .requery: host?.requery()
+            case .setProperty: host?.setProperty(item: expand(s.args["item"] ?? ""), property: s.args["property"] ?? "", value: try evalExpression(s.args["value"] ?? ""))
+            case .goToControl: host?.goToControl(expand(s.args["control"] ?? ""))
             case .saveRecord: host?.saveRecord()
             case .deleteRecord: host?.deleteRecord()
             case .cancelEvent: cancelled = true; stopped = true

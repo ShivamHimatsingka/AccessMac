@@ -337,6 +337,12 @@ final class AppState: ObservableObject, MacroHost {
             else { self.closeTabs { k in "\(k)".lowercased().contains(name.lowercased()) && (type.isEmpty || "\(k)".lowercased().contains(type.lowercased())) } }
         }
     }
+    func setProperty(item: String, property: String, value: String) {
+        var name = item; if let r = name.range(of: "!", options: .backwards) { name = String(name[r.upperBound...]) }
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")); let key = property.lowercased().replacingOccurrences(of: " ", with: "")
+        DispatchQueue.main.async { FormRuntime.current(self)?.overrides[name, default: [:]][key] = value }
+    }
+    func goToControl(_ name: String) { DispatchQueue.main.async { FormRuntime.current(self)?.focusControl = name.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")) } }
     func applyFilter(_ filter: String) { activeController?.perform?("filter:" + filter) }
     func goToRecord(_ which: String) { activeController?.perform?("goto:" + which) }
     func message(_ text: String, title: String) { DispatchQueue.main.async { self.info(text, title: title) } }

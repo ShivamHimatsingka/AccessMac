@@ -24,6 +24,9 @@ final class FormRuntime: ObservableObject {
     @Published var pending: [String: String] = [:]     // unsaved values on a new record
     @Published var filter = ""
     @Published var tabPage: [UUID: String] = [:]
+    @Published var overrides: [String: [String: String]] = [:]      // SetProperty: control name → property → value
+    @Published var focusControl: String?                           // GoToControl
+    private var inCurrent = false
     var td: TableData?
     var readOnlyRows: QueryResult?
     let name: String
@@ -33,6 +36,13 @@ final class FormRuntime: ObservableObject {
     /// Open forms (for `Forms!Name!Control` references in queries and expressions).
     nonisolated(unsafe) static var live: [WeakRuntime] = []
     final class WeakRuntime { weak var rt: FormRuntime?; init(_ r: FormRuntime) { rt = r } }
+    /// The runtime of the form currently shown (for SetProperty / GoToControl).
+    static func current(_ app: AppState) -> FormRuntime? {
+        live.removeAll { $0.rt == nil }
+        let all = live.compactMap(\.rt)
+        if let d = app.activeDoc, case .form(let n) = d.kind, let r = all.last(where: { $0.name == n }) { return r }
+        return all.last
+    }
     static func lookup(_ ref: String) -> String? {       // "Forms!Form!Control"
         let p = ref.split(separator: "!").map(String.init); guard p.count == 3 else { return nil }
         live.removeAll { $0.rt == nil }
@@ -89,6 +99,7 @@ final class FormRuntime: ObservableObject {
             }
         } else if let rs = readOnlyRows, rs.rows.indices.contains(idx) { for (i, c) in rs.columns.enumerated() { values[c] = rs.rows[idx][i].description } }
         syncHost()
+        if !inCurrent { inCurrent = true; defer { inCurrent = false }; runEvent("OnCurrent") }
     }
     func syncHost() { app?.formValues = values.merging(pending) { $1 } }
 
@@ -124,7 +135,8 @@ final class FormRuntime: ObservableObject {
     @discardableResult func saveRecord() -> Bool {
         guard isNew, let td = td else { return true }
         if pending.isEmpty { isNew = false; reload(); return true }
-        do { let id = try td.insert(pending); isNew = false; pending = [:]; reload(keep: id); runEvent("AfterUpdate"); return true } catch { onError(error); return false }
+        if runEvent("BeforeInsert") { return false }
+        do { let id = try td.insert(pending); isNew = false; pending = [:]; reload(keep: id); runEvent("AfterInsert"); runEvent("AfterUpdate"); return true } catch { onError(error); return false }
     }
     func newRecord() { guard def.allowAdditions, td != nil else { return }; if isNew, !saveRecord() { return }; isNew = true; pending = [:]; values = [:]
         for f in fields where !f.defaultValue.isEmpty { /* defaults applied by DB on insert */ }; syncHost() }
@@ -132,7 +144,8 @@ final class FormRuntime: ObservableObject {
         guard def.allowDeletions, let td = td else { return }
         if isNew { isNew = false; pending = [:]; reload(); return }
         guard ids.indices.contains(idx) else { return }
-        do { try td.delete(rowids: [ids[idx]]); reload() } catch { onError(error) }
+        if runEvent("OnDelete") { return }
+        do { try td.delete(rowids: [ids[idx]]); reload(); runEvent("AfterDelete") } catch { onError(error) }
     }
     func go(_ i: Int) {
         if isNew { guard saveRecord() else { return } }

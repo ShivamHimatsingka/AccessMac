@@ -64,6 +64,7 @@ struct StepList: View {
         .importData: [("table", "Table"), ("path", "File Path")], .runSQL: [("sql", "SQL Statement"), ("into", "Store first value in variable")], .runScript: [("script", "Script Name")],
         .ifBlock: [("condition", "Condition")], .loop: [("count", "Repeat Count"), ("var", "Counter variable"), ("while", "While condition (optional)")], .onError: [],
         .comment: [("text", "Comment")], .setVariable: [("name", "Name"), ("value", "Value")], .stop: [], .runMacro: [("macro", "Macro Name")],
+        .setProperty: [("item", "Control Name"), ("property", "Property (Visible, Enabled, Caption, ForeColor, BackColor)"), ("value", "Value")], .goToControl: [("control", "Control Name")],
         .openTable: [("table", "Table Name")], .requery: [], .saveRecord: [], .deleteRecord: [], .cancelEvent: [], .beep: [], .quitAccess: [],
         .runMenuCommand: [("command", "Command (Save, Undo, Redo, Copy, Paste, Select All, Refresh, New Record, Delete Record)")], .closeWindow: [("type", "Object Type (optional)"), ("name", "Object Name (blank = this window)")]]
 

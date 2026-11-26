@@ -3,7 +3,7 @@ import AppKit
 import AccessKit
 
 struct BoundText: View {
-    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; var align: TextAlignment = .leading; var display: ((String) -> String)? = nil; let onCommit: (String) -> Void
+    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; var align: TextAlignment = .leading; var display: ((String) -> String)? = nil; var requestFocus = false; var onFocused: () -> Void = {}; let onCommit: (String) -> Void
     @State private var text = ""
     @State private var editing = false
     @FocusState private var focused: Bool
@@ -14,7 +14,8 @@ struct BoundText: View {
             else if multiline { TextEditor(text: $text).font(font).focused($focused).scrollContentBackground(.hidden) }
             else { TextField("", text: $text).textFieldStyle(.plain).font(font).multilineTextAlignment(align).focused($focused).onSubmit { onCommit(text) } }
         }
-        .onAppear { text = initial }.onChange(of: initial) { text = $0 }
+        .onAppear { text = initial; if requestFocus { editing = true; DispatchQueue.main.async { focused = true; onFocused() } } }.onChange(of: initial) { text = $0 }
+        .onChange(of: requestFocus) { if $0 { editing = true; DispatchQueue.main.async { focused = true; onFocused() } } }
         .onChange(of: focused) { if !$0 { editing = false; onCommit(text) } }
         .disabled(!enabled)
     }
@@ -28,10 +29,19 @@ struct ControlView: View {
     let showData: Bool        // layout/live: show record values
     let master: FormRuntime?
 
-    var fore: Color { Color(hexString: c.foreColor) }
+    /// The first conditional-formatting rule whose expression is true for the current record.
+    var activeRule: ControlRule? {
+        guard showData, !c.rules.isEmpty else { return nil }
+        return c.rules.first { r in !r.expression.isEmpty && ["1", "true", "-1"].contains(rt.evaluate("=" + r.expression).lowercased()) }
+    }
+    func ov(_ k: String) -> String? { rt.overrides[c.name]?[k] }
+    func flag(_ k: String, _ dflt: Bool) -> Bool { ov(k).map { ["yes", "true", "1", "-1", "on"].contains($0.lowercased()) } ?? dflt }
+    var isVisible: Bool { flag("visible", c.visible) }
+    var isEnabled: Bool { flag("enabled", c.enabled) }
+    var fore: Color { Color(hexString: ov("forecolor") ?? activeRule?.foreColor ?? c.foreColor) }
     var font: Font {
         var f: Font = (c.fontName.isEmpty || c.fontName == "Helvetica") ? .system(size: c.fontSize) : .custom(c.fontName, size: c.fontSize)
-        if c.bold { f = f.bold() }; if c.italic { f = f.italic() }; return f
+        if c.bold || activeRule?.bold == true { f = f.bold() }; if c.italic { f = f.italic() }; return f
     }
     var frameAlign: Alignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
     var textAlignmentValue: TextAlignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
@@ -40,14 +50,14 @@ struct ControlView: View {
         let val = showData ? (c.field.hasPrefix("=") ? rt.evaluate(c.field) : rt.current(c.field)) : ""
         Group {
             switch c.type {
-            case .label: Text(c.caption).font(font).underline(c.underline).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
+            case .label: Text(ov("caption") ?? c.caption).font(font).underline(c.underline).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
             case .textBox:
                 if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
-                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue, display: c.format.isEmpty || c.format == "General Number" ? nil : { NumberFormat.apply($0, format: c.format, decimals: c.decimals) }) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
+                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue, display: c.format.isEmpty || c.format == "General Number" ? nil : { NumberFormat.apply($0, format: c.format, decimals: c.decimals) }, requestFocus: rt.focusControl?.caseInsensitiveCompare(c.name) == .orderedSame, onFocused: { rt.focusControl = nil }) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
                 } else { Text(showData ? NumberFormat.apply(val, format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
             case .calculated: Text(showData ? NumberFormat.apply(rt.evaluate(c.field), format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
-                Button(c.caption.isEmpty ? "Button" : c.caption) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
+                Button((ov("caption") ?? c.caption).isEmpty ? "Button" : (ov("caption") ?? c.caption)) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
             case .checkBox:
                 HStack { Toggle("", isOn: Binding(get: { val.lowercased() == "yes" }, set: { if live { rt.commit(c.field, $0 ? "Yes" : "No", control: c) } })).labelsHidden().disabled(!live); Spacer() }.padding(.horizontal, 4)
             case .comboBox:
@@ -77,9 +87,9 @@ struct ControlView: View {
             }
         }
         .frame(width: c.w, height: c.h)
-        .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: c.backColor))
+        .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: ov("backcolor") ?? (activeRule.flatMap { $0.backColor.isEmpty ? nil : $0.backColor }) ?? c.backColor))
         .overlay(c.type == .label || c.type == .button || c.type == .navigation ? nil : Rectangle().stroke(Color(hexString: c.borderColor), lineWidth: 1))
-        .clipped().opacity(c.visible || !live ? 1 : 0).allowsHitTesting(live)
+        .clipped().opacity(isVisible || !live ? 1 : 0).allowsHitTesting(live && isVisible).disabled(live && !isEnabled)
     }
     func pickImage() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK, let u = p.url, let d = try? Data(contentsOf: u) { rt.setBlob(c.field, d) }
@@ -123,6 +133,7 @@ struct FormDocView: View {
     @State private var showProps = true
     @State private var showFields = true
     @State private var showTabOrder = false
+    @State private var showCondFmt = false
 
     var body: some View {
         Group {
@@ -264,6 +275,7 @@ struct FormDocView: View {
             if showProps { PropertySheet(def: $def, sel: sel, rt: rt, app: app).frame(width: 300) }
         }
         .sheet(isPresented: $showTabOrder) { TabOrderSheet(def: $def, isPresented: $showTabOrder) }
+        .sheet(isPresented: $showCondFmt) { CondFormatSheet(def: $def, sel: sel, isPresented: $showCondFmt) }
     }
     @State private var dragOrigin: [UUID: CGPoint] = [:]
     func snap(_ v: CGFloat) -> CGFloat { (v / 4).rounded() * 4 }
@@ -320,6 +332,7 @@ struct FormDocView: View {
         case "form.fieldlist": showFields.toggle()
         case "form.props": showProps.toggle()
         case "form.taborder": showTabOrder = true
+        case "form.condfmt": if sel.isEmpty { app.info("Select a control first.") } else { showCondFmt = true }
         case "ctl.delete": def.controls.removeAll { sel.contains($0.id) }; sel = []
         case let s where s.hasPrefix("ctl.add:"):
             guard let t = ControlType(rawValue: String(s.dropFirst(8))) else { return }
@@ -404,7 +417,7 @@ struct PropertySheet: View {
         "Border Color": "Format", "Visible": "Format", "Title": "Format", "Default View": "Format",
         "Control Source": "Data", "Row Source": "Data", "Options": "Data", "Validation Rule": "Data", "Validation Text": "Data", "Enabled": "Data", "Record Source": "Data",
         "Filter": "Data", "Order By": "Data", "Allow Edits": "Data", "Allow Additions": "Data", "Allow Deletions": "Data",
-        "On Click": "Event", "OnOpen": "Event", "OnLoad": "Event", "OnClose": "Event", "BeforeUpdate": "Event", "AfterUpdate": "Event", "OnChange": "Event"]
+        "On Click": "Event", "OnOpen": "Event", "OnLoad": "Event", "OnClose": "Event", "BeforeUpdate": "Event", "AfterUpdate": "Event", "OnChange": "Event", "OnCurrent": "Event", "BeforeInsert": "Event", "AfterInsert": "Event", "OnDelete": "Event", "AfterDelete": "Event"]
     var selectionType: String { idx.map { def.controls[$0].type.rawValue } ?? (sel.count > 1 ? "Multiple selection" : "Form") }
     var selectionName: String { idx.map { def.controls[$0].name } ?? (sel.count > 1 ? "\(sel.count) controls" : "Form") }
 
@@ -477,7 +490,7 @@ struct PropertySheet: View {
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }
         row("Allow Edits") { Toggle("", isOn: $def.allowEdits).labelsHidden() }; row("Allow Additions") { Toggle("", isOn: $def.allowAdditions).labelsHidden() }; row("Allow Deletions") { Toggle("", isOn: $def.allowDeletions).labelsHidden() }
         Divider(); Text("Event Procedures").font(.system(size: 10.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
-        ForEach(["OnOpen", "OnLoad", "OnClose", "BeforeUpdate", "AfterUpdate", "OnChange"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
+        ForEach(["OnOpen", "OnLoad", "OnClose", "OnCurrent", "BeforeInsert", "AfterInsert", "BeforeUpdate", "AfterUpdate", "OnChange", "OnDelete", "AfterDelete"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
     }
 }
 
@@ -499,5 +512,32 @@ struct DesignRuler: View {
                 x += 16; n += 1
             }
         }.frame(width: horizontal ? length : 16, height: horizontal ? 16 : length)
+    }
+}
+
+
+/// Format ▸ Conditional Formatting for the selected controls (rules are applied in order; first true rule wins).
+struct CondFormatSheet: View {
+    @Binding var def: FormDef; let sel: Set<UUID>; @Binding var isPresented: Bool
+    @State private var rules: [ControlRule] = []
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Conditional Formatting Rules").font(.headline)
+            Text("Expression is an Access expression evaluated for the current record, e.g. [UnitPrice] > 50  or  IsNull([Email]).").font(.caption).foregroundColor(.secondary)
+            ScrollView { VStack(spacing: 6) {
+                ForEach($rules) { $r in
+                    HStack(spacing: 6) {
+                        TextField("Expression", text: $r.expression).textFieldStyle(.roundedBorder).frame(width: 220)
+                        ColorPicker("Text", selection: Binding(get: { Color(hexString: r.foreColor) }, set: { r.foreColor = $0.hexString() })).labelsHidden()
+                        Toggle("Fill", isOn: Binding(get: { !r.backColor.isEmpty }, set: { r.backColor = $0 ? "#FFF2CC" : "" })).toggleStyle(.checkbox)
+                        if !r.backColor.isEmpty { ColorPicker("Fill", selection: Binding(get: { Color(hexString: r.backColor) }, set: { r.backColor = $0.hexString() })).labelsHidden() }
+                        Toggle("Bold", isOn: $r.bold).toggleStyle(.checkbox)
+                        Button { rules.removeAll { $0.id == r.id } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.plain)
+                    }
+                }
+            } }.frame(width: 560, height: 200)
+            HStack { Button("Add Rule") { rules.append(ControlRule()) }; Spacer(); Button("Cancel") { isPresented = false }
+                Button("OK") { for i in def.controls.indices where sel.contains(def.controls[i].id) { def.controls[i].rules = rules.filter { !$0.expression.trimmingCharacters(in: .whitespaces).isEmpty } }; isPresented = false }.keyboardShortcut(.defaultAction) }
+        }.padding(14).onAppear { rules = def.controls.first { sel.contains($0.id) }?.rules ?? [] }
     }
 }

@@ -29,9 +29,10 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var tabIndex: Int = 0
     public var enabled = true, visible = true
     public var format = "", decimals: Int? = nil     // number format (see NumberFormat)
+    public var rules: [ControlRule] = []            // conditional formatting
     public var textAlign: String? = nil      // nil/"left", "center", "right"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
-    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals }
+    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals, rules }
     /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -53,6 +54,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true; visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
         page = try c.decodeIfPresent(String.self, forKey: .page) ?? ""; textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign)
         format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""; decimals = try c.decodeIfPresent(Int.self, forKey: .decimals)
+        rules = try c.decodeIfPresent([ControlRule].self, forKey: .rules) ?? []
     }
     public init(type: ControlType, name: String, x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24, caption: String = "", field: String = "") {
         self.type = type; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h; self.caption = caption; self.field = field
@@ -146,6 +148,18 @@ public struct ReportColumn: Codable, Equatable, Identifiable {
     public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
         self.field = field; self.header = header ?? field; self.width = width; self.align = align; self.aggregate = aggregate; self.format = format }
 }
+/// Form conditional-formatting rule: when the Access expression is true for the current record, the colours apply.
+public struct ControlRule: Codable, Equatable, Identifiable {
+    public var id = UUID(); public var expression: String; public var foreColor: String; public var backColor: String; public var bold: Bool
+    enum CodingKeys: String, CodingKey { case id, expression, foreColor, backColor, bold }
+    public init(expression: String = "", foreColor: String = "#C00000", backColor: String = "", bold: Bool = false) { self.expression = expression; self.foreColor = foreColor; self.backColor = backColor; self.bold = bold }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); expression = try c.decodeIfPresent(String.self, forKey: .expression) ?? ""
+        foreColor = try c.decodeIfPresent(String.self, forKey: .foreColor) ?? "#C00000"; backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? ""; bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+    }
+}
+
 public struct ConditionalFormat: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var op: String; public var value: String; public var color: String
     enum CodingKeys: String, CodingKey { case id, field, op, value, color }

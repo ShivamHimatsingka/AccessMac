@@ -770,4 +770,22 @@ final class AccessKitTests: XCTestCase {
         // old saved macros (without the new actions) still decode
         XCTAssertEqual(MacroDef.from(json: #"{"steps":[{"action":"Comment","args":{"text":"x"}}]}"#).steps.count, 1)
     }
+
+    func testControlRulesAndNewMacroActions() throws {
+        var c = ControlDef(type: .textBox, name: "T"); c.rules = [ControlRule(expression: "[Qty] > 5", foreColor: "#FF0000", backColor: "#FFFF00", bold: true)]
+        let back = try JSONDecoder().decode(ControlDef.self, from: JSONEncoder().encode(c))
+        XCTAssertEqual(back.rules.count, 1); XCTAssertEqual(back.rules[0].expression, "[Qty] > 5"); XCTAssertTrue(back.rules[0].bold)
+        XCTAssertTrue(try JSONDecoder().decode(ControlDef.self, from: Data(#"{"type":"Text Box","name":"A"}"#.utf8)).rules.isEmpty)
+        final class H: MacroHost {
+            var calls: [String] = []
+            func openForm(_ n: String, filter: String) {}; func closeForm(_ n: String) {}; func openReport(_ n: String, filter: String) {}; func openQuery(_ n: String) {}
+            func applyFilter(_ f: String) {}; func goToRecord(_ w: String) {}; func message(_ t: String, title: String) {}; func controlValue(_ n: String) -> String? { n == "Qty" ? "7" : nil }
+            func setControlValue(_ n: String, _ v: String) {}; func runScript(_ n: String) throws {}
+            func setProperty(item: String, property: String, value: String) { calls.append("prop:\(item).\(property)=\(value)") }
+            func goToControl(_ name: String) { calls.append("goto:" + name) }
+        }
+        let h = H(); let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accsp-\(UUID().uuidString).sqlite"))
+        try MacroEngine(project: p, host: h).run(MacroDef(steps: [MacroStep(.setProperty, ["item": "Notes", "property": "Visible", "value": "=IIf([Qty]>5,'Yes','No')"]), MacroStep(.goToControl, ["control": "Notes"])]))
+        XCTAssertEqual(h.calls, ["prop:Notes.Visible=Yes", "goto:Notes"])
+    }
 }
