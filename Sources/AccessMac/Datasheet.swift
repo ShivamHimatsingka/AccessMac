@@ -15,6 +15,7 @@ final class DatasheetVM: ObservableObject {
     @Published var bold = false
     @Published var altRows = true
     @Published var gridlines = true
+    @Published var rowHeight: CGFloat? = nil
     @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
     @Published var search = ""
     var coord: GridCoordinator?
@@ -94,7 +95,7 @@ struct DatasheetBody: View {
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                                 c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; if act == "rename" { renameField() } else { deleteField() } }
-                              })
+                              }, rowHeight: vm.rowHeight)
                 .id(vm.version)
             if vm.totalsOn { totalsRow }
             navigator
@@ -241,6 +242,8 @@ struct DatasheetBody: View {
                 case "record.delete": vm.coord?.deleteSelected()
                 case "record.refresh": vm.reload()
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
+                case "ds.rowheight":
+                    if let t = promptText("Row Height", "Row height in points (blank = standard):", initial: vm.rowHeight.map { String(Int($0)) } ?? ""), true { vm.rowHeight = Double(t).map { CGFloat(min(max($0, 14), 120)) }; vm.tick += 1 }
                 case "spell": spellCheck()
                 case let t where t.hasPrefix("field.type:"): if let ft = FieldType(rawValue: String(t.dropFirst(11))) { modifyField { $0.type = ft; if ft == .calculated && $0.calculation.isEmpty { $0.calculation = "1" } } }
                 case let t where t.hasPrefix("field.format:"): modifyField { f in let v = String(t.dropFirst(13)); if v == "Currency" { f.type = .currency; f.format = "" } else { f.format = v } }

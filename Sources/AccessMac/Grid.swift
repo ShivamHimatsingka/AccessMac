@@ -220,6 +220,7 @@ struct GridRepresentable: NSViewRepresentable {
     var onClickToAdd: ((NSView) -> Void)? = nil
     var coordinatorHook: ((GridCoordinator) -> Void)? = nil
     var rowMarkers = true
+    var rowHeight: CGFloat? = nil          // Records ▸ More ▸ Row Height
 
     func makeCoordinator() -> GridCoordinator { GridCoordinator() }
     func makeNSView(context: Context) -> NSScrollView {
@@ -287,7 +288,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func applyStyle() {
         guard let t = table else { return }
         let key = "\(parent.fontSize)|\(parent.bold)|\(parent.altRows)|\(parent.gridlines)"; if key == lastStyle { return }; lastStyle = key
-        t.rowHeight = (parent.fontSize * 1.5).rounded()
+        t.rowHeight = parent.rowHeight.map { max(12, $0 - 1) } ?? (parent.fontSize * 1.5).rounded()
         t.gridStyleMask = parent.gridlines ? [.solidVerticalGridLineMask, .solidHorizontalGridLineMask] : []
     }
 
