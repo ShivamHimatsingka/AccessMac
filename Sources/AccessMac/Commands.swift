@@ -180,6 +180,33 @@ extension AppState {
         if let i = a.firstIndex(of: "--sample"), a.indices.contains(i + 1) {
             let url = URL(fileURLWithPath: a[i + 1]); if let d = try? SampleDatabase.createDocument(at: url) { attach(d) }
         } else if let i = a.firstIndex(of: "--open"), a.indices.contains(i + 1) { open(url: URL(fileURLWithPath: a[i + 1])) }
+        if let i = a.firstIndex(of: "--menu-test"), a.indices.contains(i + 1) {   // opens a real menu panel and captures only that panel's window
+            let out = a[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                let items: [MenuEntry] = [MenuEntry(title: "Open", icon: "arrow.up.right.square", bold: true), MenuEntry(title: "Design View", icon: "ruler"), .divider, MenuEntry(title: "Rename", icon: "pencil"), MenuEntry(title: "Delete", icon: "xmark", tint: Color(hex: 0xC0392B))]
+                let w = NSApp.windows.first(where: { $0.isVisible })?.frame ?? NSRect(x: 200, y: 600, width: 400, height: 400)
+                AccessMenuController.shared.show(items, topLeft: NSPoint(x: w.minX + 300, y: w.maxY - 200))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    if let n = AccessMenuController.shared.windowNumber,
+                       let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(n), [.boundsIgnoreFraming]) {
+                        let rep = NSBitmapImageRep(cgImage: cg); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)); exit(0)
+                    }
+                    exit(4)
+                }
+            }
+        }
+        if let i = a.firstIndex(of: "--menu-snapshot"), a.indices.contains(i + 1) {
+            let out = a[i + 1]
+            let ctx: [MenuEntry] = [MenuEntry(title: "Open", icon: "arrow.up.right.square", bold: true), MenuEntry(title: "Design View", icon: "ruler"), .divider, MenuEntry(title: "Rename", icon: "pencil"), MenuEntry(title: "Duplicate", icon: "plus.square.on.square"), MenuEntry(title: "Move to Folder…", icon: "folder"), MenuEntry(title: "Delete", icon: "xmark", tint: Color(hex: 0xC0392B)), .divider, MenuEntry(title: "Object Dependencies", icon: "link")]
+            let nav: [MenuEntry] = [.header("Navigate To Category"), MenuEntry(title: "Object Type", checked: true), MenuEntry(title: "Created Date"), MenuEntry(title: "Modified Date"), .header("Sort By"), MenuEntry(title: "Name", checked: true), MenuEntry(title: "Modified Date")]
+            let view: [MenuEntry] = [MenuEntry(title: "Form View", icon: "rectangle.and.pencil.and.ellipsis", large: true), MenuEntry(title: "Datasheet View", icon: "tablecells", large: true), MenuEntry(title: "Layout View", icon: "square.grid.2x2", large: true), MenuEntry(title: "Design View", icon: "ruler", checked: true, large: true)]
+            let content = HStack(alignment: .top, spacing: 20) { AccessMenuView(entries: ctx, minWidth: 200, dismiss: {}); AccessMenuView(entries: nav, minWidth: 200, dismiss: {}); AccessMenuView(entries: view, minWidth: 150, dismiss: {}) }.padding(20).background(Color(hex: 0xF0F0F0))
+            DispatchQueue.main.async {
+                let r = ImageRenderer(content: content); r.scale = 2
+                if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)) }
+                exit(0)
+            }
+        }
         if let i = a.firstIndex(of: "--snapshot"), a.indices.contains(i + 1) {
             let out = a[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {

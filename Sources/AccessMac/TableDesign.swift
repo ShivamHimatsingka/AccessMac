@@ -26,9 +26,9 @@ struct TableDesignView: View {
                             ZStack { Rectangle().fill(sel == r.id ? Theme.rowSelectorCurrent : Theme.rowSelector); if r.f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 9)).foregroundColor(.orange) } else if sel == r.id { Text("▶").font(.system(size: 8)) } }.frame(width: 26)
                             TextField("", text: $r.f.name, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).frame(width: 220).onChange(of: r.f.name) { _ in dirty = true }
                             Divider()
-                            Menu { ForEach(FieldType.allCases, id: \.self) { t in Button(t.rawValue) { r.f.type = t; dirty = true; sel = r.id } } } label: {
-                                HStack(spacing: 0) { Text(r.f.type.rawValue).font(.system(size: 12)).foregroundColor(Theme.text); Spacer(minLength: 0); if sel == r.id { Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel) } }.padding(.horizontal, 4).contentShape(Rectangle())
-                            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 150)
+                            AccessMenuButton(entries: { FieldType.allCases.map { t in MenuEntry(title: t.rawValue, checked: r.f.type == t, action: { r.f.type = t; dirty = true; sel = r.id }) } }, minWidth: 150) {
+                                HStack(spacing: 0) { Text(r.f.type.rawValue).font(.system(size: 12)).foregroundColor(Theme.text); Spacer(minLength: 0); if sel == r.id { Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel) } }.padding(.horizontal, 4).frame(maxHeight: .infinity).contentShape(Rectangle())
+                            }.frame(width: 150)
                             Divider()
                             TextField("", text: $r.f.description, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).onChange(of: r.f.description) { _ in dirty = true }
                         }.frame(height: 20).background(sel == r.id ? Color(hex: 0xF3F8FD) : Color.white).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) }
@@ -67,18 +67,16 @@ struct TableDesignView: View {
         let t = f.wrappedValue.type
         VStack(spacing: 0) {
             if t == .shortText { prop("Field Size") { TextField("255", value: f.maxLength, formatter: NumberFormatter()).textFieldStyle(.plain) } }
-            if [.decimal, .single, .double].contains(t) { prop("Format") { Picker("", selection: f.format) { ForEach(["", "Fixed", "Standard", "Percent", "Scientific"], id: \.self) { Text($0.isEmpty ? "General Number" : $0).tag($0) } }.labelsHidden() } }
-            if t == .dateTime { prop("Format") { Picker("", selection: f.format) { ForEach(["", "Short Date", "Medium Date", "Long Date"], id: \.self) { Text($0.isEmpty ? "General Date" : $0).tag($0) } }.labelsHidden() } }
-            if t == .shortText || t == .longText { prop("Format") { Picker("", selection: f.format) { Text("(none)").tag(""); Text("> (UPPERCASE)").tag(">"); Text("< (lowercase)").tag("<") }.labelsHidden() } }
+            if [.decimal, .single, .double].contains(t) { prop("Format") { AccessPicker(selection: f.format, options: [("General Number", ""), ("Fixed", "Fixed"), ("Standard", "Standard"), ("Percent", "Percent"), ("Scientific", "Scientific")]) } }
+            if t == .dateTime { prop("Format") { AccessPicker(selection: f.format, options: [("General Date", ""), ("Short Date", "Short Date"), ("Medium Date", "Medium Date"), ("Long Date", "Long Date")]) } }
+            if t == .shortText || t == .longText { prop("Format") { AccessPicker(selection: f.format, options: [("(none)", ""), ("> (UPPERCASE)", ">"), ("< (lowercase)", "<")]) } }
             if t == .calculated { prop("Expression") { TextField("e.g. Price * Qty", text: f.calculation).textFieldStyle(.plain) } }
             else {
                 prop("Default Value") { TextField("SQL expr, e.g. 'US' or 0", text: f.defaultValue).textFieldStyle(.plain) }
                 prop("Validation Rule") { TextField("e.g. \(f.wrappedValue.name) > 0", text: f.validationRule).textFieldStyle(.plain) }
                 prop("Validation Text") { TextField("Message shown on violation", text: f.validationText).textFieldStyle(.plain) }
-                prop("Required") { Menu { Button("No") { f.wrappedValue.required = false }; Button("Yes") { f.wrappedValue.required = true } } label: { Text(f.wrappedValue.required ? "Yes" : "No").font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) }.menuStyle(.borderlessButton).menuIndicator(.hidden) }
-                prop("Indexed") { Menu {
-                    Button("No") { f.wrappedValue.indexed = false; f.wrappedValue.unique = false }; Button("Yes (Duplicates OK)") { f.wrappedValue.indexed = true; f.wrappedValue.unique = false }; Button("Yes (No Duplicates)") { f.wrappedValue.indexed = false; f.wrappedValue.unique = true }
-                } label: { Text(f.wrappedValue.unique ? "Yes (No Duplicates)" : (f.wrappedValue.indexed ? "Yes (Duplicates OK)" : "No")).font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) }.menuStyle(.borderlessButton).menuIndicator(.hidden) }
+                prop("Required") { AccessPicker(selection: f.required, options: [("No", false), ("Yes", true)]) }
+                prop("Indexed") { AccessPicker(selection: Binding(get: { f.wrappedValue.unique ? 2 : (f.wrappedValue.indexed ? 1 : 0) }, set: { v in var x = f.wrappedValue; x.unique = v == 2; x.indexed = v == 1; f.wrappedValue = x }), options: [("No", 0), ("Yes (Duplicates OK)", 1), ("Yes (No Duplicates)", 2)]) }
             }
         }.padding(.horizontal, 4)
     }

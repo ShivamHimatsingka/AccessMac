@@ -68,7 +68,7 @@ struct RelationshipsView: View {
                     let base = dragStart[t] ?? pos[t] ?? .zero; dragStart[t] = base
                     pos[t] = CGPoint(x: max(0, base.x + v.translation.width), y: max(0, base.y + v.translation.height))
                 }.onEnded { _ in dragStart[t] = nil; saveLayout() })
-                .contextMenu { Button("Hide Table") { visible.removeAll { $0 == t }; saveLayout() } }
+                .accessContextMenu { [MenuEntry(title: "Hide Table", icon: "eye.slash", action: { visible.removeAll { $0 == t }; saveLayout() })] }
             Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
             VStack(spacing: 0) {
                 ForEach(d?.fields ?? []) { f in

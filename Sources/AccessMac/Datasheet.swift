@@ -112,11 +112,10 @@ struct DatasheetBody: View {
     func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain) }
     /// "Click to Add": choose a data type to append a new field, like Access.
     func clickToAdd(_ anchor: NSView) {
-        let m = NSMenu()
-        for (title, key) in [("Short Text", "Short Text"), ("Long Text", "Long Text"), ("Number", "Number"), ("Currency", "Currency"), ("Date & Time", "Date & Time"), ("Yes/No", "Yes/No"), ("Hyperlink", "Hyperlink"), ("Attachment", "Attachment")] {
-            let it = ClosureMenuItem(title: title) { addField(key) }; m.addItem(it)
-        }
-        m.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height), in: anchor)
+        let types = [("Short Text", "textformat"), ("Long Text", "text.alignleft"), ("Number", "number"), ("Currency", "dollarsign"), ("Date & Time", "calendar"), ("Yes/No", "checkmark.square"), ("Hyperlink", "link"), ("Attachment", "paperclip")]
+        var m: [MenuEntry] = [.header("Click to Add")]
+        for (t, ic) in types { m.append(MenuEntry(title: t, icon: ic, action: { addField(t) })) }
+        if let w = anchor.window { let r = w.convertToScreen(anchor.convert(anchor.bounds, to: nil)); AccessMenuController.shared.show(m, topLeft: NSPoint(x: NSEvent.mouseLocation.x - 20, y: r.minY), minWidth: 190) }
     }
     var findBar: some View {
         HStack { Text("Find:"); TextField("", text: $findText, onCommit: { vm.applySearch(findText) }).frame(width: 220); Button("Find") { vm.applySearch(findText) }
@@ -218,9 +217,3 @@ struct FilterSheet: View {
     }
 }
 
-final class ClosureMenuItem: NSMenuItem {
-    private let handler: () -> Void
-    init(title: String, handler: @escaping () -> Void) { self.handler = handler; super.init(title: title, action: #selector(fire), keyEquivalent: ""); target = self }
-    required init(coder: NSCoder) { fatalError() }
-    @objc func fire() { handler() }
-}

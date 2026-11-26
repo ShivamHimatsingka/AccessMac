@@ -59,31 +59,31 @@ struct ReportDocView: View {
         ScrollView { VStack(alignment: .leading, spacing: 6) {
             Text("Report Properties").font(.system(size: 12, weight: .semibold))
             row("Title") { TextField("", text: $def.title).textFieldStyle(.roundedBorder) }
-            row("Record Source") { Picker("", selection: Binding(get: { def.recordSource }, set: { n in
+            row("Record Source") { AccessPicker(selection: Binding(get: { def.recordSource }, set: { n in
                 guard n != def.recordSource else { return }
-                def.recordSource = n; loadFields(); def.columns = ReportDef.generate(for: (try? app.project?.loadTable(n)) ?? TableDef(name: "", fields: [])).columns; def.groupBy = ""; def.sortBy = ""; def.conditional = [] })) { ForEach(tables, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
-            row("Group By") { Picker("", selection: $def.groupBy) { Text("(none)").tag(""); ForEach(fields.map(\.name), id: \.self) { Text($0).tag($0) } }.labelsHidden() }
-            row("Sort By") { Picker("", selection: $def.sortBy) { Text("(none)").tag(""); ForEach(fields.map(\.name), id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+                def.recordSource = n; loadFields(); def.columns = ReportDef.generate(for: (try? app.project?.loadTable(n)) ?? TableDef(name: "", fields: [])).columns; def.groupBy = ""; def.sortBy = ""; def.conditional = [] }), options: tables.map { ($0, $0) }) }
+            row("Group By") { AccessPicker(selection: $def.groupBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
+            row("Sort By") { AccessPicker(selection: $def.sortBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Orientation") { Picker("", selection: $def.landscape) { Text("Portrait").tag(false); Text("Landscape").tag(true) }.pickerStyle(.segmented).labelsHidden() }
-            row("Paper") { Picker("", selection: Binding(get: { def.pageWidth == 595 ? "A4" : (def.pageHeight == 1008 ? "Legal" : "Letter") }, set: { switch $0 { case "A4": def.pageWidth = 595; def.pageHeight = 842; case "Legal": def.pageWidth = 612; def.pageHeight = 1008; default: def.pageWidth = 612; def.pageHeight = 792 } })) { ForEach(["Letter", "A4", "Legal"], id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+            row("Paper") { AccessPicker(selection: Binding(get: { def.pageWidth == 595 ? "A4" : (def.pageHeight == 1008 ? "Legal" : "Letter") }, set: { switch $0 { case "A4": def.pageWidth = 595; def.pageHeight = 842; case "Legal": def.pageWidth = 612; def.pageHeight = 1008; default: def.pageWidth = 612; def.pageHeight = 792 } }), options: [("Letter", "Letter"), ("A4", "A4"), ("Legal", "Legal")]) }
             row("Margin") { TextField("", value: $def.margin, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
             Toggle("Page numbers", isOn: $def.showPageNumbers); Toggle("Date and time", isOn: $def.showDate); Toggle("Grand totals", isOn: $def.grandTotals)
             Divider(); Text("Columns").font(.system(size: 12, weight: .semibold))
             ForEach($def.columns) { $c in
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack { Picker("", selection: $c.field) { ForEach(fields.map(\.name), id: \.self) { Text($0).tag($0) } }.labelsHidden().onChange(of: c.field) { c.header = $0 }
+                    HStack { AccessPicker(selection: Binding(get: { c.field }, set: { c.field = $0; c.header = $0 }), options: fields.map { ($0.name, $0.name) })
                         Image(systemName: "xmark.circle").onTapGesture { def.columns.removeAll { $0.id == c.id } } }
                     HStack(spacing: 4) { TextField("Header", text: $c.header).textFieldStyle(.roundedBorder); TextField("W", value: $c.width, formatter: NumberFormatter()).textFieldStyle(.roundedBorder).frame(width: 46) }
-                    HStack(spacing: 4) { Picker("", selection: $c.align) { Text("Left").tag("left"); Text("Center").tag("center"); Text("Right").tag("right") }.labelsHidden().frame(width: 80)
-                        Picker("", selection: $c.aggregate) { Text("No total").tag(""); ForEach(["sum", "avg", "count", "min", "max"], id: \.self) { Text($0).tag($0) } }.labelsHidden()
-                        Picker("", selection: $c.format) { Text("General").tag(""); Text("Currency").tag("currency") }.labelsHidden().frame(width: 90) }
+                    HStack(spacing: 4) { AccessPicker(selection: $c.align, options: [("Left", "left"), ("Center", "center"), ("Right", "right")], width: 80)
+                        AccessPicker(selection: $c.aggregate, options: [("No total", "")] + ["sum", "avg", "count", "min", "max"].map { ($0, $0) })
+                        AccessPicker(selection: $c.format, options: [("General", ""), ("Currency", "currency")], width: 90) }
                 }.padding(5).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
             }
             Button { addColumn() } label: { Label("Add Column", systemImage: "plus") }
             Divider(); Text("Conditional Formatting").font(.system(size: 12, weight: .semibold))
             ForEach($def.conditional) { $c in
-                HStack(spacing: 3) { Picker("", selection: $c.field) { ForEach(def.columns.map(\.field), id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 80)
-                    Picker("", selection: $c.op) { ForEach([">", "<", ">=", "<=", "=", "<>", "contains"], id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 62)
+                HStack(spacing: 3) { AccessPicker(selection: $c.field, options: def.columns.map { ($0.field, $0.field) }, width: 80)
+                    AccessPicker(selection: $c.op, options: [">", "<", ">=", "<=", "=", "<>", "contains"].map { ($0, $0) }, width: 62)
                     TextField("", text: $c.value).textFieldStyle(.roundedBorder).frame(width: 50)
                     ColorPicker("", selection: Binding(get: { Color(hexString: c.color) }, set: { c.color = $0.hexString() })).labelsHidden()
                     Image(systemName: "xmark.circle").onTapGesture { def.conditional.removeAll { $0.id == c.id } } }

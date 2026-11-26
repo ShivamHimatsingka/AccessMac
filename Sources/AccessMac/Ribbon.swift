@@ -226,8 +226,7 @@ struct RibbonButton: View {
         }
         Group {
             if let m = item.menu {
-                Menu { ForEach(m) { s in Button { app.command(s.id) } label: { Label(s.title, systemImage: s.icon) } } } label: { content }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                AccessMenuButton(entries: { m.map { s in MenuEntry(title: s.title, icon: s.icon, large: item.id.hasSuffix("viewmenu") || item.id == "view.menu", action: { app.command(s.id) }) } }) { content }
             } else {
                 Button { app.command(item.id) } label: { content }.buttonStyle(.plain)
             }

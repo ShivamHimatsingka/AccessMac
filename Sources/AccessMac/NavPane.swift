@@ -11,11 +11,10 @@ struct NavPane: View {
             HStack(spacing: 8) {
                 Text("All Access Objects").font(.system(size: 17)).foregroundColor(Theme.text).lineLimit(1)
                 Spacer()
-                Menu {
-                    Section("Navigate To Category") { Button("Object Type") { app.navGroup = "Object Type" } }
-                    Section("Sort By") { Button("Name") { app.navSortByDate = false }; Button("Modified Date") { app.navSortByDate = true } }
-                } label: { Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .light)).foregroundColor(Theme.groupLabel) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                AccessMenuButton(entries: { [.header("Navigate To Category"), MenuEntry(title: "Object Type", checked: app.navGroup == "Object Type", action: { app.navGroup = "Object Type" }), .divider,
+                                             .header("Sort By"), MenuEntry(title: "Name", checked: !app.navSortByDate, action: { app.navSortByDate = false }), MenuEntry(title: "Modified Date", checked: app.navSortByDate, action: { app.navSortByDate = true })] }) {
+                    Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .light)).foregroundColor(Theme.groupLabel)
+                }
                 Image(systemName: "chevron.left.2").font(.system(size: 11)).foregroundColor(Theme.groupLabel).onTapGesture { app.navCollapsed = true }.help("Shutter Bar Open/Close")
             }.padding(.horizontal, 10).frame(height: 40)
             HStack(spacing: 4) {
@@ -31,7 +30,6 @@ struct NavPane: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top).background(Theme.navBg)
-        .contextMenu { Button("New Table") { app.createObject(.table) }; Button("New Query") { app.createObject(.query) } }
     }
 
     func objects(_ kind: ObjectKind) -> [DBObject] {
@@ -53,7 +51,7 @@ struct NavPane: View {
         }
         .padding(.horizontal, 8).frame(height: 24).background(Theme.navHeader).contentShape(Rectangle())
         .onTapGesture { if isCollapsed { collapsed.remove(kind.rawValue) } else { collapsed.insert(kind.rawValue) } }
-        .contextMenu { Button("New \(kind.singular)") { app.createObject(kind) } }
+        .accessContextMenu { [MenuEntry(title: "New \(kind.singular)", icon: objectIcon(kind).0, action: { app.createObject(kind) })] }
         .onDrop(of: [.plainText], isTargeted: nil) { providers in moveDrop(providers, kind: kind, folder: "") }
         if !isCollapsed {
             let folders = Array(Set(objs.map(\.folder).filter { !$0.isEmpty })).sorted()
@@ -66,7 +64,7 @@ struct NavPane: View {
                 }.padding(.leading, 18).frame(height: 20).contentShape(Rectangle())
                 .onTapGesture { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
                 .onDrop(of: [.plainText], isTargeted: nil) { providers in moveDrop(providers, kind: kind, folder: f) }
-                .contextMenu { Button("Rename Folder…") { if let n = promptText("Rename folder", initial: f) { for o in objs where o.folder == f { try? app.project?.setFolder(kind, o.name, folder: n) }; app.navVersion += 1 } } }
+                .accessContextMenu { [MenuEntry(title: "Rename Folder…", action: { if let n = promptText("Rename folder", initial: f) { for o in objs where o.folder == f { try? app.project?.setFolder(kind, o.name, folder: n) }; app.navVersion += 1 } })] }
                 if !collapsed.contains(key) { ForEach(objs.filter { $0.folder == f }, id: \.name) { row($0, indent: 34) } }
             }
             ForEach(objs.filter { $0.folder.isEmpty }, id: \.name) { row($0, indent: 22) }
@@ -95,16 +93,17 @@ struct NavPane: View {
         .onTapGesture(count: 2) { app.open(o.kind, o.name) }
         .onTapGesture { selected = "\(o.kind.rawValue)|\(o.name)" }
         .onDrag { NSItemProvider(object: "\(o.kind.rawValue)|\(o.name)" as NSString) }
-        .contextMenu {
-            Button("Open") { app.open(o.kind, o.name) }
-            if o.kind == .table || o.kind == .form { Button("Design View") { app.open(o.kind, o.name, design: true) } }
-            if o.kind == .table { Button("Create Form from Table") { app.createFormForTable(o.name) }; Button("Create Report from Table") { app.createReportForTable(o.name) } }
-            Divider()
-            Button("Rename…") { if let n = promptText("Rename \(o.kind.singular)", "New name for '\(o.name)':", initial: o.name) { app.rename(o.kind, o.name, n) } }
-            Button("Duplicate") { app.duplicate(o.kind, o.name) }
-            Button("Move to Folder…") { if let f = promptText("Move to folder", "Folder name (empty = none):", initial: o.folder) { try? app.project?.setFolder(o.kind, o.name, folder: f); app.navVersion += 1 } }
-            Button("Delete", role: .destructive) { app.delete(o.kind, o.name) }
-            if o.kind == .table { Divider(); Button("Object Dependencies") { app.sheet = .dependencies(o.name) } }
+        .accessContextMenu {
+            var m: [MenuEntry] = [MenuEntry(title: "Open", icon: "arrow.up.right.square", bold: true, action: { app.open(o.kind, o.name) })]
+            if o.kind == .table || o.kind == .form { m.append(MenuEntry(title: "Design View", icon: "ruler", action: { app.open(o.kind, o.name, design: true) })) }
+            if o.kind == .table { m.append(MenuEntry(title: "Create Form from Table", icon: "rectangle.and.pencil.and.ellipsis", action: { app.createFormForTable(o.name) })); m.append(MenuEntry(title: "Create Report from Table", icon: "doc.text.below.ecg", action: { app.createReportForTable(o.name) })) }
+            m.append(.divider)
+            m.append(MenuEntry(title: "Rename", icon: "pencil", action: { if let n = promptText("Rename \(o.kind.singular)", "New name for '\(o.name)':", initial: o.name) { app.rename(o.kind, o.name, n) } }))
+            m.append(MenuEntry(title: "Duplicate", icon: "plus.square.on.square", action: { app.duplicate(o.kind, o.name) }))
+            m.append(MenuEntry(title: "Move to Folder…", icon: "folder", action: { if let f = promptText("Move to folder", "Folder name (empty = none):", initial: o.folder) { try? app.project?.setFolder(o.kind, o.name, folder: f); app.navVersion += 1 } }))
+            m.append(MenuEntry(title: "Delete", icon: "xmark", tint: Color(hex: 0xC0392B), action: { app.delete(o.kind, o.name) }))
+            if o.kind == .table { m.append(.divider); m.append(MenuEntry(title: "Object Dependencies", icon: "link", action: { app.sheet = .dependencies(o.name) })) }
+            return m
         }
     }
 }

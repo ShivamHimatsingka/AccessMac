@@ -61,10 +61,11 @@ struct QuickAccessBar: View {
             qbtn("arrow.uturn.backward", "Undo (⌘Z)") { app.undo() }
             qbtn("arrow.uturn.forward", "Redo (⇧⌘Z)") { app.redo() }
             qbtn("play.fill", "Run (⌘R)") { app.command("run") }
-            Menu {
-                Button("Datasheet View") { app.command("view.datasheet") }; Button("Design View") { app.command("view.design") }
-                Button("Form View") { app.command("view.form") }; Button("Layout View") { app.command("view.layout") }
-            } label: { Image(systemName: "rectangle.split.3x1").font(.system(size: 12)).foregroundColor(Theme.text) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26).help("View / Design mode")
+            AccessMenuButton(entries: { [
+                MenuEntry(title: "Datasheet View", icon: "tablecells", large: true, action: { app.command("view.datasheet") }), MenuEntry(title: "Design View", icon: "ruler", large: true, action: { app.command("view.design") }),
+                MenuEntry(title: "Form View", icon: "rectangle.and.pencil.and.ellipsis", large: true, action: { app.command("view.form") }), MenuEntry(title: "Layout View", icon: "square.grid.2x2", large: true, action: { app.command("view.layout") })] }) {
+                Image(systemName: "rectangle.split.3x1").font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 26, height: 24)
+            }.help("View / Design mode")
             qbtn("square.and.arrow.down.on.square", "Import") { app.command("import.csv") }
             qbtn("square.and.arrow.up.on.square", "Export") { app.command("export.csv") }
             Spacer(minLength: 20)
@@ -100,7 +101,10 @@ struct DocTabBar: View {
                     .overlay(alignment: .trailing) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1).padding(.vertical, 6) }
                     .contentShape(Rectangle())
                     .onTapGesture { app.activeTab = t.id; app.ribbonTab = app.defaultRibbonTab(for: t.kind) }
-                    .contextMenu { Button("Close") { app.close(t.id) }; Button("Close All") { for x in app.tabs { app.close(x.id) } }; Button("Close All But This") { for x in app.tabs where x.id != t.id { app.close(x.id) } } }
+                    .accessContextMenu { [MenuEntry(title: "Save", icon: "square.and.arrow.down", action: { app.saveActive() }), .divider,
+                                          MenuEntry(title: "Close", icon: "xmark", action: { app.close(t.id) }),
+                                          MenuEntry(title: "Close All", action: { for x in app.tabs { app.close(x.id) } }),
+                                          MenuEntry(title: "Close All But This", action: { for x in app.tabs where x.id != t.id { app.close(x.id) } })] }
                 }
             }
         }.frame(height: 28).background(Theme.docBg)

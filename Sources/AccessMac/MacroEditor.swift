@@ -14,7 +14,7 @@ struct MacroDocView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     StepList(steps: $def.steps, sel: $sel, level: 0, app: app)
-                    Menu { ForEach(MacroActionType.allCases, id: \.self) { a in Button(a.rawValue) { def.steps.append(MacroStep(a)) } } } label: { Label("Add New Action", systemImage: "plus") }.menuStyle(.borderlessButton).fixedSize().padding(.top, 6)
+                    AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { def.steps.append(MacroStep(a)) }) } }) { Label("Add New Action", systemImage: "plus").font(.system(size: 12)).foregroundColor(Theme.text) }.padding(.top, 6)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }.background(Color.white)
             if !output.isEmpty { Divider(); ScrollView { Text(output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.frame(height: 80).background(Theme.statusBg) }
@@ -89,7 +89,7 @@ struct StepList: View {
         }
     }
     func addMenu(_ add: @escaping (MacroActionType) -> Void) -> some View {
-        Menu { ForEach(MacroActionType.allCases, id: \.self) { a in Button(a.rawValue) { add(a) } } } label: { Label("Add action", systemImage: "plus.circle") }.menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
+        AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { add(a) }) } }) { Label("Add action", systemImage: "plus.circle").font(.system(size: 11)).foregroundColor(Theme.text) }
     }
 }
 

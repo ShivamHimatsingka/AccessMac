@@ -86,7 +86,7 @@ struct QueryDocView: View {
             ForEach(Array(q.joins.enumerated()), id: \.offset) { i, j in
                 HStack(spacing: 4) {
                     Text("\(j.leftTable).\(j.leftField) = \(j.rightTable).\(j.rightField)").font(.system(size: 11))
-                    Picker("", selection: Binding(get: { q.joins[i].type }, set: { q.joins[i].type = $0 })) { ForEach(JoinType.allCases, id: \.self) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 100)
+                    AccessPicker(selection: Binding(get: { q.joins[i].type }, set: { q.joins[i].type = $0 }), options: JoinType.allCases.map { ($0.label, $0) }, width: 100)
                     Image(systemName: "xmark.circle").onTapGesture { q.joins.remove(at: i) }
                 }.padding(.horizontal, 6).padding(.vertical, 2).background(Theme.ribbonBody).cornerRadius(3)
             }
@@ -111,12 +111,12 @@ struct QueryDocView: View {
                     let i = q.fields.firstIndex { $0.id == f.id } ?? 0
                     VStack(spacing: 0) {
                         cell { TextField("", text: $f.field).textFieldStyle(.plain) }
-                        cell { Picker("", selection: $f.table) { Text("(expression)").tag(""); ForEach(q.tables, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
-                        if q.useGrouping { cell { Picker("", selection: $f.aggregate) { ForEach(Aggregate.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.labelsHidden() } }
+                        cell { AccessPicker(selection: $f.table, options: [("(expression)", "")] + q.tables.map { ($0, $0) }) }
+                        if q.useGrouping { cell { AccessPicker(selection: $f.aggregate, options: Aggregate.allCases.map { ($0.rawValue, $0) }) } }
                         if q.type == .update { cell { TextField("", text: $f.updateTo).textFieldStyle(.plain) } }
-                        if q.type == .crosstab { cell { Picker("", selection: $f.crosstab) { ForEach(["", "Row Heading", "Column Heading", "Value"], id: \.self) { Text($0.isEmpty ? "(not shown)" : $0).tag($0) } }.labelsHidden() } }
+                        if q.type == .crosstab { cell { AccessPicker(selection: $f.crosstab, options: [("(not shown)", ""), ("Row Heading", "Row Heading"), ("Column Heading", "Column Heading"), ("Value", "Value")]) } }
                         if q.type != .update && q.type != .delete {
-                            cell { Picker("", selection: $f.sort) { Text("").tag(""); Text("Ascending").tag("ASC"); Text("Descending").tag("DESC") }.labelsHidden() }
+                            cell { AccessPicker(selection: $f.sort, options: [("", ""), ("Ascending", "ASC"), ("Descending", "DESC")]) }
                             cell { Toggle("", isOn: $f.show).labelsHidden() }
                         }
                         cell { TextField("", text: $f.criteria).textFieldStyle(.plain) }
@@ -124,7 +124,8 @@ struct QueryDocView: View {
                         cell { TextField("", text: Binding(get: { f.or.indices.contains(1) ? f.or[1] : "" }, set: { setOr(&f, 1, $0) })).textFieldStyle(.plain) }
                     }.frame(width: 150).background(selectedCol == f.id ? Theme.selectionBlue.opacity(0.4) : Color.clear)
                     .overlay(alignment: .top) { Rectangle().fill(Color.clear).frame(height: 0) }
-                    .contextMenu { Button("Remove Column") { q.fields.remove(at: i) }; Button("Move Left") { if i > 0 { q.fields.swapAt(i, i - 1) } }; Button("Move Right") { if i < q.fields.count - 1 { q.fields.swapAt(i, i + 1) } }; Button("Alias…") { if let a = promptText("Column alias", initial: f.alias) { q.fields[i].alias = a } } }
+                    .accessContextMenu { [MenuEntry(title: "Remove Column", icon: "xmark", action: { q.fields.remove(at: i) }), MenuEntry(title: "Move Left", icon: "arrow.left", action: { if i > 0 { q.fields.swapAt(i, i - 1) } }),
+                                          MenuEntry(title: "Move Right", icon: "arrow.right", action: { if i < q.fields.count - 1 { q.fields.swapAt(i, i + 1) } }), MenuEntry(title: "Alias…", action: { if let a = promptText("Column alias", initial: f.alias) { q.fields[i].alias = a } })] }
                     .onTapGesture { selectedCol = f.id }
                     Rectangle().fill(Theme.gridLine).frame(width: 1)
                 }

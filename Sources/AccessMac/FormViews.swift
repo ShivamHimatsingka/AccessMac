@@ -43,7 +43,7 @@ struct ControlView: View {
             case .checkBox:
                 HStack { Toggle("", isOn: Binding(get: { val.lowercased() == "yes" }, set: { if live { rt.commit(c.field, $0 ? "Yes" : "No", control: c) } })).labelsHidden().disabled(!live); Spacer() }.padding(.horizontal, 4)
             case .comboBox:
-                if live { Picker("", selection: Binding(get: { val }, set: { rt.commit(c.field, $0, control: c) })) { Text("").tag(""); ForEach(rt.options(for: c), id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+                if live { AccessPicker(selection: Binding(get: { val }, set: { rt.commit(c.field, $0, control: c) }), options: [("", "")] + rt.options(for: c).map { ($0, $0) }) }
                 else { HStack { Text(showData ? val : c.field).font(font); Spacer(); Image(systemName: "chevron.down").font(.system(size: 9)) }.padding(.horizontal, 4) }
             case .list:
                 let opts = rt.options(for: c)
@@ -334,8 +334,10 @@ struct PropertySheet: View {
     func tf(_ b: Binding<String>) -> some View { TextField("", text: b).textFieldStyle(.roundedBorder) }
     func num(_ b: Binding<Double>) -> some View { TextField("", value: b, formatter: { let f = NumberFormatter(); f.maximumFractionDigits = 1; return f }()).textFieldStyle(.roundedBorder) }
     func actionPicker(_ b: Binding<String>) -> some View {
-        Picker("", selection: b) { Text("(none)").tag(""); Section("Macros") { ForEach(macros, id: \.self) { Text($0).tag("macro:\($0)") } }; Section("Scripts") { ForEach(scripts, id: \.self) { Text($0).tag("script:\($0)") } }
-            Section("Built-in") { ForEach(["Save", "New", "Delete", "Next", "Prev", "Close"], id: \.self) { Text("Record: \($0)").tag("action:\($0)") } } }.labelsHidden()
+        var opts: [(String, String)] = [("(none)", "")]
+        opts += macros.map { ("Macro: \($0)", "macro:\($0)") } + scripts.map { ("Script: \($0)", "script:\($0)") }
+        opts += ["Save", "New", "Delete", "Next", "Prev", "Close"].map { ("Record: \($0)", "action:\($0)") }
+        return AccessPicker(selection: b, options: opts)
     }
 
     @ViewBuilder func controlProps(_ i: Int) -> some View {
@@ -343,10 +345,10 @@ struct PropertySheet: View {
         row("Name") { tf(c.name) }
         if [.label, .button, .optionGroup, .image].contains(t) { row("Caption") { tf(c.caption) } }
         if [.textBox, .checkBox, .comboBox, .list, .optionGroup, .datePicker, .image, .calculated].contains(t) {
-            row("Control Source") { HStack { Picker("", selection: c.field) { Text("(unbound)").tag(""); ForEach(rt.fields.map(\.name), id: \.self) { Text($0).tag($0) } }.labelsHidden(); if t == .calculated || t == .textBox { TextField("=expr", text: c.field).textFieldStyle(.roundedBorder).frame(width: 60) } } } }
+            row("Control Source") { HStack { AccessPicker(selection: c.field, options: [("(unbound)", "")] + rt.fields.map { ($0.name, $0.name) }); if t == .calculated || t == .textBox { TextField("=expr", text: c.field).textFieldStyle(.roundedBorder).frame(width: 60) } } } }
         if t == .comboBox || t == .list { row("Row Source") { tf(c.rowSource) }; Text("Use  Table.Field  or  a;b;c").font(.system(size: 9)).foregroundColor(.secondary) }
         if t == .optionGroup || t == .tab { row(t == .tab ? "Pages" : "Options") { tf(c.options) } }
-        if t == .subform { row("Source Object") { Picker("", selection: c.subformName) { Text("(none)").tag(""); ForEach(forms, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+        if t == .subform { row("Source Object") { AccessPicker(selection: c.subformName, options: [("(none)", "")] + forms.map { ($0, $0) }) }
             row("Link Child Fields") { tf(c.linkChild) }; row("Link Master Fields") { tf(c.linkMaster) } }
         if t == .button { row("On Click") { actionPicker(c.onClick) } }
         if t != .tab { row("Tab Page") { tf(c.page) } }
@@ -362,10 +364,10 @@ struct PropertySheet: View {
     }
 
     @ViewBuilder var formProps: some View {
-        row("Record Source") { Picker("", selection: $def.recordSource) { Text("(none)").tag(""); ForEach(tables, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+        row("Record Source") { AccessPicker(selection: $def.recordSource, options: [("(none)", "")] + tables.map { ($0, $0) }) }
             .onChange(of: def.recordSource) { _ in rt.def = def; rt.bindSource() }
         row("Title") { tf($def.title) }
-        row("Default View") { Picker("", selection: $def.defaultView) { ForEach(["Single Form", "Continuous Forms", "Datasheet"], id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+        row("Default View") { AccessPicker(selection: $def.defaultView, options: ["Single Form", "Continuous Forms", "Datasheet"].map { ($0, $0) }) }
         row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
         row("Width") { num($def.width) }; row("Height") { num($def.height) }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }

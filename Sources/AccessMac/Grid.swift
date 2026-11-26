@@ -146,7 +146,7 @@ final class AccessRowView: NSTableRowView {
 
 final class GridTableView: NSTableView {
     var onDelete: (() -> Void)?; var onCopy: (() -> Void)?; var onPaste: (() -> Void)?; var onCut: (() -> Void)?
-    var menuProvider: ((Int, Int) -> NSMenu?)?
+    var menuProvider: ((Int, Int) -> [MenuEntry])?
     override func keyDown(with e: NSEvent) {
         if e.keyCode == 51 || e.keyCode == 117, selectedRowIndexes.count > 0, currentEditor() == nil { onDelete?(); return }
         super.keyDown(with: e)
@@ -154,10 +154,11 @@ final class GridTableView: NSTableView {
     @objc func copy(_ sender: Any?) { onCopy?() }
     @objc func cut(_ sender: Any?) { onCut?() }
     @objc func paste(_ sender: Any?) { onPaste?() }
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+    override func rightMouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil); let r = row(at: p), c = column(at: p)
         if r >= 0, !selectedRowIndexes.contains(r) { selectRowIndexes([r], byExtendingSelection: false) }
-        return menuProvider?(r, c)
+        if let items = menuProvider?(r, c), !items.isEmpty { AccessMenuController.shared.show(items, topLeft: NSEvent.mouseLocation) }
     }
 }
 
@@ -182,7 +183,7 @@ struct GridRepresentable: NSViewRepresentable {
         tv.selectionHighlightStyle = .regular
         let c = context.coordinator; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
         tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
-        tv.menuProvider = { [weak c] r, col in c?.contextMenu(r, col) }
+        tv.menuProvider = { [weak c] r, col in c?.contextEntries(r, col) ?? [] }
         sv.documentView = tv; c.parent = self; c.rebuildColumns(); coordinatorHook?(c)
         return sv
     }
@@ -197,7 +198,6 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     var parent: GridRepresentable!; weak var table: GridTableView?; var builtVersion = -1
     var currentCol = 0
     var model: GridModel { parent.model }
-    var extraMenu: ((Int, Int) -> [NSMenuItem])?
     var onDeleteRows: (([Int]) -> Void)?
     var onPasteRows: (([[String]]) -> Void)?
     var onSortChanged: (() -> Void)?
@@ -303,14 +303,19 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard model.editable, let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
         onPasteRows?(s.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) })
     }
-    func contextMenu(_ row: Int, _ col: Int) -> NSMenu? {
-        let m = NSMenu()
-        func add(_ t: String, _ sel: Selector) { let i = NSMenuItem(title: t, action: sel, keyEquivalent: ""); i.target = self; m.addItem(i) }
+    func contextEntries(_ row: Int, _ col: Int) -> [MenuEntry] {
+        var m: [MenuEntry] = []
         if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]) { currentCol = ci; ctxRow = row; ctxCol = ci
-            add("Equals “\(model.cell(row, ci).prefix(20))”", #selector(fEq)); add("Does Not Equal “\(model.cell(row, ci).prefix(20))”", #selector(fNe)); add("Contains “\(model.cell(row, ci).prefix(20))”", #selector(fHas)); m.addItem(.separator())
-            add("Sort A to Z", #selector(sAsc)); add("Sort Z to A", #selector(sDesc)); m.addItem(.separator()) }
-        if model.editable { add("Cut", #selector(doCut)); add("Copy", #selector(doCopy)); add("Paste", #selector(doPaste)); m.addItem(.separator()); add("Delete Record", #selector(doDelete)) } else { add("Copy", #selector(doCopy)) }
-        extraMenu?(row, col).forEach { m.addItem($0) }
+            let v = String(model.cell(row, ci).prefix(20))
+            m += [MenuEntry(title: "Equals “\(v)”", icon: "equal", action: { [weak self] in self?.fEq() }), MenuEntry(title: "Does Not Equal “\(v)”", icon: "notequal", action: { [weak self] in self?.fNe() }),
+                  MenuEntry(title: "Contains “\(v)”", icon: "text.magnifyingglass", action: { [weak self] in self?.fHas() }), .divider,
+                  MenuEntry(title: "Sort A to Z", icon: "arrow.up", action: { [weak self] in self?.sAsc() }), MenuEntry(title: "Sort Z to A", icon: "arrow.down", action: { [weak self] in self?.sDesc() }), .divider]
+        }
+        if model.editable {
+            m += [MenuEntry(title: "Cut", icon: "scissors", shortcut: "⌘X", action: { [weak self] in self?.doCut() }), MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.doCopy() }),
+                  MenuEntry(title: "Paste", icon: "doc.on.clipboard", shortcut: "⌘V", action: { [weak self] in self?.doPaste() }), .divider,
+                  MenuEntry(title: "Delete Record", icon: "xmark", action: { [weak self] in self?.doDelete() })]
+        } else { m.append(MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.doCopy() })) }
         return m
     }
     var ctxRow = 0, ctxCol = 0
