@@ -10,10 +10,14 @@ struct TableDesignView: View {
     @State private var tableDesc = ""
     @State private var loaded = false
     @State private var dirty = false
+    @State private var showProps = false
+    @State private var showBuilder = false
+    @State private var builderText = ""
 
     var selIndex: Int? { rows.firstIndex { $0.id == sel } }
 
     var body: some View {
+        HStack(spacing: 0) {
         VStack(spacing: 0) {
             // field grid
             HStack(spacing: 0) {
@@ -54,7 +58,44 @@ struct TableDesignView: View {
                 }.frame(width: 300).padding(8)
             }.frame(height: 270).background(Theme.navBg)
         }
+            if showProps { Divider(); propertySheetPane }
+        }
         .onAppear { load(); wire() }.onChange(of: dirty) { controller.dirty = $0 }
+        .sheet(isPresented: $showBuilder) { builderSheet }
+    }
+
+    /// Table-level Property Sheet (Table Design ▸ Show/Hide ▸ Property Sheet).
+    var propertySheetPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack { Text("Property Sheet").font(.system(size: 13, weight: .semibold)); Spacer()
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).onTapGesture { showProps = false } }.padding(8).background(Theme.navHeader)
+            Text("Selection type: Table Properties").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.horizontal, 8).padding(.vertical, 5)
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Description").font(.system(size: 12)).foregroundColor(Theme.text)
+                TextField("", text: $tableDesc).textFieldStyle(.roundedBorder).onChange(of: tableDesc) { _ in dirty = true }
+                Text("Stored in the table's description in the database file.").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.top, 4)
+            }.padding(8)
+            Spacer()
+        }.frame(width: 280).background(Color.white)
+    }
+
+    /// Expression Builder for the selected field's validation rule.
+    var builderSheet: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Expression Builder").font(.system(size: 14, weight: .semibold))
+            Text("Enter an expression to validate this field (SQL expression; use the field name).").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
+            TextEditor(text: $builderText).font(.system(size: 13, design: .monospaced)).frame(height: 90).overlay(Rectangle().stroke(Color(white: 0.7)))
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading) { Text("Fields").font(.system(size: 11, weight: .semibold))
+                    ScrollView { VStack(alignment: .leading, spacing: 2) { ForEach(rows) { r in Text(r.f.name).font(.system(size: 12)).onTapGesture { builderText += quoteIdent(r.f.name) } } }.frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 120).overlay(Rectangle().stroke(Color(white: 0.8))) }
+                VStack(alignment: .leading) { Text("Operators").font(.system(size: 11, weight: .semibold))
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(52)), count: 3)) { ForEach(["=", "<>", "<", ">", "<=", ">=", "AND", "OR", "NOT", "IN ()", "LIKE", "IS NULL", "BETWEEN", "+", "-"], id: \.self) { o in Button(o) { builderText += " \(o) " }.buttonStyle(.bordered).font(.system(size: 11)) } } }
+                VStack(alignment: .leading) { Text("Functions").font(.system(size: 11, weight: .semibold))
+                    ScrollView { VStack(alignment: .leading, spacing: 2) { ForEach(["abs(x)", "length(x)", "upper(x)", "lower(x)", "round(x, 2)", "trim(x)", "substr(x, 1, 3)", "date('now')", "coalesce(x, 0)"], id: \.self) { fn in Text(fn).font(.system(size: 12, design: .monospaced)).onTapGesture { builderText += fn } } }.frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 120).overlay(Rectangle().stroke(Color(white: 0.8))) }
+            }
+            HStack { Spacer(); Button("Cancel") { showBuilder = false }; Button("OK") { if let i = selIndex { rows[i].f.validationRule = builderText.trimmingCharacters(in: .whitespacesAndNewlines); dirty = true }; showBuilder = false }.keyboardShortcut(.defaultAction) }
+        }.padding(16).frame(width: 560)
     }
 
     func hdr(_ t: String, _ w: CGFloat?, bg: Color = .white) -> some View {
@@ -133,6 +174,8 @@ struct TableDesignView: View {
                 case "design.up": if let i = selIndex, i > 0 { rows.swapAt(i, i - 1); dirty = true }
                 case "design.down": if let i = selIndex, i < rows.count - 1 { rows.swapAt(i, i + 1); dirty = true }
                 case "design.indexes": app.sheet = .indexes(table)
+                case "design.props": showProps.toggle()
+                case "design.builder": if let i = selIndex { builderText = rows[i].f.validationRule; showBuilder = true }
                 case "design.test":
                     guard let p = app.project else { return }
                     var lines: [String] = []

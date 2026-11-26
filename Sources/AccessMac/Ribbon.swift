@@ -197,10 +197,11 @@ struct RibbonView: View {
             return [RGroup(title: "Help", cols: [.large(RItem("help.docs", "Help", "questionmark.circle")), .smalls([RItem("help.shortcuts", "Keyboard Shortcuts", "keyboard"), RItem("help.about", "About", "info.circle")])])]
         case "Table Design":
             return [
-                RGroup(title: "Views", cols: [.large(RItem("view.datasheet", "Datasheet View", "tablecells"))]),
-                RGroup(title: "Tools", cols: [.large(RItem("design.pk", "Primary Key", "key")), .large(RItem("design.test", "Test Validation Rules", "checkmark.shield")),
+                RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "tablecells", menu: [RItem("view.datasheet", "Datasheet View", "tablecells"), RItem("view.design", "Design View", "ruler")]))]),
+                RGroup(title: "Tools", cols: [.large(RItem("design.pk", "Primary Key", "key")), .large(RItem("design.builder", "Builder", "wand.and.stars")), .large(RItem("design.test", "Test Validation Rules", "checkmark.shield")),
                                               .smalls([RItem("design.insert", "Insert Rows", "plus.rectangle.on.rectangle"), RItem("design.delete", "Delete Rows", "minus.rectangle"), RItem("design.up", "Move Up", "arrow.up")]),
-                                              .smalls([RItem("save", "Save", "square.and.arrow.down"), RItem("design.indexes", "Indexes", "list.number"), RItem("design.down", "Move Down", "arrow.down")])]),
+                                              .smalls([RItem("save", "Save", "square.and.arrow.down"), RItem("design.down", "Move Down", "arrow.down")])]),
+                RGroup(title: "Show/Hide", cols: [.large(RItem("design.props", "Property Sheet", "list.bullet.rectangle")), .large(RItem("design.indexes", "Indexes", "list.number"))]),
                 RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
             ]
         case "Query Design":
@@ -278,7 +279,7 @@ struct RibbonButton: View {
             } else if large {
                 VStack(spacing: 3) {
                     AccessIcon(name: item.icon, size: 32).frame(height: 34)
-                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minWidth: 64, maxWidth: 84)
+                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minWidth: 64, maxWidth: 104)
                     if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
                 }.frame(minWidth: 62).padding(.vertical, 3).padding(.horizontal, 4)
             } else {
@@ -287,7 +288,7 @@ struct RibbonButton: View {
                     Text(item.title).font(.system(size: 12)).lineLimit(1)
                     Spacer(minLength: 0)
                     if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
-                }.frame(minWidth: 96, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
+                }.frame(minWidth: 112, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
             }
         }
         Group {
