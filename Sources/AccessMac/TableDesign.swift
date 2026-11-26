@@ -17,19 +17,21 @@ struct TableDesignView: View {
         VStack(spacing: 0) {
             // field grid
             HStack(spacing: 0) {
-                hdr("", 26); hdr("Field Name", 220); hdr("Data Type", 150); hdr("Description (Optional)", nil)
-            }.frame(height: 22).background(Theme.headerBg).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) }
+                hdr("", 26, bg: Theme.rowSelector); hdr("Field Name", 220, bg: Theme.colHeaderSelected); hdr("Data Type", 150); hdr("Description (Optional)", nil)
+            }.frame(height: 22).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach($rows) { $r in
                         HStack(spacing: 0) {
-                            ZStack { Rectangle().fill(sel == r.id ? Theme.selectionBlue : Theme.headerBg); if r.f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 9)).foregroundColor(.orange) } else if sel == r.id { Text("▶").font(.system(size: 8)) } }.frame(width: 26)
+                            ZStack { Rectangle().fill(sel == r.id ? Theme.rowSelectorCurrent : Theme.rowSelector); if r.f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 9)).foregroundColor(.orange) } else if sel == r.id { Text("▶").font(.system(size: 8)) } }.frame(width: 26)
                             TextField("", text: $r.f.name, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).frame(width: 220).onChange(of: r.f.name) { _ in dirty = true }
                             Divider()
-                            Picker("", selection: $r.f.type) { ForEach(FieldType.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 150).onChange(of: r.f.type) { _ in dirty = true; sel = r.id }
+                            Menu { ForEach(FieldType.allCases, id: \.self) { t in Button(t.rawValue) { r.f.type = t; dirty = true; sel = r.id } } } label: {
+                                HStack(spacing: 0) { Text(r.f.type.rawValue).font(.system(size: 12)).foregroundColor(Theme.text); Spacer(minLength: 0); if sel == r.id { Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(Theme.groupLabel) } }.padding(.horizontal, 4).contentShape(Rectangle())
+                            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 150)
                             Divider()
                             TextField("", text: $r.f.description, onEditingChanged: { if $0 { sel = r.id } }).textFieldStyle(.plain).padding(.horizontal, 4).onChange(of: r.f.description) { _ in dirty = true }
-                        }.frame(height: 22).background(sel == r.id ? Theme.selectionBlue.opacity(0.35) : Color.white).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) }
+                        }.frame(height: 20).background(sel == r.id ? Color(hex: 0xF3F8FD) : Color.white).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) }
                         .contentShape(Rectangle()).onTapGesture { sel = r.id }
                     }
                     Color.white.frame(height: 200).contentShape(Rectangle()).onTapGesture(count: 2) { insertRow(at: rows.count) }
@@ -39,24 +41,25 @@ struct TableDesignView: View {
             // property sheet
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Field Properties").font(.system(size: 11, weight: .semibold)).padding(4)
+                    Text("Field Properties").font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    HStack(spacing: 0) { Text("General").font(.system(size: 11)).padding(.horizontal, 9).padding(.vertical, 3).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 0.5)); Spacer() }.padding(.leading, 6)
                     if let i = selIndex { propertySheet(i) } else { Text("Select a field to edit its properties.").font(.caption).foregroundColor(.secondary).padding() }
                     Spacer()
                 }.frame(maxWidth: .infinity, alignment: .topLeading)
                 Divider()
                 VStack(alignment: .leading) {
-                    Text("Table description").font(.system(size: 11, weight: .semibold))
+                    Text("A field name can be up to 64 characters long, including spaces. Primary key fields are required and unique. Validation rules are SQL expressions that reference the field, e.g.  Total >= 0 . Changes are applied when you press Save.").font(.system(size: 11)).foregroundColor(Theme.groupLabel)
+                    Text("Table description").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.top, 8)
                     TextField("", text: $tableDesc).textFieldStyle(.roundedBorder).onChange(of: tableDesc) { _ in dirty = true }
-                    Text("Field names can be up to 64 characters. Primary key fields are required and unique. Validation rules are SQL expressions that reference the field, e.g.  Total >= 0 . Changes are applied when you press Save.").font(.system(size: 11)).foregroundColor(.secondary).padding(.top, 6)
                 }.frame(width: 300).padding(8)
-            }.frame(height: 270).background(Theme.ribbonBody)
+            }.frame(height: 270).background(Theme.navBg)
         }
         .onAppear { load(); wire() }
     }
 
-    func hdr(_ t: String, _ w: CGFloat?) -> some View {
-        Text(t).font(.system(size: 12)).padding(.horizontal, 6).frame(width: w, alignment: .leading).frame(maxWidth: w == nil ? .infinity : nil, alignment: .leading)
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.gridLine).frame(width: 1) }
+    func hdr(_ t: String, _ w: CGFloat?, bg: Color = .white) -> some View {
+        Text(t).font(.system(size: 12)).foregroundColor(Theme.text).padding(.horizontal, 6).frame(width: w, alignment: .center).frame(maxWidth: w == nil ? .infinity : nil, maxHeight: .infinity, alignment: .center)
+            .background(bg).overlay(alignment: .trailing) { Rectangle().fill(Theme.gridLine).frame(width: 1) }
     }
 
     @ViewBuilder func propertySheet(_ i: Int) -> some View {
@@ -72,14 +75,18 @@ struct TableDesignView: View {
                 prop("Default Value") { TextField("SQL expr, e.g. 'US' or 0", text: f.defaultValue).textFieldStyle(.plain) }
                 prop("Validation Rule") { TextField("e.g. \(f.wrappedValue.name) > 0", text: f.validationRule).textFieldStyle(.plain) }
                 prop("Validation Text") { TextField("Message shown on violation", text: f.validationText).textFieldStyle(.plain) }
-                prop("Required") { Picker("", selection: f.required) { Text("No").tag(false); Text("Yes").tag(true) }.labelsHidden().pickerStyle(.segmented).frame(width: 110) }
-                prop("Indexed") { Picker("", selection: Binding(get: { f.wrappedValue.unique ? 2 : (f.wrappedValue.indexed ? 1 : 0) }, set: { v in var x = f.wrappedValue; x.unique = v == 2; x.indexed = v == 1; f.wrappedValue = x })) {
-                    Text("No").tag(0); Text("Yes (Duplicates OK)").tag(1); Text("Yes (No Duplicates)").tag(2) }.labelsHidden() }
+                prop("Required") { Menu { Button("No") { f.wrappedValue.required = false }; Button("Yes") { f.wrappedValue.required = true } } label: { Text(f.wrappedValue.required ? "Yes" : "No").font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) }.menuStyle(.borderlessButton).menuIndicator(.hidden) }
+                prop("Indexed") { Menu {
+                    Button("No") { f.wrappedValue.indexed = false; f.wrappedValue.unique = false }; Button("Yes (Duplicates OK)") { f.wrappedValue.indexed = true; f.wrappedValue.unique = false }; Button("Yes (No Duplicates)") { f.wrappedValue.indexed = false; f.wrappedValue.unique = true }
+                } label: { Text(f.wrappedValue.unique ? "Yes (No Duplicates)" : (f.wrappedValue.indexed ? "Yes (Duplicates OK)" : "No")).font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) }.menuStyle(.borderlessButton).menuIndicator(.hidden) }
             }
         }.padding(.horizontal, 4)
     }
     func prop<C: View>(_ label: String, @ViewBuilder _ c: () -> C) -> some View {
-        HStack { Text(label).font(.system(size: 11)).frame(width: 110, alignment: .leading); c().font(.system(size: 11)).frame(maxWidth: 280, alignment: .leading); Spacer() }.padding(.vertical, 1.5)
+        HStack(spacing: 0) {
+            Text(label).font(.system(size: 11)).foregroundColor(Theme.text).padding(.horizontal, 4).frame(width: 130, height: 19, alignment: .leading).background(Theme.navBg).overlay(Rectangle().stroke(Color(white: 0.68), lineWidth: 0.5))
+            c().font(.system(size: 11)).padding(.horizontal, 3).frame(maxWidth: 420, minHeight: 19, alignment: .leading).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.68), lineWidth: 0.5))
+        }
     }
 
     func load() {
@@ -134,6 +141,8 @@ struct TableDesignView: View {
         }
     }
 }
+
+extension Color { init(hex: UInt32) { self = Theme.hex(hex) } }
 
 extension AppState {
     /// After a design change, reload any open datasheet for the table.

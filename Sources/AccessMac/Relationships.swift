@@ -11,9 +11,10 @@ struct RelationshipsView: View {
     @State private var edit: RelEdit?
     @State private var loaded = false
     @State private var dragStart: [String: CGPoint] = [:]
+    @State private var selTable: String?
 
     struct RelEdit: Identifiable { let id = UUID(); var rel: Relationship; var isNew: Bool }
-    let boxW: CGFloat = 170, headH: CGFloat = 22, rowH: CGFloat = 18
+    let boxW: CGFloat = 170, headH: CGFloat = 24, rowH: CGFloat = 18
 
     func boxHeight(_ t: String) -> CGFloat { headH + CGFloat(defs[t]?.fields.count ?? 0) * rowH + 4 }
     func fieldY(_ t: String, _ f: String) -> CGFloat { let i = defs[t]?.fields.firstIndex { $0.name == f } ?? 0; return (pos[t]?.y ?? 0) + headH + CGFloat(i) * rowH + rowH / 2 }
@@ -21,7 +22,7 @@ struct RelationshipsView: View {
     var body: some View {
         ScrollView([.horizontal, .vertical]) {
             ZStack(alignment: .topLeading) {
-                Color.white.frame(width: 2400, height: 1600)
+                Theme.designCanvas.frame(width: 2400, height: 1600)
                 Canvas { ctx, _ in
                     for r in rels {
                         guard let pp = pos[r.parentTable], let cp = pos[r.childTable] else { continue }
@@ -33,17 +34,18 @@ struct RelationshipsView: View {
                         let mid = (px + cx) / 2
                         if r.parentTable == r.childTable { path.addLine(to: CGPoint(x: px + 25, y: py)); path.addLine(to: CGPoint(x: px + 25, y: cy)); path.addLine(to: CGPoint(x: px, y: cy)) }
                         else { path.addLine(to: CGPoint(x: px + 14 * dir, y: py)); path.addLine(to: CGPoint(x: mid, y: py)); path.addLine(to: CGPoint(x: mid, y: cy)); path.addLine(to: CGPoint(x: cx - 14 * dir, y: cy)); path.addLine(to: CGPoint(x: cx, y: cy)) }
-                        ctx.stroke(path, with: .color(.black), lineWidth: r.enforceIntegrity ? 2 : 1)
-                        ctx.draw(Text("1").font(.system(size: 11, weight: .bold)), at: CGPoint(x: px + 8 * dir, y: py - 8))
-                        ctx.draw(Text(r.kind == .oneToOne ? "1" : "∞").font(.system(size: 12, weight: .bold)), at: CGPoint(x: cx - 8 * dir, y: cy - 8))
+                        ctx.stroke(path, with: .color(Color(white: 0.25)), lineWidth: 1)
+                        ctx.draw(Text("1").font(.system(size: 9)), at: CGPoint(x: px + 8 * dir, y: py - 8))
+                        ctx.draw(Text(r.kind == .oneToOne ? "1" : "∞").font(.system(size: 10)), at: CGPoint(x: cx - 8 * dir, y: cy - 8))
                     }
                 }.frame(width: 2400, height: 1600).allowsHitTesting(false)
                 // clickable midpoint handles
                 ForEach(rels) { r in
                     if let pp = pos[r.parentTable], let cp = pos[r.childTable] {
                         let mx = (pp.x + cp.x + boxW) / 2, my = (fieldY(r.parentTable, r.parentField) + fieldY(r.childTable, r.childField)) / 2
-                        Image(systemName: "pencil.circle.fill").font(.system(size: 13)).foregroundColor(Theme.accent).background(Circle().fill(Color.white))
-                            .offset(x: (r.parentTable == r.childTable ? pp.x + boxW + 25 : mx) - 7, y: my - 7).onTapGesture(count: 1) { edit = RelEdit(rel: r, isNew: false) }.help("Edit relationship \(r.name)")
+                        Color.clear.frame(width: 18, height: 18).contentShape(Rectangle())
+                            .offset(x: (r.parentTable == r.childTable ? pp.x + boxW + 25 : mx) - 9, y: my - 9)
+                            .onTapGesture(count: 2) { edit = RelEdit(rel: r, isNew: false) }.help("Double-click to edit relationship \(r.name)")
                     }
                 }
                 ForEach(visible, id: \.self) { t in box(t) }
@@ -51,24 +53,28 @@ struct RelationshipsView: View {
             }
         }
         .defaultScrollAnchor(.topLeading)
-        .background(Color.white)
+        .background(Theme.designCanvas)
         .onAppear { load(); wire() }
         .sheet(item: $edit) { e in RelEditor(edit: e, onDone: { refresh() }).environmentObject(app) }
     }
 
     func box(_ t: String) -> some View {
-        let d = defs[t]
+        let d = defs[t]; let selected = selTable == t
         return VStack(spacing: 0) {
-            Text(t).font(.system(size: 11, weight: .semibold)).frame(maxWidth: .infinity).frame(height: headH).background(Theme.hex(0xDCE6F1))
+            Text(t).font(.system(size: 11)).foregroundColor(Theme.text).padding(.leading, 8).frame(maxWidth: .infinity, alignment: .leading).frame(height: headH).background(Color.white)
+                .contentShape(Rectangle()).onTapGesture { selTable = t }
                 .gesture(DragGesture().onChanged { v in
+                    selTable = t
                     let base = dragStart[t] ?? pos[t] ?? .zero; dragStart[t] = base
                     pos[t] = CGPoint(x: max(0, base.x + v.translation.width), y: max(0, base.y + v.translation.height))
                 }.onEnded { _ in dragStart[t] = nil; saveLayout() })
-                .contextMenu { Button("Remove from Layout") { visible.removeAll { $0 == t }; saveLayout() } }
+                .contextMenu { Button("Hide Table") { visible.removeAll { $0 == t }; saveLayout() } }
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
             VStack(spacing: 0) {
                 ForEach(d?.fields ?? []) { f in
-                    HStack(spacing: 4) { Image(systemName: f.isPrimaryKey ? "key.fill" : "circle").font(.system(size: 8)).foregroundColor(f.isPrimaryKey ? .orange : .clear).frame(width: 12); Text(f.name).font(.system(size: 11)).fontWeight(f.isPrimaryKey ? .semibold : .regular); Spacer() }
-                        .padding(.horizontal, 4).frame(height: rowH).contentShape(Rectangle())
+                    HStack(spacing: 4) { if f.isPrimaryKey { Image(systemName: "key.fill").font(.system(size: 8)).foregroundColor(Color(white: 0.25)).frame(width: 14) } else { Color.clear.frame(width: 14, height: 1) }
+                        Text(f.name).font(.system(size: 10)).foregroundColor(Theme.text); Spacer() }
+                        .padding(.horizontal, 6).frame(height: rowH).background(selected && f.isPrimaryKey ? Theme.fieldSelected : Color.clear).contentShape(Rectangle())
                         .onDrag { NSItemProvider(object: "\(t)|\(f.name)" as NSString) }
                         .onDrop(of: [.plainText], isTargeted: nil) { prov in
                             _ = prov.first?.loadObject(ofClass: NSString.self) { s, _ in
@@ -77,8 +83,7 @@ struct RelationshipsView: View {
                             return true }
                 }
             }.padding(.bottom, 4)
-        }.frame(width: boxW).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder)).offset(x: pos[t]?.x ?? 0, y: pos[t]?.y ?? 0)
-            .shadow(color: .black.opacity(0.08), radius: 2)
+        }.frame(width: boxW).background(Color.white).overlay(Rectangle().stroke(selected ? Theme.tableSelected : Theme.accent, lineWidth: selected ? 3 : 1.5)).offset(x: pos[t]?.x ?? 0, y: pos[t]?.y ?? 0)
     }
 
     func newRel(from a: (String, String), to b: (String, String)) {

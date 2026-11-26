@@ -89,6 +89,7 @@ final class AppState: ObservableObject, MacroHost {
         if let d = document, d.url.standardizedFileURL == url.standardizedFileURL { showBackstage = false; return }
         guard closeCurrent() else { return }
         var recover = false
+        if ProcessInfo.processInfo.environment["ACCESSMAC_AUTOMATION"] != nil { AccessDocument.discardWorkingCopy(for: url) }   // test automation: never prompt
         if let when = AccessDocument.pendingRecovery(for: url) {
             let a = NSAlert(); a.messageText = "Recover unsaved changes?"
             a.informativeText = "\(url.lastPathComponent) was not closed properly. Changes made up to \(when.formatted(date: .abbreviated, time: .standard)) were not yet written to the file.\n\nRecover them, or open the file as it was last saved?"
@@ -177,7 +178,7 @@ final class AppState: ObservableObject, MacroHost {
     }
 
     private var recentKey: String { "recentDatabases" }
-    func loadRecent() { recent = (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
+    func loadRecent() { recent = (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).map { URL(fileURLWithPath: $0) }.filter { AccessDocument.isAccessFile($0) && FileManager.default.fileExists(atPath: $0.path) } }
     func saveRecent() { UserDefaults.standard.set(recent.map(\.path), forKey: recentKey) }
 
     // MARK: tabs

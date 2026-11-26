@@ -42,6 +42,7 @@ protocol GridModel: AnyObject {
     func cell(_ row: Int, _ col: Int) -> String
     func isBool(_ col: Int) -> Bool
     func isNumeric(_ col: Int) -> Bool
+    func isLink(_ col: Int) -> Bool
     func rawText(_ row: Int, _ col: Int) -> String
     func set(row: Int, col: Int, text: String) throws
     func sortBy(col: Int, ascending: Bool?)
@@ -73,6 +74,7 @@ final class TableGridModel: GridModel {
     func rawText(_ row: Int, _ col: Int) -> String { let v = value(row, col); if td.def.fields[col].type == .boolean { return v.isNull ? "" : (v.intValue == 0 ? "No" : "Yes") }; return v.description }
     func isBool(_ col: Int) -> Bool { td.def.fields[col].type == .boolean }
     func isNumeric(_ col: Int) -> Bool { td.def.fields[col].type.isNumeric }
+    func isLink(_ col: Int) -> Bool { td.def.fields[col].type == .hyperlink }
     func set(row: Int, col: Int, text: String) throws {
         let f = td.def.fields[col]
         if row >= count { _ = try td.insert([f.name: text]); reload(); return }
@@ -100,6 +102,7 @@ final class ResultGridModel: GridModel {
     func cell(_ row: Int, _ col: Int) -> String { result.rows[order[row]][col].description }
     func rawText(_ row: Int, _ col: Int) -> String { cell(row, col) }
     func isBool(_ col: Int) -> Bool { false }
+    func isLink(_ col: Int) -> Bool { false }
     func isNumeric(_ col: Int) -> Bool { result.rows.prefix(50).contains { $0[col].doubleValue != nil && !($0[col].description.isEmpty) && { if case .text = $0[col] { return false }; return true }($0) } }
     func set(row: Int, col: Int, text: String) throws {}
     func sortBy(col: Int, ascending: Bool?) {
@@ -110,6 +113,35 @@ final class ResultGridModel: GridModel {
             return a ? x.description.localizedCaseInsensitiveCompare(y.description) == .orderedAscending : x.description.localizedCaseInsensitiveCompare(y.description) == .orderedDescending
         }
     }
+}
+
+/// Access-style column header: white, left-aligned text, ▾ arrow, yellow when it is the selected column.
+final class AccessHeaderCell: NSTableHeaderCell {
+    var isSelectedColumn: () -> Bool = { false }
+    var showArrow = true
+    var italic = false
+    override func draw(withFrame f: NSRect, in v: NSView) {
+        (isSelectedColumn() ? Theme.ns(0xFFE367) : NSColor.white).setFill(); f.fill()
+        Theme.ns(0xD4D4D4).setFill()
+        NSRect(x: f.maxX - 1, y: f.minY, width: 1, height: f.height).fill(); NSRect(x: f.minX, y: f.maxY - 1, width: f.width, height: 1).fill()
+        let font = italic ? NSFontManager.shared.convert(NSFont.systemFont(ofSize: 12), toHaveTrait: .italicFontMask) : NSFont.systemFont(ofSize: 12)
+        let a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.ns(0x242424)]
+        let str = NSAttributedString(string: stringValue, attributes: a); let sz = str.size()
+        str.draw(at: NSPoint(x: f.minX + 6, y: f.minY + (f.height - sz.height) / 2))
+        if showArrow {
+            let p = NSBezierPath(); let cx = f.maxX - 12, cy = f.midY
+            p.move(to: NSPoint(x: cx - 3.5, y: cy - 1.5)); p.line(to: NSPoint(x: cx + 3.5, y: cy - 1.5)); p.line(to: NSPoint(x: cx, y: cy + 2.5)); p.close()
+            Theme.ns(0x505050).setFill(); p.fill()
+        }
+    }
+}
+
+/// Alternating rows and the Access blue selection band.
+final class AccessRowView: NSTableRowView {
+    var alt = false
+    override var isEmphasized: Bool { get { true } set {} }
+    override func drawBackground(in r: NSRect) { (alt ? Theme.ns(0xF4F4F4) : NSColor.white).setFill(); r.fill() }
+    override func drawSelection(in r: NSRect) { Theme.ns(0xA5CFEF).setFill(); r.fill() }
 }
 
 final class GridTableView: NSTableView {
@@ -134,6 +166,8 @@ struct GridRepresentable: NSViewRepresentable {
     var version: Int
     var onSelect: (Int, Int) -> Void = { _, _ in }
     var onError: (Error) -> Void = { _ in }
+    var addColumn = false
+    var onClickToAdd: ((NSView) -> Void)? = nil
     var coordinatorHook: ((GridCoordinator) -> Void)? = nil
     var rowMarkers = true
 
@@ -141,10 +175,10 @@ struct GridRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let sv = NSScrollView(); sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true; sv.borderType = .noBorder
         let tv = GridTableView(); tv.allowsMultipleSelection = true; tv.allowsColumnReordering = true; tv.allowsColumnResizing = true
-        tv.rowHeight = 21; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
-        tv.gridColor = Theme.ns(0xD4D4D4); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
+        tv.rowHeight = 20; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
+        tv.gridColor = Theme.ns(0xDADADA); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
         tv.columnAutoresizingStyle = .noColumnAutoresizing; tv.allowsColumnSelection = false; tv.focusRingType = .none
-        tv.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        tv.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
         tv.selectionHighlightStyle = .regular
         let c = context.coordinator; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
         tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
@@ -172,12 +206,28 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func rebuildColumns() {
         guard let t = table else { return }
         for c in t.tableColumns { t.removeTableColumn(c) }
-        if parent.rowMarkers { let m = NSTableColumn(identifier: .init("marker")); m.width = 22; m.minWidth = 22; m.maxWidth = 22; m.title = ""; m.resizingMask = []; t.addTableColumn(m) }
+        if parent.rowMarkers {
+            let m = NSTableColumn(identifier: .init("marker")); m.width = 22; m.minWidth = 22; m.maxWidth = 22; m.resizingMask = []
+            let h = AccessHeaderCell(textCell: ""); h.showArrow = false; h.isSelectedColumn = { false }; m.headerCell = h; t.addTableColumn(m)
+        }
         for (i, title) in model.columnTitles.enumerated() {
-            let c = NSTableColumn(identifier: .init("c\(i)")); c.title = title; c.width = max(90, CGFloat(title.count) * 9 + 30); c.minWidth = 40
+            let c = NSTableColumn(identifier: .init("c\(i)")); c.width = max(72, CGFloat(title.count) * 6.6 + 26); c.minWidth = 40
+            let h = AccessHeaderCell(textCell: title); h.isSelectedColumn = { [weak self] in self?.currentCol == i && (self?.model.editable ?? false) }
+            c.headerCell = h
             c.sortDescriptorPrototype = NSSortDescriptor(key: "c\(i)", ascending: true); t.addTableColumn(c)
         }
+        if parent.addColumn {
+            let c = NSTableColumn(identifier: .init("add")); c.width = 110; c.minWidth = 80
+            let h = AccessHeaderCell(textCell: "Click to Add"); h.showArrow = true; h.italic = true; h.isSelectedColumn = { false }; c.headerCell = h; t.addTableColumn(c)
+        }
         t.reloadData()
+        if model.editable, t.numberOfRows > 1, t.selectedRow < 0 { t.selectRowIndexes([0], byExtendingSelection: false); parent.onSelect(0, 0) }   // Access selects the first record
+    }
+    func tableView(_ tv: NSTableView, didClick tc: NSTableColumn) {
+        if tc.identifier.rawValue == "add", let h = tv.headerView { parent.onClickToAdd?(h) }
+    }
+    func tableView(_ tv: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let v = AccessRowView(); v.alt = row % 2 == 1 && !model.isNewRow(row); return v
     }
     func colIndex(_ tc: NSTableColumn?) -> Int? { guard let id = tc?.identifier.rawValue, id.hasPrefix("c") else { return nil }; return Int(id.dropFirst()) }
 
@@ -185,22 +235,39 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func tableView(_ tv: NSTableView, viewFor tc: NSTableColumn?, row: Int) -> NSView? {
         guard let tc = tc else { return nil }
         let id = NSUserInterfaceItemIdentifier("cell")
-        let f: NSTextField = (tv.makeView(withIdentifier: id, owner: nil) as? NSTextField) ?? {
-            let t = NSTextField(); t.identifier = id; t.isBordered = false; t.drawsBackground = false; t.font = Theme.nsFont; t.lineBreakMode = .byTruncatingTail; t.cell?.usesSingleLineMode = true; t.delegate = self; return t }()
-        if tc.identifier.rawValue == "marker" {
-            f.isEditable = false; f.alignment = .center; f.textColor = .secondaryLabelColor
-            f.stringValue = model.isNewRow(row) ? "✱" : (tv.selectedRow == row ? "▶" : ""); return f
+        func field() -> NSTextField {
+            (tv.makeView(withIdentifier: id, owner: nil) as? NSTextField) ?? {
+                let t = NSTextField(); t.identifier = id; t.isBordered = false; t.drawsBackground = false; t.font = Theme.nsFont; t.lineBreakMode = .byTruncatingTail; t.cell?.usesSingleLineMode = true; t.delegate = self; return t }()
         }
+        if tc.identifier.rawValue == "marker" {
+            let f = field(); f.isEditable = false; f.alignment = .center; f.textColor = .secondaryLabelColor
+            f.drawsBackground = true; f.backgroundColor = Theme.ns(tv.selectedRow == row ? 0xFFDC61 : 0xDFE3E8)
+            f.stringValue = model.isNewRow(row) ? "✱" : ""; return f
+        }
+        if tc.identifier.rawValue == "add" { let f = field(); f.isEditable = false; f.stringValue = ""; f.drawsBackground = false; return f }
         guard let ci = colIndex(tc) else { return nil }
-        f.isEditable = model.editable; f.stringValue = model.cell(row, ci)
+        if model.isBool(ci) && !model.isNewRow(row) {
+            let bid = NSUserInterfaceItemIdentifier("bool")
+            let iv = (tv.makeView(withIdentifier: bid, owner: nil) as? NSImageView) ?? { let v = NSImageView(); v.identifier = bid; v.imageAlignment = .alignCenter; v.imageScaling = .scaleProportionallyDown; return v }()
+            let on = model.rawText(row, ci).lowercased() == "yes"
+            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            iv.image = NSImage(systemSymbolName: on ? "checkmark.square.fill" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+            iv.contentTintColor = on ? Theme.ns(0x005FB8) : Theme.ns(0x8A8A8A); return iv
+        }
+        let f = field(); f.drawsBackground = false
+        f.isEditable = model.editable
+        let text = model.cell(row, ci)
+        if model.isLink(ci) && !text.isEmpty {
+            f.attributedStringValue = NSAttributedString(string: text, attributes: [.font: Theme.nsFont, .foregroundColor: Theme.ns(0x0563C1), .underlineStyle: NSUnderlineStyle.single.rawValue])
+        } else { f.stringValue = text }
         f.alignment = model.isBool(ci) ? .center : (model.isNumeric(ci) ? .right : .left)
-        f.textColor = model.isNewRow(row) ? .tertiaryLabelColor : .labelColor
+        f.textColor = model.isNewRow(row) ? .tertiaryLabelColor : NSColor(srgbRed: 0x24/255, green: 0x24/255, blue: 0x24/255, alpha: 1)
         return f
     }
     func tableViewSelectionDidChange(_ n: Notification) {
         guard let t = table else { return }
         parent.onSelect(t.selectedRow, currentCol)
-        t.reloadData(forRowIndexes: IndexSet(integersIn: 0..<t.numberOfRows), columnIndexes: IndexSet(integer: 0))
+        t.reloadData(forRowIndexes: IndexSet(integersIn: 0..<t.numberOfRows), columnIndexes: IndexSet(integer: 0)); t.headerView?.needsDisplay = true
     }
     func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
         guard let d = tv.sortDescriptors.first, let k = d.key, k.hasPrefix("c"), let ci = Int(k.dropFirst()) else { return }
@@ -209,7 +276,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     @objc func clicked() {
         guard let t = table else { return }
         let col = t.clickedColumn, row = t.clickedRow
-        if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; parent.onSelect(row, ci)
+        if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
                 let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") } }
     }

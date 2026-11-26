@@ -4,6 +4,8 @@ Captured on 2026-11-26 from Microsoft Access (Microsoft 365, Windows 11 ARM, Par
 (title bar read "… (Access 2016) - Access", which also confirms real Access accepts our files). Screenshots are **not** stored in this
 repository (Microsoft's UI); only measurements are. Colours were sampled from pixels; logical VM resolution 1488×898 @2x.
 
+> Method: `scripts/vm.sh` drives the Parallels VM's *user session* (`prlctl exec --current-user`: forces the Access window foreground, then sends absolute mouse events/keys) and `prlctl capture` grabs the screen (2× scale). `scripts/crop.py` crops captures. Set `ACCESSMAC_AUTOMATION=1` and use `--open file.accdb --doc <kind:name> --snapshot out.png` to render this app's window for comparison.
+
 ## Chrome
 | Element | Value |
 |---|---|

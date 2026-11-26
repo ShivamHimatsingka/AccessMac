@@ -17,17 +17,23 @@ struct QueryDocView: View {
     @State private var planText: String?
     @State private var selectedCol: UUID?
     @State private var positions: [String: CGPoint] = [:]
+    @State private var showAddPane = true
+    @State private var paneSearch = ""
+    @State private var paneSel: Set<String> = []
 
     var project: Project { app.project! }
     var sqlOnly: Bool { q.rawSQL != nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            switch mode {
-            case 0: designView
-            case 1: sqlView
-            default: resultView
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                switch mode {
+                case 0: designView
+                case 1: sqlView
+                default: resultView
+                }
             }
+            if mode == 0 && !sqlOnly && showAddPane { addTablesPane.frame(width: 250) }
         }
         .onAppear { load() }
     }
@@ -44,7 +50,7 @@ struct QueryDocView: View {
                         ForEach(q.tables, id: \.self) { t in tableBox(t) }
                         if q.tables.isEmpty { Text("Use “Show Table” on the ribbon to add tables to the query.").foregroundColor(.secondary).padding() }
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(height: 190).background(Color.white)
+                }.frame(height: 190).background(Theme.designCanvas)
                 if !q.joins.isEmpty { joinsBar }
                 Divider()
                 designGrid
@@ -55,8 +61,8 @@ struct QueryDocView: View {
     func tableBox(_ t: String) -> some View {
         let fields = (try? project.loadTable(t).fields) ?? []
         return VStack(spacing: 0) {
-            HStack { Text(t).font(.system(size: 11, weight: .semibold)).lineLimit(1); Spacer(); Image(systemName: "xmark").font(.system(size: 8)).onTapGesture { removeTable(t) } }
-                .padding(.horizontal, 6).frame(height: 20).background(Theme.hex(0xDCE6F1))
+            HStack { Text(t).font(.system(size: 11)).lineLimit(1); Spacer(); Image(systemName: "xmark").font(.system(size: 8)).onTapGesture { removeTable(t) } }
+                .padding(.horizontal, 6).frame(height: 22).background(Color.white).overlay(alignment: .bottom) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1) }
             ScrollView { VStack(alignment: .leading, spacing: 0) {
                 Text("*").font(.system(size: 11)).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture(count: 2) { addField(t, "*") }
                 ForEach(fields) { f in
@@ -71,7 +77,7 @@ struct QueryDocView: View {
                             return true }
                 }
             } }
-        }.frame(width: 150, height: 170).overlay(Rectangle().stroke(Theme.ribbonBorder)).background(Color.white)
+        }.frame(width: 150, height: 170).overlay(Rectangle().stroke(Theme.accent, lineWidth: 1.5)).background(Color.white)
     }
 
     var joinsBar: some View {
@@ -100,7 +106,7 @@ struct QueryDocView: View {
     var designGrid: some View {
         ScrollView([.horizontal, .vertical]) {
             HStack(alignment: .top, spacing: 0) {
-                VStack(spacing: 0) { ForEach(Array(rowLabels.enumerated()), id: \.offset) { _, l in Text(l).font(.system(size: 11)).frame(width: 70, height: 24, alignment: .trailing).padding(.trailing, 4).background(Theme.headerBg).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } }
+                VStack(spacing: 0) { ForEach(Array(rowLabels.enumerated()), id: \.offset) { _, l in Text(l).font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(width: 70, height: 24, alignment: .trailing).padding(.trailing, 4).background(Theme.navBg).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } }
                 ForEach($q.fields) { $f in
                     let i = q.fields.firstIndex { $0.id == f.id } ?? 0
                     VStack(spacing: 0) {
@@ -132,6 +138,22 @@ struct QueryDocView: View {
     }
     func cell<C: View>(@ViewBuilder _ c: () -> C) -> some View { c().font(.system(size: 11)).padding(.horizontal, 3).frame(width: 150, height: 24, alignment: .leading).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } }
     func setOr(_ f: inout QueryField, _ i: Int, _ v: String) { while f.or.count <= i { f.or.append("") }; f.or[i] = v }
+
+    var addTablesPane: some View {
+        let names = ((try? project.tableNames()) ?? []).filter { paneSearch.isEmpty || $0.localizedCaseInsensitiveContains(paneSearch) }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack { Text("Add Tables").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { showAddPane = false } }
+            HStack(spacing: 14) { Text("Tables").font(.system(size: 12, weight: .semibold)).overlay(alignment: .bottom) { Rectangle().fill(Theme.accent).frame(height: 2).offset(y: 4) } }.padding(.top, 4)
+            TextField("Search", text: $paneSearch).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 6).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 1))
+            ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(names, id: \.self) { n in
+                Text(n).font(.system(size: 12)).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
+                    .background(paneSel.contains(n) ? Theme.fieldSelected : Color.clear).contentShape(Rectangle())
+                    .onTapGesture(count: 2) { addTable(n) }
+                    .onTapGesture { if NSEvent.modifierFlags.contains(.command) { if paneSel.contains(n) { paneSel.remove(n) } else { paneSel.insert(n) } } else { paneSel = [n] } }
+            } } }.background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 1))
+            Button { for n in paneSel.sorted() { addTable(n) }; paneSel = [] } label: { Text("Add Selected Tables").font(.system(size: 12)).frame(maxWidth: .infinity).frame(height: 26) }.buttonStyle(.bordered).disabled(paneSel.isEmpty)
+        }.padding(12).background(Theme.navBg).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
+    }
 
     // MARK: SQL view
     var sqlView: some View {
@@ -182,10 +204,7 @@ struct QueryDocView: View {
         case "query.design": if sqlOnly { app.info("This query can only be viewed in SQL view.") } else { mode = 0 }
         case "query.sql": setMode(1)
         case "query.datasheet": run(forceSelect: true)
-        case "query.addtable":
-            let tables = ((try? project.tableNames()) ?? []).filter { !q.tables.contains($0) }
-            if tables.isEmpty { app.info("All tables are already in the query."); return }
-            if let t = app.pickTable(tables, "Show Table") { addTable(t) }
+        case "query.addtable": showAddPane.toggle()
         case "query.totals": q.useGrouping.toggle()
         case "query.distinct": q.distinct.toggle(); app.statusText = "Unique Values: \(q.distinct ? "Yes" : "No")"
         case "query.params": app.info(q.parameters.isEmpty ? "No parameters. Put a name in square brackets in the Criteria row, e.g. [Enter country]." : "Parameters: " + q.parameters.joined(separator: ", "), title: "Query Parameters")

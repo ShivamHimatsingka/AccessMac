@@ -8,21 +8,21 @@ struct NavPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // header like Access's "All Access Objects" bar
-            HStack {
+            HStack(spacing: 8) {
+                Text("All Access Objects").font(.system(size: 17)).foregroundColor(Theme.text).lineLimit(1)
+                Spacer()
                 Menu {
                     Section("Navigate To Category") { Button("Object Type") { app.navGroup = "Object Type" } }
                     Section("Sort By") { Button("Name") { app.navSortByDate = false }; Button("Modified Date") { app.navSortByDate = true } }
-                } label: { Text("All Objects").font(.system(size: 12, weight: .semibold)) }
-                    .menuStyle(.borderlessButton).fixedSize()
-                Spacer()
-                Image(systemName: "chevron.left.2").font(.system(size: 10)).onTapGesture { withAnimation(.none) { app.navCollapsed = true } }.help("Shutter Bar Open/Close")
-            }.padding(.horizontal, 8).frame(height: 26).background(Theme.navHeader)
+                } label: { Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .light)).foregroundColor(Theme.groupLabel) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                Image(systemName: "chevron.left.2").font(.system(size: 11)).foregroundColor(Theme.groupLabel).onTapGesture { app.navCollapsed = true }.help("Shutter Bar Open/Close")
+            }.padding(.horizontal, 10).frame(height: 40)
             HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundColor(.secondary)
-                TextField("Search...", text: $app.navFilter).textFieldStyle(.plain).font(.system(size: 11))
-                if !app.navFilter.isEmpty { Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundColor(.secondary).onTapGesture { app.navFilter = "" } }
-            }.padding(.horizontal, 6).frame(height: 22).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)).padding(6)
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundColor(Theme.groupLabel)
+                TextField("Search...", text: $app.navFilter).textFieldStyle(.plain).font(.system(size: 12))
+                if !app.navFilter.isEmpty { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundColor(Theme.groupLabel).onTapGesture { app.navFilter = "" } }
+            }.padding(.horizontal, 7).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 1)).padding(.horizontal, 8).padding(.bottom, 8)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -51,7 +51,7 @@ struct NavPane: View {
             Text(kind.rawValue).font(.system(size: 12, weight: .semibold))
             Spacer()
         }
-        .padding(.horizontal, 6).frame(height: 22).background(Theme.navHeader.opacity(0.7)).contentShape(Rectangle())
+        .padding(.horizontal, 8).frame(height: 24).background(Theme.navHeader).contentShape(Rectangle())
         .onTapGesture { if isCollapsed { collapsed.remove(kind.rawValue) } else { collapsed.insert(kind.rawValue) } }
         .contextMenu { Button("New \(kind.singular)") { app.createObject(kind) } }
         .onDrop(of: [.plainText], isTargeted: nil) { providers in moveDrop(providers, kind: kind, folder: "") }
@@ -91,7 +91,7 @@ struct NavPane: View {
             Spacer()
         }
         .padding(.leading, indent).padding(.trailing, 6).frame(height: 21)
-        .background(sel ? Theme.navSelected : Color.clear).contentShape(Rectangle())
+        .background(sel ? Theme.navSelected : Color.clear).overlay(sel ? Rectangle().stroke(Color(white: 0.25), lineWidth: 1) : nil).contentShape(Rectangle())
         .onTapGesture(count: 2) { app.open(o.kind, o.name) }
         .onTapGesture { selected = "\(o.kind.rawValue)|\(o.name)" }
         .onDrag { NSItemProvider(object: "\(o.kind.rawValue)|\(o.name)" as NSString) }

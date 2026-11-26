@@ -78,6 +78,7 @@ struct DatasheetBody: View {
         VStack(spacing: 0) {
             if showFind { findBar }
             GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
+                              addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
                                 vm.coord = c
                                 c.onDeleteRows = { rows in confirmDelete(rows) }
@@ -93,21 +94,30 @@ struct DatasheetBody: View {
     }
 
     var navigator: some View {
-        HStack(spacing: 6) {
-            Text("Record:").font(.system(size: 11))
-            nbtn("backward.end.fill") { goto(0) }; nbtn("chevron.left") { goto(max(vm.selRow - 1, 0)) }
-            Text("\(max(vm.selRow, 0) + 1) of \(vm.total)").font(.system(size: 11)).frame(minWidth: 70)
-            nbtn("chevron.right") { goto(min(vm.selRow + 1, vm.total - 1)) }; nbtn("forward.end.fill") { goto(vm.total - 1) }
-            nbtn("plus.rectangle") { goto(vm.total) }
-            Divider().frame(height: 14)
-            Image(systemName: vm.filterText.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill").foregroundColor(vm.filterText.isEmpty ? .secondary : Theme.accent)
-            Text(vm.filterText.isEmpty ? "No Filter" : "Filtered").font(.system(size: 11)).onTapGesture { if !vm.filterText.isEmpty { vm.applyFilter("") } }
-            HStack(spacing: 3) { Image(systemName: "magnifyingglass").font(.system(size: 10)); TextField("Search", text: $vm.search, onCommit: { vm.applySearch(vm.search) }).textFieldStyle(.plain).font(.system(size: 11)).frame(width: 150) }
-                .padding(.horizontal, 4).frame(height: 18).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
+        HStack(spacing: 5) {
+            Text("Record:").font(.system(size: 12)).foregroundColor(Theme.text)
+            nbtn("backward.end.fill") { goto(0) }; nbtn("arrowtriangle.left.fill") { goto(max(vm.selRow - 1, 0)) }
+            Text("\(max(vm.selRow, 0) + 1) of \(vm.total)").font(.system(size: 12)).frame(minWidth: 62, minHeight: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1))
+            nbtn("arrowtriangle.right.fill") { goto(min(vm.selRow + 1, vm.total - 1)) }; nbtn("forward.end.fill") { goto(vm.total - 1) }
+            nbtn("arrowtriangle.right.fill") { goto(vm.total) }.overlay(Text("✱").font(.system(size: 8)).offset(x: 7, y: -5))
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 11)).foregroundColor(vm.filterText.isEmpty ? Theme.textDisabled : Theme.accent)
+                Text(vm.filterText.isEmpty ? "No Filter" : "Filtered").font(.system(size: 12)).foregroundColor(vm.filterText.isEmpty ? Theme.textDisabled : Theme.text)
+            }.padding(.horizontal, 6).frame(height: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).onTapGesture { if !vm.filterText.isEmpty { vm.applyFilter("") } }
+            TextField("Search", text: $vm.search, onCommit: { vm.applySearch(vm.search) }).textFieldStyle(.plain).font(.system(size: 12)).frame(width: 150).padding(.horizontal, 4).frame(height: 19)
+                .background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1))
             Spacer()
-        }.padding(.horizontal, 6).frame(height: 24).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
+        }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
     }
-    func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).frame(width: 18, height: 16) }.buttonStyle(.plain) }
+    func nbtn(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain) }
+    /// "Click to Add": choose a data type to append a new field, like Access.
+    func clickToAdd(_ anchor: NSView) {
+        let m = NSMenu()
+        for (title, key) in [("Short Text", "Short Text"), ("Long Text", "Long Text"), ("Number", "Number"), ("Currency", "Currency"), ("Date & Time", "Date & Time"), ("Yes/No", "Yes/No"), ("Hyperlink", "Hyperlink"), ("Attachment", "Attachment")] {
+            let it = ClosureMenuItem(title: title) { addField(key) }; m.addItem(it)
+        }
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height), in: anchor)
+    }
     var findBar: some View {
         HStack { Text("Find:"); TextField("", text: $findText, onCommit: { vm.applySearch(findText) }).frame(width: 220); Button("Find") { vm.applySearch(findText) }
             Button("Clear") { findText = ""; vm.applySearch("") }; Button("Close") { showFind = false; vm.applySearch("") }; Spacer() }.padding(6).background(Theme.ribbonBody)
@@ -206,4 +216,11 @@ struct FilterSheet: View {
                 }.keyboardShortcut(.defaultAction) }
         }.padding(16).onAppear { text = vm.filterText }
     }
+}
+
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+    init(title: String, handler: @escaping () -> Void) { self.handler = handler; super.init(title: title, action: #selector(fire), keyEquivalent: ""); target = self }
+    required init(coder: NSCoder) { fatalError() }
+    @objc func fire() { handler() }
 }
