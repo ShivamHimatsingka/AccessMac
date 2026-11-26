@@ -53,3 +53,12 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * Access file support depends on an external Java runtime (not bundled).
 * SQLite wrapper instead of GRDB (see ARCHITECTURE.md).
 * Project is a single SQLite file, not a directory package.
+
+## Access SQL dialect (functional parity pass)
+* `AccessSQL` translates Jet/ACE SQL to SQLite: `[names]`, `Table!Field`, `#dates#`, `True/False`, `Like "A*"` wildcards, `SELECT TOP n`, `DISTINCTROW`,
+  `Mod`, `\`, `&`, `Date()/Now()/Time()`; an unknown `[name]` becomes a parameter prompt. Field validation rules may omit the field name (`>=0 And <=120`).
+* `AccessFunctions` registers ~90 VBA/Access functions on every connection: IIf, Nz, Switch, Choose, Format, Left/Right/Mid/InStr…, DateAdd/DateDiff/DatePart,
+  Year/Month/Day…, CInt/CDbl/CStr/Val…, DLookup/DCount/DSum/DAvg/DMax/DMin/DFirst/DLast.
+* Applied to: query design + SQL view + saved queries, validation rules, default values, form calculated controls and form validation.
+* Known gaps: `&` yields NULL when an operand is NULL (Access treats it as ""), TRANSFORM/PIVOT written as raw SQL, Partition, First/Last/StDev aggregates,
+  `Forms![Form]![Control]` references, ALTER/CREATE DDL type names (Text, Memo, Currency).

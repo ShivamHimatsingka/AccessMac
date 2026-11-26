@@ -95,8 +95,8 @@ public struct QueryDef: Codable, Equatable {
     }
 
     /// Generates SQLite SQL; parameter placeholders become `?`, returned with their names.
-    public func generateSQL() throws -> (sql: String, params: [String]) {
-        if let raw = rawSQL, !raw.isEmpty { let (s, p) = QueryDef.bindParams(raw); return (s, p) }
+    public func generateSQL(knownColumns: Set<String>? = nil) throws -> (sql: String, params: [String]) {
+        if let raw = rawSQL, !raw.isEmpty { let r = AccessSQL.translate(raw, knownColumns: knownColumns); return (r.sql, r.parameters) }
         guard !tables.isEmpty else { throw DBError("Add at least one table to the query.") }
         var sql: String
         switch type {
@@ -113,8 +113,8 @@ public struct QueryDef: Codable, Equatable {
             if !w.isEmpty { sql += " WHERE " + w.joined(separator: " AND ") }
         case .crosstab: sql = try crosstabSQL()
         }
-        let (s, p) = QueryDef.bindParams(sql)
-        return (s, p)
+        let r = AccessSQL.translate(sql, knownColumns: knownColumns)
+        return (r.sql, r.parameters)
     }
 
     private func fromClause() -> String {
@@ -184,6 +184,16 @@ public struct QueryDef: Codable, Equatable {
     }
 }
 
+extension Project {
+    /// Every table column name (lower-cased) — lets the Access SQL translator tell `[Field]` from a `[Parameter]` prompt.
+    public func knownColumnNames() -> Set<String> {
+        var out = Set<String>()
+        for t in (try? tableNames()) ?? [] { out.insert(t.lowercased()); for f in (try? loadTable(t))?.fields ?? [] { out.insert(f.name.lowercased()) } }
+        for q in (try? objects(.query)) ?? [] { out.insert(q.name.lowercased()) }
+        return out
+    }
+}
+
 public final class QueryRunner {
     public let project: Project
     public init(project: Project) { self.project = project }
@@ -194,7 +204,7 @@ public final class QueryRunner {
             let r = try project.db.query("SELECT DISTINCT \(quoteIdent(c.table)).\(quoteIdent(c.field)) FROM \(quoteIdent(q.tables.first ?? c.table)) ORDER BY 1")
             q.crosstabColumnValues = r.rows.map { $0[0].description }
         }
-        let (sql, names) = try q.generateSQL()
+        let (sql, names) = try q.generateSQL(knownColumns: project.knownColumnNames())
         let params = try names.map { n -> DBValue in
             guard let v = parameters[n] else { throw DBError("Parameter value required: [\(n)]") }
             return Double(v) != nil ? .real(Double(v)!) : .text(v)
@@ -203,6 +213,8 @@ public final class QueryRunner {
     }
 
     public func execute(sql: String, params: [DBValue] = []) throws -> QueryResult {
+        var sql = sql, params = params
+        if params.isEmpty { let t = AccessSQL.translate(sql, knownColumns: project.knownColumnNames()); if t.parameters.isEmpty { sql = t.sql } }   // raw SQL typed in SQL view / Database Tools
         let r = try project.db.query(sql, params)
         _ = try? project.db.execute("INSERT INTO _mx_history(sql, at) VALUES(?,?)", [.text(sql), .real(Date().timeIntervalSince1970)])
         return r
@@ -212,9 +224,9 @@ public final class QueryRunner {
     }
     /// Validate SQL without executing it (EXPLAIN compiles the statement).
     public func validate(_ sql: String) -> String? {
-        do { _ = try project.db.query("EXPLAIN " + sql); return nil } catch { return (error as? DBError)?.message ?? "\(error)" }
+        do { _ = try project.db.query("EXPLAIN " + AccessSQL.translate(sql, knownColumns: project.knownColumnNames()).sql); return nil } catch { return (error as? DBError)?.message ?? "\(error)" }
     }
     public func explain(_ sql: String) throws -> [String] {
-        try project.db.query("EXPLAIN QUERY PLAN " + sql).rows.map { $0.last?.description ?? "" }
+        try project.db.query("EXPLAIN QUERY PLAN " + AccessSQL.translate(sql, knownColumns: project.knownColumnNames()).sql).rows.map { $0.last?.description ?? "" }
     }
 }

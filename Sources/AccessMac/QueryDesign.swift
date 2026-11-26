@@ -208,8 +208,8 @@ struct QueryDocView: View {
         if m == 1 { syncSQLFromDesign(); validate() }
         mode = m
     }
-    func validate() { sqlError = sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : QueryRunner(project: project).validate(sql.replacingOccurrences(of: "\\[[^\\]]+\\]", with: "?", options: .regularExpression)) }
-    func explain() { do { planText = try QueryRunner(project: project).explain(sql.replacingOccurrences(of: "\\[[^\\]]+\\]", with: "NULL", options: .regularExpression)).joined(separator: "\n") } catch { planText = "\(error)" } }
+    func validate() { sqlError = sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : QueryRunner(project: project).validate(sql) }
+    func explain() { do { planText = try QueryRunner(project: project).explain(sql).joined(separator: "\n") } catch { planText = "\(error)" } }
 
     func handle(_ cmd: String) {
         switch cmd {
@@ -271,7 +271,7 @@ struct QueryDocView: View {
         // prompt for parameters
         var params: [String: String] = [:]
         let names: [String]
-        if let raw = def.rawSQL { names = QueryDef.bindParams(raw).1 } else { names = def.parameters }
+        if let raw = def.rawSQL { names = AccessSQL.translate(raw, knownColumns: project.knownColumnNames()).parameters } else { names = def.parameters }
         for n in names { guard let v = promptText("Enter Parameter Value", n) else { return }; params[n] = v }
         let isAction = def.rawSQL.map { !$0.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("select") && !$0.lowercased().hasPrefix("with") && !$0.lowercased().hasPrefix("pragma") && !$0.lowercased().hasPrefix("explain") } ?? (def.type != .select && def.type != .crosstab)
         func exec() {

@@ -556,4 +556,97 @@ final class AccessKitTests: XCTestCase {
         let c = ControlDef(type: .textBox, name: "T")
         XCTAssertEqual(c.format, ""); XCTAssertNil(c.decimals)
     }
+
+    // MARK: Access SQL dialect
+    func accessDB() throws -> SQLiteDB {
+        let db = try SQLiteDB(path: ":memory:")
+        try db.execute("CREATE TABLE Emp(ID INTEGER PRIMARY KEY, Name TEXT, Salary REAL, Hired TEXT, Active INTEGER, Dept TEXT)")
+        try db.execute("INSERT INTO Emp VALUES (1,'Ann Lee',50000,'2020-03-15',1,'Sales'),(2,'Bob Ray',42000.5,'2021-07-01',0,'Ops'),(3,'Cy Dunn',NULL,'2019-12-31',1,'Sales')")
+        return db
+    }
+    func accessQuery(_ db: SQLiteDB, _ sql: String, _ p: [String: String] = [:]) throws -> QueryResult {
+        let r = AccessSQL.translate(sql, knownColumns: ["id", "name", "salary", "hired", "active", "dept", "emp"])
+        do { return try db.query(r.sql, r.parameters.map { .text(p[$0] ?? "") }) } catch { XCTFail("SQL: \(r.sql)  ERR: \(error)"); throw error }
+    }
+    func testAccessSQLTranslation() throws {
+        let db = try accessDB()
+        // brackets, True/False, IIf, Nz, & concatenation
+        var r = try accessQuery(db, "SELECT [Name], IIf([Active]=True,'yes','no') AS [Flag], Nz([Salary],0) AS Pay FROM Emp ORDER BY [ID]")
+        XCTAssertEqual(r.rows.map { $0[1].description }, ["yes", "no", "yes"]); XCTAssertEqual(r.rows[2][2].description, "0")
+        r = try accessQuery(db, "SELECT [Name] & ' - ' & [Dept] AS Label FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0][0].description, "Ann Lee - Sales")
+        // Like wildcards, TOP n, DISTINCTROW
+        r = try accessQuery(db, "SELECT Name FROM Emp WHERE Name Like \"*e*\" ORDER BY ID")
+        XCTAssertEqual(r.rows.map { $0[0].description }, ["Ann Lee"])
+        r = try accessQuery(db, "SELECT TOP 2 Name FROM Emp ORDER BY ID DESC")
+        XCTAssertEqual(r.rows.count, 2); XCTAssertEqual(r.rows[0][0].description, "Cy Dunn")
+        r = try accessQuery(db, "SELECT DISTINCTROW Dept FROM Emp ORDER BY Dept")
+        XCTAssertEqual(r.rows.count, 2)
+        // date literals and functions
+        r = try accessQuery(db, "SELECT Name FROM Emp WHERE Hired >= #1/1/2020# AND Hired < #1/1/2022# ORDER BY ID")
+        XCTAssertEqual(r.rows.count, 2)
+        r = try accessQuery(db, "SELECT Year(Hired), Month(Hired), Day(Hired), DateAdd('m', 1, Hired), DateDiff('d', Hired, #2020-03-25#) FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0].map(\.description), ["2020", "3", "15", "2020-04-15", "10"])
+        // text functions
+        r = try accessQuery(db, "SELECT Left(Name,3), Right(Name,3), Mid(Name,5,2), Len(Name), InStr(Name,'Lee'), UCase(Dept) FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0].map(\.description), ["Ann", "Lee", "Le", "7", "5", "SALES"])
+        // Format
+        r = try accessQuery(db, "SELECT Format(Salary,'Currency'), Format(Salary,'#,##0.00'), Format(Hired,'yyyy-mm-dd'), Format(Hired,'mmm d, yyyy'), Format(0.256,'0.0%') FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0].map(\.description), ["$50,000.00", "50,000.00", "2020-03-15", "Mar 15, 2020", "25.6%"])
+        // Mod, integer division, qualified field with !
+        r = try accessQuery(db, "SELECT 7 Mod 3, 7 \\ 2, Emp!Name FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0][0].description, "1"); XCTAssertEqual(r.rows[0][2].description, "Ann Lee")
+        // Switch, Choose, Val, IsNull
+        r = try accessQuery(db, "SELECT Switch(ID=1,'one',ID=2,'two'), Choose(2,'a','b','c'), Val('12abc'), IsNull(Salary) FROM Emp WHERE ID = 3")
+        XCTAssertEqual(r.rows[0].map(\.description), ["", "b", "12", "1"])
+    }
+    func testAccessParametersAndDomainFunctions() throws {
+        let db = try accessDB()
+        let t = AccessSQL.translate("SELECT * FROM Emp WHERE Dept = [Enter department] AND Salary > [Min Salary]", knownColumns: ["dept", "salary", "emp"])
+        XCTAssertEqual(t.parameters, ["Enter department", "Min Salary"])
+        XCTAssertEqual(t.sql.filter { $0 == "?" }.count, 2)
+        // a bracketed column is not a parameter
+        XCTAssertTrue(AccessSQL.translate("SELECT [Salary] FROM Emp", knownColumns: ["salary"]).parameters.isEmpty)
+        // domain aggregates
+        var r = try accessQuery(db, "SELECT DCount('*','Emp','Dept = \"Sales\"'), DSum('Salary','Emp'), DMax('Salary','Emp'), DLookup('Name','Emp','ID=2') FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0][0].description, "2"); XCTAssertEqual(r.rows[0][1].description, "92000.5"); XCTAssertEqual(r.rows[0][3].description, "Bob Ray")
+        r = try accessQuery(db, "SELECT Date() = date('now','localtime'), Len(Format(Now(),'yyyy-mm-dd hh:nn:ss')) FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0][0].description, "1"); XCTAssertEqual(r.rows[0][1].description, "19")
+    }
+
+    func testAccessValidationRulesAndDefaults() throws {
+        XCTAssertEqual(AccessSQL.fieldRule(field: "Age", rule: ">=0 And <=120").replacingOccurrences(of: " ", with: ""), "\"Age\">=0AND\"Age\"<=120")
+        XCTAssertEqual(AccessSQL.fieldRule(field: "Code", rule: "Like \"A*\" Or Like \"B*\"").replacingOccurrences(of: " ", with: ""), "\"Code\"Like'A%'OR\"Code\"Like'B%'")
+        XCTAssertEqual(AccessSQL.fieldRule(field: "N", rule: "Between 1 And 10"), "\"N\" Between 1 And 10")
+        XCTAssertEqual(AccessSQL.fieldRule(field: "N", rule: "[N] > 5"), "\"N\" > 5")
+        // a table whose rules use Access syntax and functions actually enforces them
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("accrule-\(UUID().uuidString).sqlite")
+        let p = try Project(url: dir)
+        try p.createTable(TableDef(name: "T", fields: [
+            FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true),
+            FieldDef(name: "Age", type: .integer, validationRule: ">=0 And <=120", validationText: "bad age"),
+            FieldDef(name: "Code", type: .shortText, validationRule: "Like \"A*\""),
+            FieldDef(name: "Created", type: .dateTime, defaultValue: "=Date()"),
+            FieldDef(name: "Pct", type: .double, validationRule: "IIf(Pct > 1, False, True)")]))
+        XCTAssertNoThrow(try p.db.execute("INSERT INTO T(Age, Code, Pct) VALUES (30, 'Abc', 0.5)"))
+        XCTAssertThrowsError(try p.db.execute("INSERT INTO T(Age, Code) VALUES (130, 'Abc')"))
+        XCTAssertThrowsError(try p.db.execute("INSERT INTO T(Age, Code) VALUES (30, 'Xyz')"))
+        XCTAssertThrowsError(try p.db.execute("INSERT INTO T(Age, Code, Pct) VALUES (30, 'Abc', 2)"))
+        let created = try p.db.scalar("SELECT Created FROM T").description
+        XCTAssertEqual(created.count, 10)
+    }
+
+    func testSavedAccessQueryRunsThroughQueryRunner() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("accq-\(UUID().uuidString).sqlite")
+        let p = try Project(url: dir)
+        try p.createTable(TableDef(name: "Sales", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Region", type: .shortText),
+                                                           FieldDef(name: "Amount Due", type: .currency), FieldDef(name: "Sold", type: .dateTime)]))
+        try p.db.execute("INSERT INTO Sales(Region,\"Amount Due\",Sold) VALUES ('East',100,'2025-01-10'),('East',250,'2025-02-11'),('West',75,'2025-02-12'),('West',500,'2024-12-31')")
+        var q = QueryDef(); q.rawSQL = "SELECT [Region], Sum([Amount Due]) AS [Total], Count(*) AS N FROM Sales WHERE [Sold] >= #1/1/2025# AND [Amount Due] > [Minimum] GROUP BY [Region] ORDER BY Sum([Amount Due]) DESC"
+        // a bracketed column name is not a parameter, but [Minimum] is
+        XCTAssertEqual(AccessSQL.translate(q.rawSQL!, knownColumns: p.knownColumnNames()).parameters, ["Minimum"])
+        let r = try QueryRunner(project: p).run(q, parameters: ["Minimum": "80"])
+        XCTAssertEqual(r.rows.map { $0.map(\.description) }, [["East", "350", "2"]])
+        XCTAssertEqual(QueryRunner(project: p).validate("SELECT IIf([Amount Due] > 90, 'big', 'small') FROM Sales"), nil)
+    }
 }

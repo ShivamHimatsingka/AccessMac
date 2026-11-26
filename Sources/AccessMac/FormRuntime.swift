@@ -94,8 +94,9 @@ final class FormRuntime: ObservableObject {
         guard editable else { return }
         if current(field) == text { return }
         if let c = control, !c.validationRule.isEmpty, !text.isEmpty {
-            let (sql, names) = QueryDef.bindParams(c.validationRule.replacingOccurrences(of: "[\(field)]", with: "?"))
-            let ok = (try? project.db.scalar("SELECT \(sql)", (names.isEmpty ? [Double(text) != nil ? DBValue.real(Double(text)!) : .text(text)] : []))) 
+            // Access-style rule: the field name may be omitted (">=0 And <=100", Like "A*") or written as [Field]
+            let rule = AccessSQL.fieldRule(field: "__v", rule: c.validationRule.replacingOccurrences(of: "[\(field)]", with: "[__v]"))
+            let ok = try? project.db.scalar("WITH t(__v) AS (SELECT ?) SELECT (\(rule)) FROM t", [Double(text) != nil ? DBValue.real(Double(text)!) : .text(text)])
             if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); objectWillChange.send(); return }
         }
         runEvent("BeforeUpdate")
@@ -144,7 +145,7 @@ final class FormRuntime: ObservableObject {
             if e[i] == "[", let end = e[i...].firstIndex(of: "]") { let k = String(e[e.index(after: i)..<end]); let v = all[k] ?? ""; sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : (v.isEmpty ? .null : .text(v))); i = e.index(after: end) }
             else { sql.append(e[i]); i = e.index(after: i) }
         }
-        return (try? project.db.scalar("SELECT \(sql)", params).description) ?? "#Error"
+        return (try? project.db.scalar("SELECT \(AccessSQL.translate(sql, bracketsAreColumns: true).sql)", params).description) ?? "#Error"
     }
     func options(for c: ControlDef) -> [String] {
         let src = c.rowSource

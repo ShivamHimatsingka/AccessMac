@@ -173,9 +173,9 @@ public final class Project {
                 if f.required || f.isPrimaryKey { c += " NOT NULL" }
                 if f.unique { c += " UNIQUE" }
             }
-            if !f.defaultValue.isEmpty { c += " DEFAULT (\(f.defaultValue))" }
+            if !f.defaultValue.isEmpty { c += " DEFAULT (\(AccessSQL.translate(f.defaultValue.hasPrefix("=") ? String(f.defaultValue.dropFirst()) : f.defaultValue, bracketsAreColumns: true).sql))" }
             if f.type == .boolean { c += " CHECK(\(quoteIdent(f.name)) IN (0,1) OR \(quoteIdent(f.name)) IS NULL)" }
-            if !f.validationRule.isEmpty { c += " CHECK(\(quoteIdent(f.name)) IS NULL OR (\(f.validationRule)))" }
+            if !f.validationRule.isEmpty { c += " CHECK(\(quoteIdent(f.name)) IS NULL OR (\(AccessSQL.fieldRule(field: f.name, rule: f.validationRule))))" }
             cols.append(c)
         }
         let singleAutoPK = pks.count == 1 && pks[0].type == .autoNumber

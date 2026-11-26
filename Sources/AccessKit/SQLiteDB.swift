@@ -69,6 +69,7 @@ public final class SQLiteDB {
             _ = try? query("PRAGMA journal_mode = WAL")
             try execute("PRAGMA synchronous = NORMAL")
         }
+        AccessFunctions.register(on: self)     // IIf, Nz, Format, DateAdd, DLookup … for Access-style queries
     }
 
     deinit { sqlite3_close(handle) }
@@ -77,6 +78,8 @@ public final class SQLiteDB {
 
     public var lastInsertRowID: Int64 { sqlite3_last_insert_rowid(handle) }
     public var totalChanges: Int { Int(sqlite3_total_changes(handle)) }
+
+    var rawHandle: OpaquePointer? { handle }
 
     private var errorMessage: String { handle.map { String(cString: sqlite3_errmsg($0)) } ?? "closed" }
 
