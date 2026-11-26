@@ -186,9 +186,10 @@ public struct ReportDef: Codable, Equatable {
     public var hideDetails = false              // show only group headers/footers and totals
     public var groupInterval = ""              // "", firstLetter, year, quarter, month, day
     public var sortDescending = false
+    public var pageBreakAfterGroup = false       // force a new page after each group
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, chartField }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, chartField }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -196,7 +197,7 @@ public struct ReportDef: Codable, Equatable {
         landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
-        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false
+        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false
     }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }
@@ -210,7 +211,7 @@ public struct ReportDef: Codable, Equatable {
 }
 
 public enum ReportEngine {
-    public struct Line { public enum Kind { case groupHeader, detail, groupFooter, grandTotal }; public var kind: Kind; public var cells: [String]; public var colors: [String?] }
+    public struct Line { public enum Kind { case groupHeader, detail, groupFooter, grandTotal, pageBreak }; public var kind: Kind; public var cells: [String]; public var colors: [String?] }
     /// Builds the logical lines (grouping, sorting, aggregates, conditional formatting) for a report.
     public static func layout(project: Project, report: ReportDef, filter: String = "") throws -> [Line] {
         var order = [report.groupBy].filter { !$0.isEmpty }.map { quoteIdent($0) }
@@ -249,7 +250,8 @@ public enum ReportEngine {
             }
             for row in r.rows { let k = groupKey(row[g]); if groups.last?.key == k { groups[groups.count - 1].rows.append(row) } else { groups.append((k, [row])) } }
         } else { groups = [("", r.rows)] }
-        for g in groups {
+        for (gi, g) in groups.enumerated() {
+            if gi > 0, report.pageBreakAfterGroup, !report.groupBy.isEmpty { lines.append(Line(kind: .pageBreak, cells: [], colors: [])) }
             if !report.groupBy.isEmpty { lines.append(Line(kind: .groupHeader, cells: ["\(report.groupBy): \(g.key)"], colors: [])) }
             for row in (report.hideDetails ? [] : g.rows) {
                 var colors: [String?] = []
@@ -279,7 +281,14 @@ public enum ReportEngine {
         let m = report.margin, rowH = 16.0, headH = 56.0, footH = 30.0
         let usableH = ph - m * 2 - headH - footH
         let perPage = max(Int(usableH / rowH), 1)
-        let pages = max((lines.count + perPage - 1) / perPage, 1)
+        // paginate: a page ends when it is full or at a page break
+        var pageSlices: [[Line]] = [[]]
+        for l in lines {
+            if l.kind == .pageBreak { if !pageSlices[pageSlices.count - 1].isEmpty { pageSlices.append([]) }; continue }
+            if pageSlices[pageSlices.count - 1].count >= perPage { pageSlices.append([]) }
+            pageSlices[pageSlices.count - 1].append(l)
+        }
+        let pages = max(pageSlices.count, 1)
         func draw(_ s: String, x: CGFloat, y: CGFloat, w: CGFloat, size: CGFloat = 9, bold: Bool = false, align: String = "left", color: NSColor = .black) {
             let ps = NSMutableParagraphStyle(); ps.alignment = align == "right" ? .right : (align == "center" ? .center : .left); ps.lineBreakMode = .byTruncatingTail
             let a = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular), .foregroundColor: color, .paragraphStyle: ps])
@@ -296,11 +305,12 @@ public enum ReportEngine {
             var x = m; let hy = ph - m - headH + 12
             ctx.setFillColor(NSColor(white: 0.9, alpha: 1).cgColor); ctx.fill(CGRect(x: m, y: hy - 3, width: pw - m * 2, height: rowH))
             for c in report.columns { draw(c.header, x: x + 2, y: hy, w: c.width - 4, bold: true, align: c.align); x += c.width }
-            let slice = lines[min(p * perPage, lines.count)..<min((p + 1) * perPage, lines.count)]
+            let slice = pageSlices.indices.contains(p) ? pageSlices[p] : []
             var y = hy - rowH
             for l in slice {
                 x = m
                 switch l.kind {
+                case .pageBreak: break
                 case .groupHeader: draw(l.cells.first ?? "", x: m, y: y, w: pw - m * 2, size: 10, bold: true, color: NSColor(red: 0.1, green: 0.3, blue: 0.6, alpha: 1))
                 case .detail:
                     for (i, c) in report.columns.enumerated() { draw(l.cells[i], x: x + 2, y: y, w: c.width - 4, align: c.align, color: l.colors.indices.contains(i) ? (l.colors[i].map(hex) ?? .black) : .black); x += c.width }

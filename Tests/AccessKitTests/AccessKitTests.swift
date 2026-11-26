@@ -907,4 +907,17 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try rows(AccessSQL.criteria(field: "Hired", text: "1/1/2021")), [])
         XCTAssertEqual(try rows(AccessSQL.criteria(field: "Active", text: "1")), ["Ann Lee", "Cy Dunn"])
     }
+
+    func testReportPageBreaksAndPDF() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpb-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "G", type: .shortText), FieldDef(name: "V", type: .integer)]))
+        try p.db.execute("INSERT INTO S(G,V) VALUES ('a',1),('a',2),('b',3),('c',4)")
+        var r = ReportDef(); r.recordSource = "S"; r.groupBy = "G"; r.columns = [ReportColumn(field: "G", header: "G"), ReportColumn(field: "V", header: "V")]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pb-\(UUID().uuidString).pdf")
+        XCTAssertEqual(try ReportEngine.renderPDF(project: p, report: r, to: url), 1)
+        r.pageBreakAfterGroup = true
+        XCTAssertEqual(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .pageBreak }.count, 2)
+        XCTAssertEqual(try ReportEngine.renderPDF(project: p, report: r, to: url), 3)          // one page per group
+        XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).pageBreakAfterGroup, false)
+    }
 }

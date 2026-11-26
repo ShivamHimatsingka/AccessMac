@@ -67,6 +67,7 @@ struct ReportDocView: View {
                             Text(l.cells[ci]).font(.system(size: 12)).foregroundColor(l.colors.indices.contains(ci) ? (l.colors[ci].map { Color(hexString: $0) } ?? Theme.text) : Theme.text)
                                 .padding(.horizontal, 5).padding(.top, 4).frame(width: CGFloat(c.width) * scale, height: 30, alignment: c.align == "right" ? .topTrailing : .topLeading)
                                 .background(i % 2 == 0 ? Color.white : Color(hex: 0xF2F2F2)).overlay(Rectangle().stroke(Color(white: 0.82), lineWidth: 1)) } }.padding(.horizontal, 12)
+                    case .pageBreak: Rectangle().fill(Color(white: 0.8)).frame(width: totalW, height: 8).overlay(Text("page break").font(.system(size: 8)).foregroundColor(.secondary))
                     case .groupFooter, .grandTotal:
                         HStack(spacing: 0) { ForEach(Array(def.columns.enumerated()), id: \.offset) { ci, c in Text(l.cells[ci]).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 5).frame(width: CGFloat(c.width) * scale, height: 28, alignment: c.align == "right" ? .trailing : .leading) } }
                             .padding(.horizontal, 12).overlay(alignment: .top) { Rectangle().fill(Color(white: 0.6)).frame(height: 1).padding(.horizontal, 12) }
@@ -154,6 +155,7 @@ struct ReportDocView: View {
                 def.recordSource = n; loadFields(); def.columns = ReportDef.generate(for: (try? app.project?.loadTable(n)) ?? TableDef(name: "", fields: [])).columns; def.groupBy = ""; def.sortBy = ""; def.conditional = [] }), options: tables.map { ($0, $0) }) }
             row("Group On") { AccessPicker(selection: $def.groupInterval, options: [("Each Value", ""), ("First Letter", "firstLetter"), ("Year", "year"), ("Quarter", "quarter"), ("Month", "month"), ("Day", "day")]) }
             row("Sort Descending") { Toggle("", isOn: $def.sortDescending).labelsHidden() }
+            row("Page Break After Group") { Toggle("", isOn: $def.pageBreakAfterGroup).labelsHidden() }
             row("Hide Details") { Toggle("", isOn: $def.hideDetails).labelsHidden() }
             row("Group By") { AccessPicker(selection: $def.groupBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Sort By") { AccessPicker(selection: $def.sortBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
