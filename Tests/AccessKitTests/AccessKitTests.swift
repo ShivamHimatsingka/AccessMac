@@ -920,4 +920,16 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try ReportEngine.renderPDF(project: p, report: r, to: url), 3)          // one page per group
         XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).pageBreakAfterGroup, false)
     }
+
+    func testReportTwoLevelGrouping() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accg2-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Region", type: .shortText), FieldDef(name: "Rep", type: .shortText), FieldDef(name: "Amt", type: .integer)]))
+        try p.db.execute("INSERT INTO S(Region,Rep,Amt) VALUES ('East','Ann',1),('East','Bob',2),('East','Ann',4),('West','Cy',8)")
+        var r = ReportDef(); r.recordSource = "S"; r.groupBy = "Region"; r.groupBy2 = "Rep"
+        r.columns = [ReportColumn(field: "Rep", header: "Rep"), { var c = ReportColumn(field: "Amt", header: "Amt"); c.aggregate = "sum"; return c }()]
+        let lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertEqual(lines.filter { $0.kind == .groupHeader }.map { "\($0.level):\($0.cells[0])" }, ["0:Region: East", "1:Rep: Ann", "1:Rep: Bob", "0:Region: West", "1:Rep: Cy"])
+        XCTAssertEqual(lines.filter { $0.kind == .groupFooter }.map { "\($0.level):\($0.cells[1])" }, ["1:5.00", "1:2.00", "0:7.00", "1:8.00", "0:8.00"])
+        XCTAssertEqual(lines.last?.kind, .grandTotal)
+    }
 }

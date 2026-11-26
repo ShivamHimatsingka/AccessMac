@@ -61,7 +61,7 @@ struct ReportDocView: View {
                 Rectangle().fill(Color(white: 0.75)).frame(width: totalW, height: 1)
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                     switch l.kind {
-                    case .groupHeader: Text(l.cells.first ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(Color(hex: 0x3E5A80)).padding(.horizontal, 16).frame(width: totalW, height: 30, alignment: .leading)
+                    case .groupHeader: Text(l.cells.first ?? "").font(.system(size: l.level == 0 ? 13 : 12, weight: .semibold)).foregroundColor(Color(hex: 0x3E5A80)).padding(.leading, 16 + CGFloat(l.level) * 18).padding(.trailing, 16).frame(width: totalW, height: 30, alignment: .leading)
                     case .detail:
                         HStack(spacing: 0) { ForEach(Array(def.columns.enumerated()), id: \.offset) { ci, c in
                             Text(l.cells[ci]).font(.system(size: 12)).foregroundColor(l.colors.indices.contains(ci) ? (l.colors[ci].map { Color(hexString: $0) } ?? Theme.text) : Theme.text)
@@ -157,6 +157,7 @@ struct ReportDocView: View {
             row("Sort Descending") { Toggle("", isOn: $def.sortDescending).labelsHidden() }
             row("Page Break After Group") { Toggle("", isOn: $def.pageBreakAfterGroup).labelsHidden() }
             row("Hide Details") { Toggle("", isOn: $def.hideDetails).labelsHidden() }
+            row("Then Group By") { AccessPicker(selection: $def.groupBy2, options: [("(none)", "")] + fields.filter { $0.name != def.groupBy }.map { ($0.name, $0.name) }) }
             row("Group By") { AccessPicker(selection: $def.groupBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Sort By") { AccessPicker(selection: $def.sortBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Orientation") { Picker("", selection: $def.landscape) { Text("Portrait").tag(false); Text("Landscape").tag(true) }.pickerStyle(.segmented).labelsHidden() }
