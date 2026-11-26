@@ -11,6 +11,10 @@ final class DatasheetVM: ObservableObject {
     @Published var selCol = 0
     @Published var filterText = ""
     @Published var totalsOn = false
+    @Published var fontSize: CGFloat = 12
+    @Published var bold = false
+    @Published var altRows = true
+    @Published var gridlines = true
     @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
     @Published var search = ""
     var coord: GridCoordinator?
@@ -81,13 +85,14 @@ struct DatasheetBody: View {
         VStack(spacing: 0) {
             if showFind { findBar }
             GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
-                              addColumn: true, onClickToAdd: { v in clickToAdd(v) },
+                              fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
                                 vm.coord = c
                                 c.onDeleteRows = { rows in confirmDelete(rows) }
                                 c.onPasteRows = { rows in paste(rows) }
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                                 c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; if act == "rename" { renameField() } else { deleteField() } }
                               })
                 .id(vm.version)
             if vm.totalsOn { totalsRow }
@@ -199,6 +204,10 @@ struct DatasheetBody: View {
                 case "record.delete": vm.coord?.deleteSelected()
                 case "record.refresh": vm.reload()
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
+                case "fmt.bold": vm.bold.toggle(); vm.tick += 1
+                case "fmt.alt": vm.altRows.toggle(); vm.tick += 1
+                case "fmt.grid": vm.gridlines.toggle(); vm.tick += 1
+                case let z where z.hasPrefix("fmt.size:"): vm.fontSize = CGFloat(Double(z.dropFirst(9)) ?? 12); vm.tick += 1
                 case "select.all": vm.coord?.table?.selectAll(nil)
                 case "copy": vm.coord?.copySelection()
                 case "cut": vm.coord?.copySelection(); vm.coord?.clearSelectedCells()

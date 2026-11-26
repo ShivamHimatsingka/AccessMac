@@ -12,7 +12,7 @@ struct ReportDocView: View {
     @EnvironmentObject var app: AppState
     let name: String; let controller: DocController
     @State private var def = ReportDef()
-    @State private var mode = 0     // 0 Layout View, 1 Print Preview, 2 Design View
+    @State private var mode = Int(ProcessInfo.processInfo.environment["ACCESSMAC_REPORTMODE"] ?? "") ?? 0     // 0 Layout View, 1 Print Preview, 2 Design View
     @State private var pdfURL: URL?
     @State private var pdfVersion = 0
     @State private var pages = 0
@@ -72,32 +72,82 @@ struct ReportDocView: View {
                             .padding(.horizontal, 12).overlay(alignment: .top) { Rectangle().fill(Color(white: 0.6)).frame(height: 1).padding(.horizontal, 12) }
                     }
                 }
-            }.padding(.bottom, 20)
+            }.padding(.bottom, 20).scaleEffect(CGFloat(app.zoom), anchor: .topLeading)
         }.defaultScrollAnchor(.topLeading).background(Color.white)
     }
 
     // band schematic like Access's report Design view
-    var designSchematic: some View {
-        ScrollView { VStack(alignment: .leading, spacing: 0) {
-            band("Report Header") { Text(def.title).font(.system(size: 16, weight: .bold)).padding(6) }
-            band("Page Header") { HStack(spacing: 0) { ForEach(def.columns) { c in Text(c.header).font(.system(size: 11, weight: .semibold)).frame(width: c.width, alignment: c.align == "right" ? .trailing : .leading).padding(.horizontal, 2) } }.padding(.vertical, 3) }
-            if !def.groupBy.isEmpty { band("\(def.groupBy) Header") { Text("= \(def.groupBy)").font(.system(size: 11, weight: .bold)).foregroundColor(.blue).padding(4) } }
-            band("Detail") { HStack(spacing: 0) { ForEach(def.columns) { c in Text("[\(c.field)]").font(.system(size: 11)).foregroundColor(.secondary).frame(width: c.width, alignment: c.align == "right" ? .trailing : .leading).padding(.horizontal, 2).overlay(Rectangle().stroke(Theme.gridLine, style: StrokeStyle(lineWidth: 1, dash: [2]))) } }.padding(.vertical, 3) }
-            if !def.groupBy.isEmpty && def.columns.contains(where: { !$0.aggregate.isEmpty }) { band("\(def.groupBy) Footer") { HStack(spacing: 0) { ForEach(def.columns) { c in Text(c.aggregate.isEmpty ? "" : "\(c.aggregate)([\(c.field)])").font(.system(size: 11, weight: .semibold)).frame(width: c.width, alignment: .trailing) } }.padding(.vertical, 3) } }
-            band("Page Footer") { HStack { if def.showDate { Text("=Date()").font(.system(size: 10)) }; Spacer(); if def.showPageNumbers { Text("Page [Page] of [Pages]").font(.system(size: 10)) } }.padding(6) }
-            if def.grandTotals && def.columns.contains(where: { !$0.aggregate.isEmpty }) { band("Report Footer") { Text("Grand totals").font(.system(size: 11, weight: .semibold)).padding(6) } }
-        }.padding(14) }.background(Color.white)
+    // MARK: interactive band designer (Report Design view)
+    @State private var resizeStart: [UUID: Double] = [:]
+    static let orange = Color(hex: 0xF59E36)
+
+    func bandBar(_ name: String, width: CGFloat) -> some View {
+        HStack(spacing: 5) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 6)); Text(name).font(.system(size: 11)) }
+            .foregroundColor(Theme.text).padding(.leading, 6).frame(width: width, height: 18, alignment: .leading).background(Color(hex: 0xE4E4E4))
+            .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.7)).frame(height: 1) }
     }
-    func band<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 10)).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.hex(0xCCD6E4))
-            c().frame(maxWidth: .infinity, alignment: .leading).background(Color.white)
-        }.overlay(Rectangle().stroke(Theme.ribbonBorder))
+
+    /// One design-time control, aligned to its column. Select by clicking; drag the orange handle to resize; drag sideways to reorder.
+    func colBox(_ c: ReportColumn, _ text: String, bold: Bool = false, color: Color = Theme.text, scale: CGFloat) -> some View {
+        let sel = selCol == c.id; let w = CGFloat(c.width) * scale
+        return Text(text).font(.system(size: 11, weight: bold ? .semibold : .regular)).foregroundColor(color).lineLimit(1).padding(.horizontal, 4)
+            .frame(width: w, height: 24, alignment: c.align == "right" ? .trailing : (c.align == "center" ? .center : .leading)).background(Color.white)
+            .overlay(Rectangle().stroke(sel ? Self.orange : Color(white: 0.72), style: StrokeStyle(lineWidth: sel ? 2 : 1, dash: sel ? [] : [2, 2])))
+            .overlay(alignment: .trailing) { if sel { Rectangle().fill(Self.orange).frame(width: 7, height: 7).gesture(DragGesture(minimumDistance: 1).onChanged { v in
+                    let start = resizeStart[c.id] ?? c.width; resizeStart[c.id] = start
+                    if let i = def.columns.firstIndex(where: { $0.id == c.id }) { def.columns[i].width = max(24, (start + Double(v.translation.width / scale)).rounded()) }
+                }.onEnded { _ in resizeStart[c.id] = nil }) } }
+            .contentShape(Rectangle()).onTapGesture { selCol = c.id }
+            .gesture(DragGesture(minimumDistance: 8).onEnded { v in
+                guard let i = def.columns.firstIndex(where: { $0.id == c.id }) else { return }
+                let steps = Int((v.translation.width / max(w, 40)).rounded()); let j = min(max(i + steps, 0), def.columns.count - 1)
+                if j != i { let m = def.columns.remove(at: i); def.columns.insert(m, at: j) }
+            })
+    }
+
+    var designSchematic: some View {
+        let scale: CGFloat = 1.7 * CGFloat(app.zoom)
+        let total = max(def.columns.reduce(CGFloat(0)) { $0 + CGFloat($1.width) * scale }, 360) + 16
+        func row<C: View>(_ h: CGFloat, @ViewBuilder _ c: () -> C) -> some View { HStack(spacing: 0) { c() }.padding(.horizontal, 8).frame(width: total, height: h, alignment: .leading).background(Color.white).overlay(GridDots().opacity(0.25)) }
+        let hasAgg = def.columns.contains { !$0.aggregate.isEmpty }
+        return ScrollView([.horizontal, .vertical]) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) { Color(hex: 0xF0F0F0).frame(width: 16, height: 16); DesignRuler(horizontal: true, length: total + 60) }
+                HStack(alignment: .top, spacing: 0) {
+                    DesignRuler(horizontal: false, length: 640)
+                    VStack(alignment: .leading, spacing: 0) {
+                        bandBar("Report Header", width: total)
+                        row(46) { Text("").frame(width: 0); TextField("Report title", text: $def.title).textFieldStyle(.plain).font(.system(size: 18, weight: .light)).foregroundColor(Color(hex: 0x3E5A80)).frame(width: 360).padding(.horizontal, 4).overlay(Rectangle().stroke(Color(white: 0.72), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))) }
+                            .background(Color(hex: 0xD5DBE6))
+                        bandBar("Page Header", width: total)
+                        row(34) { ForEach(def.columns) { c in colBox(c, c.header, bold: true, color: Color(hex: 0x595959), scale: scale) } }
+                        if !def.groupBy.isEmpty {
+                            bandBar("\(def.groupBy) Header", width: total)
+                            row(30) { Text("=[\(def.groupBy)]").font(.system(size: 12, weight: .semibold)).foregroundColor(Color(hex: 0x3E5A80)).padding(.horizontal, 4).frame(height: 24).overlay(Rectangle().stroke(Color(white: 0.72), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))) }
+                        }
+                        bandBar("Detail", width: total)
+                        row(36) { ForEach(def.columns) { c in colBox(c, "=[\(c.field)]", color: Color(white: 0.4), scale: scale) } }
+                        if !def.groupBy.isEmpty && hasAgg {
+                            bandBar("\(def.groupBy) Footer", width: total)
+                            row(34) { ForEach(def.columns) { c in colBox(c, c.aggregate.isEmpty ? "" : "=\(c.aggregate.capitalized)([\(c.field)])", bold: true, scale: scale) } }
+                        }
+                        bandBar("Page Footer", width: total)
+                        row(34) { if def.showDate { Text("=Now()").font(.system(size: 11)).padding(.horizontal, 4).frame(height: 24).overlay(Rectangle().stroke(Color(white: 0.72), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))) }; Spacer()
+                            if def.showPageNumbers { Text("=\"Page \" & [Page] & \" of \" & [Pages]").font(.system(size: 11)).padding(.horizontal, 4).frame(height: 24).overlay(Rectangle().stroke(Color(white: 0.72), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))) } }
+                        if def.grandTotals && hasAgg {
+                            bandBar("Report Footer", width: total)
+                            row(34) { ForEach(def.columns) { c in colBox(c, c.aggregate.isEmpty ? "" : "=\(c.aggregate.capitalized)([\(c.field)])", bold: true, scale: scale) } }
+                        }
+                    }.overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1))
+                }
+            }
+        }.defaultScrollAnchor(.topLeading).background(Color(hex: 0xE9EBEE))
     }
 
     var props: some View {
         ScrollView { VStack(alignment: .leading, spacing: 6) {
-            Text("Report Properties").font(.system(size: 12, weight: .semibold))
+            HStack { Text("Property Sheet").font(.system(size: 15)).foregroundColor(Theme.text); Spacer() }.frame(height: 30)
+            HStack(spacing: 4) { Text("Selection type:").font(.system(size: 11)).foregroundColor(Theme.groupLabel); Text("Report").font(.system(size: 11, weight: .semibold)) }.padding(.bottom, 4)
             row("Title") { TextField("", text: $def.title).textFieldStyle(.roundedBorder) }
             row("Record Source") { AccessPicker(selection: Binding(get: { def.recordSource }, set: { n in
                 guard n != def.recordSource else { return }

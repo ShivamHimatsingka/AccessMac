@@ -98,6 +98,7 @@ extension AppState {
             if case .formDesign(let n)? = activeDoc?.kind { replaceActive(.form(n)) } else { activeController?.perform?(id) }
         case "view.layout":
             if case .form(let n)? = activeDoc?.kind { replaceActive(.formDesign(n)); activeController?.perform?("view.layout") } else { activeController?.perform?(id) }
+        case let z where z.hasPrefix("zoom:"): zoom = (Double(z.dropFirst(5)) ?? 100) / 100
         case "tools.reportpdf": break
         default: activeController?.perform?(id)
         }

@@ -178,6 +178,12 @@ struct StatusBar: View {
             Text(app.tabs.isEmpty ? app.statusText : modeLabel).font(.system(size: 11)).foregroundColor(Theme.text)
             if !app.tabs.isEmpty { Text("•  " + app.statusText).font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
             Spacer()
+            if app.project != nil, active >= 0 || { if case .report? = app.activeDoc?.kind { return true }; return false }() {
+                Text("−").font(.system(size: 13)).onTapGesture { app.zoom = max(0.5, app.zoom - 0.1) }
+                Slider(value: $app.zoom, in: 0.5...2.0).frame(width: 110).controlSize(.mini).tint(Theme.accent)
+                Text("+").font(.system(size: 13)).onTapGesture { app.zoom = min(2.0, app.zoom + 0.1) }
+                Text("\(Int((app.zoom * 100).rounded()))%").font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(width: 40, alignment: .trailing)
+            }
             if app.project != nil {
                 sb("tablecells", "Datasheet View", 0) { app.command("view.datasheet") }
                 sb("rectangle.and.pencil.and.ellipsis", "Form View", 1) { app.command("view.form") }

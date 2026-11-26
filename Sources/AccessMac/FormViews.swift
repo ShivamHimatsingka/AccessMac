@@ -142,7 +142,10 @@ struct FormDocView: View {
                 ScrollView { LazyVStack(spacing: 0) { ForEach(Array(rt.ids.enumerated()), id: \.offset) { i, _ in
                     ContinuousRow(rt: rt, index: i).frame(height: contentHeight(rt.def)).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } } }.background(Color.white)
             default:
-                ScrollView([.horizontal, .vertical]) { canvas(rt, live: true, showData: true).padding(20).frame(maxWidth: .infinity, alignment: .topLeading) }.background(Theme.docBg)
+                ScrollView([.horizontal, .vertical]) {
+                    let d = rt.def; let z = CGFloat(app.zoom); let g: CGFloat = d.recordSelectors ? 24 : 0; let hh: CGFloat = d.showHeader ? CGFloat(d.headerHeight) : 0
+                    canvas(rt, live: true, showData: true).scaleEffect(z, anchor: .topLeading).frame(width: (CGFloat(d.width) + g) * z, height: (CGFloat(d.height) + hh) * z, alignment: .topLeading).padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+                }.defaultScrollAnchor(.topLeading).background(Theme.docBg)
             }
             recordNavigator(rt)
         }
@@ -202,21 +205,7 @@ struct FormDocView: View {
             .foregroundColor(Theme.text).padding(.leading, 6).frame(width: width, height: 18, alignment: .leading).background(Color(hex: 0xE4E4E4))
             .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.7)).frame(height: 1) }
     }
-    func ruler(horizontal: Bool, length: CGFloat) -> some View {
-        Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: 0xF0F0F0)))
-            var x: CGFloat = 0; var n = 0
-            while x < length {
-                let major = n % 6 == 0
-                var p = Path()
-                if horizontal { p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x, y: size.height - (major ? 9 : 4))) }
-                else { p.move(to: CGPoint(x: size.width, y: x)); p.addLine(to: CGPoint(x: size.width - (major ? 9 : 4), y: x)) }
-                ctx.stroke(p, with: .color(Color(white: 0.45)), lineWidth: 0.7)
-                if major && n > 0 { let t = Text("\(n / 6)").font(.system(size: 8)).foregroundColor(Color(white: 0.35)); ctx.draw(t, at: horizontal ? CGPoint(x: x + 6, y: 6) : CGPoint(x: 6, y: x + 6)) }
-                x += 16; n += 1
-            }
-        }.frame(width: horizontal ? length : 16, height: horizontal ? 16 : length)
-    }
+    func ruler(horizontal: Bool, length: CGFloat) -> some View { DesignRuler(horizontal: horizontal, length: length) }
 
     // MARK: Design / Layout
     func designer(_ rt: FormRuntime) -> some View {
@@ -459,5 +448,26 @@ struct PropertySheet: View {
         row("Allow Edits") { Toggle("", isOn: $def.allowEdits).labelsHidden() }; row("Allow Additions") { Toggle("", isOn: $def.allowAdditions).labelsHidden() }; row("Allow Deletions") { Toggle("", isOn: $def.allowDeletions).labelsHidden() }
         Divider(); Text("Event Procedures").font(.system(size: 10.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
         ForEach(["OnOpen", "OnLoad", "OnClose", "BeforeUpdate", "AfterUpdate", "OnChange"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
+    }
+}
+
+
+/// Horizontal / vertical ruler used by the Form and Report design views.
+struct DesignRuler: View {
+    let horizontal: Bool; let length: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: 0xF0F0F0)))
+            var x: CGFloat = 0; var n = 0
+            while x < length {
+                let major = n % 6 == 0
+                var p = Path()
+                if horizontal { p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x, y: size.height - (major ? 9 : 4))) }
+                else { p.move(to: CGPoint(x: size.width, y: x)); p.addLine(to: CGPoint(x: size.width - (major ? 9 : 4), y: x)) }
+                ctx.stroke(p, with: .color(Color(white: 0.45)), lineWidth: 0.7)
+                if major && n > 0 { let t = Text("\(n / 6)").font(.system(size: 8)).foregroundColor(Color(white: 0.35)); ctx.draw(t, at: horizontal ? CGPoint(x: x + 6, y: 6) : CGPoint(x: 6, y: x + 6)) }
+                x += 16; n += 1
+            }
+        }.frame(width: horizontal ? length : 16, height: horizontal ? 16 : length)
     }
 }

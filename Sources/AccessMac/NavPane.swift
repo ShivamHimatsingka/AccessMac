@@ -9,9 +9,10 @@ struct NavPane: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("All Access Objects").font(.system(size: 17)).foregroundColor(Theme.text).lineLimit(1)
+                Text(app.navGroup == "Object Type" ? "All Access Objects" : "All Tables").font(.system(size: 17)).foregroundColor(Theme.text).lineLimit(1)
                 Spacer()
-                AccessMenuButton(entries: { [.header("Navigate To Category"), MenuEntry(title: "Object Type", checked: app.navGroup == "Object Type", action: { app.navGroup = "Object Type" }), .divider,
+                AccessMenuButton(entries: { [.header("Navigate To Category"), MenuEntry(title: "Object Type", checked: app.navGroup == "Object Type", action: { app.navGroup = "Object Type" }),
+                                             MenuEntry(title: "Tables and Related Views", checked: app.navGroup == "Tables and Related Views", action: { app.navGroup = "Tables and Related Views" }), .divider,
                                              .header("Sort By"), MenuEntry(title: "Name", checked: !app.navSortByDate, action: { app.navSortByDate = false }), MenuEntry(title: "Modified Date", checked: app.navSortByDate, action: { app.navSortByDate = true })] }) {
                     Image(systemName: "chevron.down.circle").font(.system(size: 14, weight: .light)).foregroundColor(Theme.groupLabel)
                 }
@@ -25,7 +26,8 @@ struct NavPane: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(ObjectKind.allCases, id: \.self) { kind in categorySection(kind) }
+                    if app.navGroup == "Tables and Related Views" { relatedViews }
+                    else { ForEach(ObjectKind.allCases, id: \.self) { kind in categorySection(kind) } }
                 }
             }
         }
@@ -38,6 +40,23 @@ struct NavPane: View {
         if !app.navFilter.isEmpty { o = o.filter { $0.name.localizedCaseInsensitiveContains(app.navFilter) } }
         if app.navSortByDate { o.sort { $0.modified > $1.modified } }
         return o
+    }
+
+    /// Access's "Tables and Related Views": each table, followed by the queries/forms/reports/macros that reference it.
+    @ViewBuilder var relatedViews: some View {
+        let tables = objects(.table)
+        let others: [DBObject] = [ObjectKind.query, .form, .report, .macro, .module].flatMap { objects($0) }
+        ForEach(tables, id: \.name) { t in
+            let related = others.filter { $0.definition.contains("\"\(t.name)\"") || $0.definition.localizedCaseInsensitiveContains(t.name) }
+            let key = "rel/\(t.name)"
+            HStack(spacing: 4) {
+                Image(systemName: collapsed.contains(key) ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).frame(width: 10)
+                Image(systemName: objectIcon(.table).0).font(.system(size: 11)).foregroundColor(objectIcon(.table).1)
+                Text(t.name).font(.system(size: 12, weight: .semibold)); Spacer()
+            }.padding(.horizontal, 8).frame(height: 24).background(Theme.navHeader).contentShape(Rectangle())
+            .onTapGesture { if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) } }
+            if !collapsed.contains(key) { row(t, indent: 22); ForEach(related, id: \.name) { row($0, indent: 22) } }
+        }
     }
 
     @ViewBuilder func categorySection(_ kind: ObjectKind) -> some View {

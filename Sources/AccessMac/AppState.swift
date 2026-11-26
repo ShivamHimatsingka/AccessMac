@@ -42,6 +42,7 @@ final class AppState: ObservableObject, MacroHost {
     @Published var navVersion = 0                 // bump to refresh nav pane + open docs
     @Published var statusText = "Ready"
     @Published var navCollapsed = false
+    @Published var zoom: Double = 1.0
     @Published var alert: AlertInfo?
     @Published var sheet: SheetKind?
     @Published var navFilter = ""

@@ -48,8 +48,8 @@ struct RibbonView: View {
             }
             .padding(.leading, 12).frame(height: 30)
 
-            // Ribbon body: white rounded panel
-            HStack(alignment: .top, spacing: 0) {
+            // Ribbon body: white rounded panel (scrolls horizontally when the window is narrow)
+            ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(groups(for: app.ribbonTab).enumerated()), id: \.element.id) { idx, g in
                     VStack(spacing: 0) {
                         HStack(alignment: .top, spacing: 2) {
@@ -70,7 +70,7 @@ struct RibbonView: View {
                     Rectangle().fill(Theme.ribbonBorder).frame(width: 1).padding(.vertical, 6)
                 }
                 Spacer(minLength: 0)
-            }
+            } }
             .frame(height: 100)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.08), lineWidth: 1))
@@ -122,6 +122,9 @@ struct RibbonView: View {
                 RGroup(title: "Find", cols: [.large(RItem("find", "Find", "magnifyingglass")), .smalls([RItem("replace", "Replace", "arrow.left.arrow.right"),
                     RItem("goto.menu", "Go To", "arrow.right", menu: [RItem("goto:First", "First", "backward.end"), RItem("goto:Previous", "Previous", "arrowtriangle.left"), RItem("goto:Next", "Next", "arrowtriangle.right"), RItem("goto:Last", "Last", "forward.end"), RItem("goto:New", "New", "plus.rectangle")]),
                     RItem("select.all", "Select All", "checkmark.rectangle")])]),
+                RGroup(title: "Text Formatting", cols: [.smalls([RItem("fmt.bold", "Bold", "bold"), RItem("fmt.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 20].map { RItem("fmt.size:\($0)", "\($0)", "textformat") })]),
+                                                      .smalls([RItem("fmt.alt", "Alternate Row Color", "rectangle.grid.1x2"), RItem("fmt.grid", "Gridlines", "grid")])]),
+                RGroup(title: "Zoom", cols: [.large(RItem("zoom.menu", "Zoom", "magnifyingglass", menu: [50, 75, 100, 125, 150, 200].map { RItem("zoom:\($0)", "\($0)%", "magnifyingglass") }))]),
             ]
         case "Create":
             return [
@@ -230,7 +233,7 @@ struct RibbonButton: View {
                     Text(item.title).font(.system(size: 12)).lineLimit(1)
                     Spacer(minLength: 0)
                     if item.menu != nil { Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold)) }
-                }.frame(minWidth: 112, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
+                }.frame(minWidth: 96, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
             }
         }
         Group {

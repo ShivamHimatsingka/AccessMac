@@ -152,6 +152,11 @@ final class AccessRowView: NSTableRowView {
     override func drawSelection(in r: NSRect) { Theme.ns(0xA5CFEF).setFill(); r.fill() }
 }
 
+final class AccessHeaderView: NSTableHeaderView {
+    var onRightClick: ((Int) -> Void)?
+    override func rightMouseDown(with e: NSEvent) { onRightClick?(column(at: convert(e.locationInWindow, from: nil))) }
+}
+
 final class GridTableView: NSTableView {
     var onDelete: (() -> Void)?; var onCopy: (() -> Void)?; var onPaste: (() -> Void)?; var onCut: (() -> Void)?
     var menuProvider: ((Int, Int) -> [MenuEntry])?
@@ -176,6 +181,10 @@ struct GridRepresentable: NSViewRepresentable {
     var onSelect: (Int, Int) -> Void = { _, _ in }
     var onError: (Error) -> Void = { _ in }
     var hiddenColumns: Set<String> = []
+    var fontSize: CGFloat = 12
+    var bold = false
+    var altRows = true
+    var gridlines = true
     var addColumn = false
     var onClickToAdd: ((NSView) -> Void)? = nil
     var coordinatorHook: ((GridCoordinator) -> Void)? = nil
@@ -188,17 +197,19 @@ struct GridRepresentable: NSViewRepresentable {
         tv.rowHeight = 20; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
         tv.gridColor = Theme.ns(0xDADADA); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
         tv.columnAutoresizingStyle = .noColumnAutoresizing; tv.allowsColumnSelection = false; tv.focusRingType = .none
-        tv.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
+        let hv = AccessHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 24)); tv.headerView = hv
         tv.selectionHighlightStyle = .regular
         let c = context.coordinator; c.parent = self; c.table = tv; tv.dataSource = c; tv.delegate = c; tv.target = c; tv.action = #selector(GridCoordinator.clicked)
         tv.onDelete = { [weak c] in c?.deleteSelected() }; tv.onCopy = { [weak c] in c?.copySelection() }; tv.onPaste = { [weak c] in c?.paste() }; tv.onCut = { [weak c] in c?.copySelection(); c?.clearSelectedCells() }
         tv.menuProvider = { [weak c] r, col in c?.contextEntries(r, col) ?? [] }
+        hv.onRightClick = { [weak c] col in c?.headerMenu(col) }
         sv.documentView = tv; c.parent = self; c.rebuildColumns(); coordinatorHook?(c)
         return sv
     }
     func updateNSView(_ sv: NSScrollView, context: Context) {
         let c = context.coordinator; c.parent = self
         if c.builtVersion != version { c.builtVersion = version; c.rebuildColumns() }
+        c.applyStyle()
         c.table?.reloadData()
     }
 }
@@ -212,6 +223,15 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     var onSortChanged: (() -> Void)?
     var onFilterSelection: ((Int, Int, String) -> Void)?   // col, row, op
     var onMarkerClick: ((Int, NSRect, NSView) -> Void)?
+    var onHeaderAction: ((String, Int) -> Void)?       // "rename"/"delete" with model column index
+    private var lastStyle = ""
+    var cellFont: NSFont { NSFont.systemFont(ofSize: parent.fontSize, weight: parent.bold ? .bold : .regular) }
+    func applyStyle() {
+        guard let t = table else { return }
+        let key = "\(parent.fontSize)|\(parent.bold)|\(parent.altRows)|\(parent.gridlines)"; if key == lastStyle { return }; lastStyle = key
+        t.rowHeight = (parent.fontSize * 1.67).rounded()
+        t.gridStyleMask = parent.gridlines ? [.solidVerticalGridLineMask, .solidHorizontalGridLineMask] : []
+    }
 
     func rebuildColumns() {
         guard let t = table else { return }
@@ -237,7 +257,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if tc.identifier.rawValue == "add", let h = tv.headerView { parent.onClickToAdd?(h) }
     }
     func tableView(_ tv: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        let v = AccessRowView(); v.alt = row % 2 == 1 && !model.isNewRow(row); return v
+        let v = AccessRowView(); v.alt = parent.altRows && row % 2 == 1 && !model.isNewRow(row); return v
     }
     func colIndex(_ tc: NSTableColumn?) -> Int? { guard let id = tc?.identifier.rawValue, id.hasPrefix("c") else { return nil }; return Int(id.dropFirst()) }
 
@@ -247,7 +267,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let id = NSUserInterfaceItemIdentifier("cell")
         func field() -> NSTextField {
             (tv.makeView(withIdentifier: id, owner: nil) as? NSTextField) ?? {
-                let t = NSTextField(); t.identifier = id; t.isBordered = false; t.drawsBackground = false; t.font = Theme.nsFont; t.lineBreakMode = .byTruncatingTail; t.cell?.usesSingleLineMode = true; t.delegate = self; return t }()
+                let t = NSTextField(); t.identifier = id; t.isBordered = false; t.drawsBackground = false; t.font = self.cellFont; t.lineBreakMode = .byTruncatingTail; t.cell?.usesSingleLineMode = true; t.delegate = self; return t }()
         }
         if tc.identifier.rawValue == "marker" {
             let f = field(); f.isEditable = false; f.alignment = .center; f.textColor = .secondaryLabelColor
@@ -264,11 +284,11 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             iv.image = NSImage(systemSymbolName: on ? "checkmark.square.fill" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
             iv.contentTintColor = on ? Theme.ns(0x005FB8) : Theme.ns(0x8A8A8A); return iv
         }
-        let f = field(); f.drawsBackground = false
+        let f = field(); f.drawsBackground = false; f.font = cellFont
         f.isEditable = model.editable
         let text = model.cell(row, ci)
         if model.isLink(ci) && !text.isEmpty {
-            f.attributedStringValue = NSAttributedString(string: text, attributes: [.font: Theme.nsFont, .foregroundColor: Theme.ns(0x0563C1), .underlineStyle: NSUnderlineStyle.single.rawValue])
+            f.attributedStringValue = NSAttributedString(string: text, attributes: [.font: cellFont, .foregroundColor: Theme.ns(0x0563C1), .underlineStyle: NSUnderlineStyle.single.rawValue])
         } else { f.stringValue = text }
         f.alignment = model.isBool(ci) ? .center : (model.isNumeric(ci) ? .right : .left)
         f.textColor = model.isNewRow(row) ? .tertiaryLabelColor : NSColor(srgbRed: 0x24/255, green: 0x24/255, blue: 0x24/255, alpha: 1)
@@ -314,6 +334,24 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard model.editable, let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
         onPasteRows?(s.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) })
     }
+    /// Right-click on a column header: Access's field menu.
+    func headerMenu(_ col: Int) {
+        guard let t = table, col >= 0, col < t.tableColumns.count, let ci = colIndex(t.tableColumns[col]) else { return }
+        let tc = t.tableColumns[col]
+        var m: [MenuEntry] = [
+            MenuEntry(title: "Sort A to Z", icon: "arrow.up", action: { [weak self] in self?.model.sortBy(col: ci, ascending: true); t.reloadData(); self?.onSortChanged?() }),
+            MenuEntry(title: "Sort Z to A", icon: "arrow.down", action: { [weak self] in self?.model.sortBy(col: ci, ascending: false); t.reloadData(); self?.onSortChanged?() }), .divider,
+            MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.copySelection() }), .divider,
+            MenuEntry(title: "Field Width…", icon: "arrow.left.and.right", action: { if let v = promptText("Column Width", "Width in pixels:", initial: String(Int(tc.width))), let w = Double(v), w >= 10 { tc.width = CGFloat(w) } }),
+            MenuEntry(title: "Hide Fields", icon: "eye.slash", action: { tc.isHidden = true }),
+        ]
+        let hidden = t.tableColumns.filter { $0.isHidden && $0.identifier.rawValue.hasPrefix("c") }
+        m.append(MenuEntry(title: "Unhide Fields…", icon: "eye", enabled: !hidden.isEmpty, action: { [weak self] in
+            AccessMenuController.shared.show(hidden.map { h in MenuEntry(title: h.headerCell.stringValue, action: { h.isHidden = false; self?.table?.reloadData() }) } + [.divider, MenuEntry(title: "Unhide All", action: { hidden.forEach { $0.isHidden = false } })], topLeft: NSEvent.mouseLocation, minWidth: 170) }))
+        if model.editable { m += [.divider, MenuEntry(title: "Rename Field", icon: "pencil", action: { [weak self] in self?.onHeaderAction?("rename", ci) }), MenuEntry(title: "Delete Field", icon: "xmark", tint: Color(hex: 0xC0392B), action: { [weak self] in self?.onHeaderAction?("delete", ci) })] }
+        AccessMenuController.shared.show(m, topLeft: NSEvent.mouseLocation, minWidth: 190)
+    }
+
     func contextEntries(_ row: Int, _ col: Int) -> [MenuEntry] {
         var m: [MenuEntry] = []
         if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]) { currentCol = ci; ctxRow = row; ctxCol = ci
