@@ -84,7 +84,7 @@ struct DatasheetBody: View {
     var body: some View {
         VStack(spacing: 0) {
             if showFind { findBar }
-            GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
+            GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
                                 vm.coord = c
@@ -99,7 +99,7 @@ struct DatasheetBody: View {
             navigator
         }
         .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
-        .onAppear { wire() }
+        .onAppear { wire(); syncSelectedField() }
         .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
     }
 
@@ -211,6 +211,18 @@ struct DatasheetBody: View {
         } catch { app.showError(error, title: "Paste failed") }
     }
 
+    func syncSelectedField() {
+        let fs = vm.model.td.def.fields
+        let f = fs.indices.contains(vm.selCol) ? fs[vm.selCol] : nil
+        if controller.selectedField != f { controller.selectedField = f; app.objectWillChange.send() }
+    }
+    /// Applies a change to the selected field's design (table is rebuilt, data preserved) and refreshes.
+    func modifyField(_ change: (inout FieldDef) -> Void) {
+        var def = vm.model.td.def; guard def.fields.indices.contains(vm.selCol) else { return }
+        change(&def.fields[vm.selCol])
+        do { try app.project?.alterTable(vm.table, to: def); vm.reload(); syncSelectedField() } catch { app.showError(error) }
+    }
+
     func wire() {
         if let t = vm.coord?.table { NotificationCenter.default.addObserver(forName: NSTableView.columnDidResizeNotification, object: t, queue: .main) { _ in if vm.totalsOn { vm.tick += 1 } } }
         controller.perform = { cmd in
@@ -227,6 +239,18 @@ struct DatasheetBody: View {
                 case "record.refresh": vm.reload()
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
                 case "spell": spellCheck()
+                case let t where t.hasPrefix("field.type:"): if let ft = FieldType(rawValue: String(t.dropFirst(11))) { modifyField { $0.type = ft; if ft == .calculated && $0.calculation.isEmpty { $0.calculation = "1" } } }
+                case let t where t.hasPrefix("field.format:"): modifyField { f in let v = String(t.dropFirst(13)); if v == "Currency" { f.type = .currency; f.format = "" } else { f.format = v } }
+                case "field.required": modifyField { $0.required.toggle() }
+                case "field.unique": modifyField { $0.unique.toggle() }
+                case "field.indexed": modifyField { $0.indexed.toggle() }
+                case "field.rename": renameField()
+                case "field.default": if let f = controller.selectedField, let v = promptText("Default Value", "SQL literal or expression, e.g. 'US' or 0 (empty = none):", initial: f.defaultValue) { modifyField { $0.defaultValue = v } }
+                case "field.size": if let f = controller.selectedField, let v = promptText("Field Size", "Maximum characters (1–255):", initial: String(f.maxLength)), let n = Int(v), n > 0, n <= 255 { modifyField { $0.maxLength = n } }
+                case "field.desc": if let f = controller.selectedField, let v = promptText("Description", "Description of '\(f.name)':", initial: f.description) { modifyField { $0.description = v } }
+                case "field.expr": if let f = controller.selectedField, let v = promptText("Modify Expression", "SQL expression for the calculated field:", initial: f.calculation) { modifyField { $0.calculation = v } }
+                case "field.rule": if let f = controller.selectedField, let v = promptText("Field Validation Rule", "Condition that must be true, e.g.  \(f.name) > 0  (empty = none):", initial: f.validationRule) { modifyField { $0.validationRule = v } }
+                case "field.rulemsg": if let f = controller.selectedField, let v = promptText("Field Validation Message", "Message shown when the rule is violated:", initial: f.validationText) { modifyField { $0.validationText = v } }
                 case "fmt.bold": vm.bold.toggle(); vm.tick += 1
                 case "fmt.alt": vm.altRows.toggle(); vm.tick += 1
                 case "fmt.grid": vm.gridlines.toggle(); vm.tick += 1
@@ -249,9 +273,12 @@ struct DatasheetBody: View {
     }
 
     func addField(_ kind: String) {
-        let map: [String: FieldType] = ["Short Text": .shortText, "Long Text": .longText, "Number": .double, "Currency": .currency, "Date & Time": .dateTime, "Yes/No": .boolean, "Hyperlink": .hyperlink, "Attachment": .attachment]
+        let map: [String: FieldType] = ["Short Text": .shortText, "Long Text": .longText, "Number": .double, "Currency": .currency, "Date & Time": .dateTime, "Yes/No": .boolean, "Hyperlink": .hyperlink, "Attachment": .attachment, "Calculated": .calculated]
         guard let t = map[kind], let name = promptText("Add \(kind) field", "Field name:", initial: "Field\(vm.model.td.def.fields.count + 1)"), !name.isEmpty else { return }
-        var def = vm.model.td.def; def.fields.append(FieldDef(name: name, type: t))
+        var def = vm.model.td.def
+        var nf = FieldDef(name: name, type: t)
+        if t == .calculated { guard let e = promptText("Calculated Field", "SQL expression, e.g.  Quantity * 2 :", initial: ""), !e.isEmpty else { return }; nf.calculation = e }
+        def.fields.append(nf)
         do { try app.project?.alterTable(vm.table, to: def); vm.reload() } catch { app.showError(error) }
     }
     func deleteField() {

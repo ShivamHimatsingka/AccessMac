@@ -9,7 +9,7 @@ struct RItem: Identifiable {
     var enabled = true
     init(_ id: String, _ title: String, _ icon: String, menu: [RItem]? = nil, enabled: Bool = true) { self.id = id; self.title = title; self.icon = icon; self.menu = menu; self.enabled = enabled }
 }
-enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]) }
+enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]), custom(AnyView) }
 struct RGroup: Identifiable { var title: String; var cols: [RCol]; var id: String { title } }
 
 struct RibbonView: View {
@@ -57,6 +57,7 @@ struct RibbonView: View {
                                 switch c {
                                 case .large(let i): RibbonButton(item: i, large: true)
                                 case .smalls(let items): VStack(alignment: .leading, spacing: 0) { ForEach(items) { RibbonButton(item: $0, large: false) } }
+                                case .custom(let v): v
                                 case .gallery(let items):
                                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 2), count: (items.count + 1) / 2), spacing: 2) { ForEach(items) { RibbonButton(item: $0, large: false, iconOnly: true) } }
                                         .padding(2).overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.ribbonBorder, lineWidth: 1)).frame(width: CGFloat((items.count + 1) / 2) * 32 + 6).padding(.top, 6)
@@ -86,7 +87,7 @@ struct RibbonView: View {
         var out: [RItem] = []; var seen = Set<String>()
         for t in ["Home", "Create", "External Data", "Database Tools"] + app.contextualTabs {
             for g in groups(for: t) { for c in g.cols {
-                switch c { case .large(let i): out += flat(i); case .smalls(let a), .gallery(let a): for i in a { out += flat(i) } } } }
+                switch c { case .large(let i): out += flat(i); case .smalls(let a), .gallery(let a): for i in a { out += flat(i) }; case .custom: break } } }
         }
         return out.filter { seen.insert($0.id).inserted && $0.enabled }
     }
@@ -153,10 +154,44 @@ struct RibbonView: View {
                                                  .smalls([RItem("tools.backup", "Back Up Database", "externaldrive.badge.plus"), RItem("tools.restore", "Restore Backup", "externaldrive.badge.checkmark")])]),
             ]
         case "Table Fields":
-            let add = [("Short Text", "textformat"), ("Long Text", "text.alignleft"), ("Number", "number"), ("Currency", "dollarsign"), ("Date & Time", "calendar"), ("Yes/No", "checkmark.square"), ("Hyperlink", "link"), ("Attachment", "paperclip")]
+            let f = app.activeController?.selectedField
+            func cmd(_ id: String) { app.command(id) }
+            let fmtOptions: [(String, String)] = {
+                guard let f = f else { return [] }
+                switch f.type {
+                case .decimal, .single, .double, .integer, .bigInteger: return [("General Number", ""), ("Fixed", "Fixed"), ("Standard", "Standard"), ("Percent", "Percent"), ("Scientific", "Scientific")]
+                case .dateTime: return [("General Date", ""), ("Short Date", "Short Date"), ("Medium Date", "Medium Date"), ("Long Date", "Long Date")]
+                case .shortText, .longText: return [("(none)", ""), ("> (UPPERCASE)", ">"), ("< (lowercase)", "<")]
+                default: return [] }
+            }()
+            let formatting = VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) { Text("Data Type:").font(.system(size: 12)).foregroundColor(Theme.text).frame(width: 66, alignment: .trailing)
+                    AccessPicker(selection: Binding(get: { f?.type ?? .shortText }, set: { cmd("field.type:" + $0.rawValue) }), options: FieldType.allCases.map { ($0.rawValue, $0) }, width: 130).disabled(f == nil) }
+                HStack(spacing: 6) { Text("Format:").font(.system(size: 12)).foregroundColor(fmtOptions.isEmpty ? Theme.textDisabled : Theme.text).frame(width: 66, alignment: .trailing)
+                    AccessPicker(selection: Binding(get: { f?.format ?? "" }, set: { cmd("field.format:" + $0) }), options: fmtOptions.isEmpty ? [("Formatting", "")] : fmtOptions, width: 130).disabled(fmtOptions.isEmpty).opacity(fmtOptions.isEmpty ? 0.5 : 1) }
+                HStack(spacing: 14) {
+                    ForEach([("$", "field.format:Currency", "Currency"), ("%", "field.format:Percent", "Percent"), (",", "field.format:Standard", "Standard")], id: \.1) { t, c, h in
+                        Text(t).font(.system(size: 16)).foregroundColor(f?.type.isNumeric == true ? Theme.text : Theme.textDisabled).frame(width: 26, height: 22).contentShape(Rectangle()).onTapGesture { if f?.type.isNumeric == true { cmd(c) } }.help(h) }
+                }.padding(.leading, 72)
+            }.padding(.horizontal, 6).padding(.top, 8)
+            func chk(_ title: String, _ on: Bool, _ id: String, enabled: Bool = true) -> some View {
+                HStack(spacing: 6) { Image(systemName: on ? "checkmark.square" : "square").font(.system(size: 14)); Text(title).font(.system(size: 12)) }
+                    .foregroundColor(enabled && f != nil ? Theme.text : Theme.textDisabled).padding(.vertical, 3).contentShape(Rectangle()).onTapGesture { if enabled && f != nil { cmd(id) } }
+            }
+            let validation = HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) { chk("Required", f?.required ?? false, "field.required", enabled: !(f?.isPrimaryKey ?? false)); chk("Unique", (f?.unique ?? false) || (f?.isPrimaryKey ?? false), "field.unique", enabled: !(f?.isPrimaryKey ?? false)); chk("Indexed", (f?.indexed ?? false) || (f?.isPrimaryKey ?? false) || (f?.unique ?? false), "field.indexed", enabled: !((f?.isPrimaryKey ?? false) || (f?.unique ?? false))) }
+                RibbonButton(item: RItem("field.validation", "Validation", "checkmark.rectangle", menu: [RItem("field.rule", "Field Validation Rule…", "checkmark.shield"), RItem("field.rulemsg", "Field Validation Message…", "text.bubble")]), large: true)
+            }.padding(.horizontal, 8).padding(.top, 6)
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.design", "Design View", "ruler"))]),
-                RGroup(title: "Add & Delete", cols: [.smalls(add.prefix(4).map { RItem("field.add:" + $0.0, $0.0, $0.1) }), .smalls(add.suffix(4).map { RItem("field.add:" + $0.0, $0.0, $0.1) }), .smalls([RItem("field.delete", "Delete Field", "trash"), RItem("field.rename", "Rename Field", "pencil")])]),
+                RGroup(title: "Add & Delete", cols: [.large(RItem("field.add:Short Text", "Short Text", "textformat")), .large(RItem("field.add:Number", "Number", "number")), .large(RItem("field.add:Currency", "Currency", "dollarsign.circle")),
+                    .smalls([RItem("field.add:Date & Time", "Date & Time", "calendar"), RItem("field.add:Yes/No", "Yes/No", "checkmark.square"),
+                             RItem("field.more", "More Fields", "ellipsis", menu: [RItem("field.add:Long Text", "Long Text", "text.alignleft"), RItem("field.add:Hyperlink", "Hyperlink", "link"), RItem("field.add:Attachment", "Attachment", "paperclip"), RItem("field.add:Calculated", "Calculated Field", "function")])]),
+                    .large(RItem("field.delete", "Delete", "xmark.rectangle"))]),
+                RGroup(title: "Properties", cols: [.smalls([RItem("field.rename", "Name & Caption", "pencil", enabled: f != nil), RItem("field.default", "Default Value", "equal", enabled: f != nil && f?.type != .calculated), RItem("field.size", "Field Size", "arrow.left.and.right", enabled: f?.type == .shortText)]),
+                                                   .smalls([RItem("field.desc", "Description", "text.alignleft", enabled: f != nil), RItem("field.expr", "Modify Expression", "function", enabled: f?.type == .calculated)])]),
+                RGroup(title: "Formatting", cols: [.custom(AnyView(formatting))]),
+                RGroup(title: "Field Validation", cols: [.custom(AnyView(validation))]),
             ]
         case "Table Design":
             return [

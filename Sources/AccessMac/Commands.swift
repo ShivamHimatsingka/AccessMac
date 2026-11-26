@@ -224,6 +224,7 @@ extension AppState {
             }
         }
         if a.contains("--backstage") { showBackstage = true }
+        defer { if let t = ProcessInfo.processInfo.environment["ACCESSMAC_RIBBON"] { ribbonTab = t } }
         if let i = a.firstIndex(of: "--autoform"), a.indices.contains(i + 1) { createFormForTable(a[i + 1]) }
         if let i = a.firstIndex(of: "--doc"), a.indices.contains(i + 1) {
             let parts = a[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
