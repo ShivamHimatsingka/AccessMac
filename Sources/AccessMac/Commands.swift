@@ -81,6 +81,19 @@ extension AppState {
         case "tools.indexes": if let t = tableForTools("Manage indexes for which table?") { sheet = .indexes(t) }
         case "tools.duplicates": if let t = tableForTools("Find duplicates in which table?") { sheet = .duplicates(t) }
         case "import.csv", "import.tsv", "import.xlsx", "import.json": importFile(id)
+        case "link.csv", "link.xlsx", "link.xml", "link.json", "link.sqlite": linkDataSource(String(id.dropFirst(5)))
+        case "link.refreshall":
+            guard let p = project else { break }
+            let links = LinkedTables.all(p); if links.isEmpty { info("There are no linked tables. Use External Data ▸ Link to Data Source."); break }
+            var done: [String] = []
+            for t in links.keys.sorted() { do { let n = try LinkedTables.refresh(project: p, table: t); done.append("\(t): \(n) rows") } catch { done.append("\(t): \((error as? DBError)?.message ?? "\(error)")") } }
+            navVersion += 1; info(done.joined(separator: "\n"), title: "Linked Table Manager")
+        case "link.refresh":
+            guard let p = project, let t = pickTable(Array(LinkedTables.all(p).keys.sorted()), "Refresh which linked table?") else { break }
+            do { let n = try LinkedTables.refresh(project: p, table: t); navVersion += 1; info("\(t) refreshed: \(n) rows.", title: "Linked Table Manager") } catch { showError(error) }
+        case "link.unlink":
+            guard let p = project, let t = pickTable(Array(LinkedTables.all(p).keys.sorted()), "Convert which linked table to a local table?") else { break }
+            do { try LinkedTables.unlink(p, t); navVersion += 1; info("\(t) is now a regular, editable table.", title: "Linked Table Manager") } catch { showError(error) }
         case "import.xml":
             let o = NSOpenPanel(); o.title = "Import XML"; o.allowedContentTypes = [UTType.xml]
             if o.runModal() == .OK, let u = o.url, let p = project {
@@ -146,6 +159,21 @@ extension AppState {
         do { let msg = try body(p); info(msg, title: title) } catch { showError(error, title: title) }
     }
 
+    /// External Data ▸ Link to Data Source: creates a read-only table whose rows come from the file (refresh to re-read it).
+    func linkDataSource(_ kind: String) {
+        guard let p = project else { return }
+        let exts: [String: [String]] = ["csv": ["csv", "txt"], "xlsx": ["xlsx"], "xml": ["xml"], "json": ["json"], "sqlite": ["sqlite", "sqlite3", "db"]]
+        let o = NSOpenPanel(); o.title = "Link to data source"; o.allowedContentTypes = (exts[kind] ?? []).compactMap { UTType(filenameExtension: $0) }
+        guard o.runModal() == .OK, let u = o.url else { return }
+        do {
+            var source = ""; var name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent); var k = kind
+            if kind == "sqlite" { let tabs = try LinkedTables.sqliteTables(u); guard let t = pickTable(tabs, "Link which table?") else { return }; source = t; name = t }
+            if kind == "csv", u.pathExtension.lowercased() == "tsv" { k = "tsv" }
+            var final = name; var i = 2; let have = Set(((try? p.tableNames()) ?? []).map { $0.lowercased() }); while have.contains(final.lowercased()) { final = "\(name)\(i)"; i += 1 }
+            let n = try LinkedTables.link(project: p, url: u, kind: k, source: source, table: final); navVersion += 1
+            info("Linked \(final) to \(u.lastPathComponent) (\(n) rows). Linked tables are read-only; change the source file and refresh.", title: "Link")
+        } catch { showError(error) }
+    }
     func importFile(_ id: String) {
         let exts: [String: [String]] = ["import.csv": ["csv", "txt"], "import.tsv": ["tsv", "txt"], "import.xlsx": ["xlsx"], "import.json": ["json"]]
         let p = NSOpenPanel(); p.title = "Import"; p.allowedContentTypes = (exts[id] ?? []).compactMap { UTType(filenameExtension: $0) }

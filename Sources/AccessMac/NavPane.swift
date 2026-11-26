@@ -106,6 +106,7 @@ struct NavPane: View {
             AccessIcon(name: objectIcon(o.kind).0, size: 15).frame(width: 16)
             Text(o.name).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1)
             Spacer()
+            if o.kind == .table, let p = app.project, LinkedTables.info(p, o.name) != nil { AccessIcon(name: "link", size: 11).help("Linked table (read-only)") }
         }
         .padding(.leading, indent).padding(.trailing, 6).frame(height: 21)
         .background(sel ? Theme.navSelected : Color.clear).overlay(sel ? Rectangle().stroke(Color(white: 0.25), lineWidth: 1) : nil).contentShape(Rectangle())

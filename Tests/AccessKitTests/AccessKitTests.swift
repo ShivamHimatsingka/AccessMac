@@ -830,4 +830,30 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(back.columns.count, 3); XCTAssertEqual(back.rows.map { $0[1].description }, ["Rex", "Tom"]); XCTAssertEqual(back.rows[0][2].description, "a < b & \"c\"")
         XCTAssertEqual(ImportExport.xmlUnname(ImportExport.xmlName("Order #1 / né")), "Order #1 / né")
     }
+
+    func testLinkedTables() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acclink-\(UUID().uuidString).sqlite"))
+        let csv = FileManager.default.temporaryDirectory.appendingPathComponent("link-\(UUID().uuidString).csv")
+        try "Name,Qty\nAnn,3\nBob,5\n".write(to: csv, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try LinkedTables.link(project: p, url: csv, kind: "csv", table: "Items"), 2)
+        XCTAssertEqual(LinkedTables.info(p, "Items")?.kind, "csv"); XCTAssertEqual(LinkedTables.all(p).count, 1)
+        let td = try TableData(project: p, table: "Items"); XCTAssertNotNil(td.linked)
+        XCTAssertThrowsError(try td.insert(["Name": "X"])) { XCTAssertTrue("\($0)".contains("linked table")) }
+        XCTAssertThrowsError(try td.delete(rowids: [1]))
+        // the source changes → refresh replaces the rows in place
+        try "Name,Qty\nAnn,3\nBob,5\nCy,9\n".write(to: csv, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try LinkedTables.refresh(project: p, table: "Items"), 3); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Items").intValue, 3)
+        // new column in the source → the table is rebuilt
+        try "Name,Qty,Note\nAnn,3,x\n".write(to: csv, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try LinkedTables.refresh(project: p, table: "Items"), 1); XCTAssertEqual(try p.loadTable("Items").fields.map(\.name), ["Name", "Qty", "Note"])
+        // SQLite source
+        let sq = FileManager.default.temporaryDirectory.appendingPathComponent("src-\(UUID().uuidString).sqlite")
+        let sdb = try SQLiteDB(path: sq.path); try sdb.execute("CREATE TABLE Pets(ID INTEGER, Name TEXT); INSERT INTO Pets VALUES (1,'Rex'),(2,'Tom')")
+        XCTAssertEqual(try LinkedTables.sqliteTables(sq), ["Pets"])
+        XCTAssertEqual(try LinkedTables.link(project: p, url: sq, kind: "sqlite", source: "Pets", table: "LinkedPets"), 2)
+        XCTAssertThrowsError(try LinkedTables.link(project: p, url: sq, kind: "sqlite", source: "Pets", table: "LinkedPets"))   // name taken
+        try LinkedTables.unlink(p, "LinkedPets"); XCTAssertNil(LinkedTables.info(p, "LinkedPets"))
+        XCTAssertNoThrow(try TableData(project: p, table: "LinkedPets").insert(["Name": "Zed"]))           // an unlinked table is editable again
+        XCTAssertTrue(LinkedTables.sourceChanged(LinkInfo(path: csv.path, kind: "csv", refreshed: 0)))
+    }
 }

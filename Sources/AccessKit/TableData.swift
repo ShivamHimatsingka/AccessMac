@@ -13,6 +13,11 @@ public final class TableData {
     public var search: String = ""
 
     private var dataMacros: [String: MacroDef] = [:]
+    /// Set when this table is linked to an external file (read-only).
+    public var linked: LinkInfo? { LinkedTables.info(project, table) }
+    private func guardLinked() throws {
+        if !LinkedTables.refreshing, let l = linked { throw DBError("'\(table)' is a linked table and can't be edited. Change the source file (\((l.path as NSString).lastPathComponent)) and refresh the link.") }
+    }
     public init(project: Project, table: String) throws {
         self.project = project; self.table = table; self.def = try project.loadTable(table)
         for e in Project.dataMacroEvents { if let m = project.dataMacro(table: table, event: e) { dataMacros[e] = m } }
@@ -129,6 +134,7 @@ public final class TableData {
         return try insertCore(values)
     }
     private func insertCore(_ values0: [String: String]) throws -> Int64 {
+        try guardLinked()
         var values = values0
         for (k, v) in try runDataMacro("BeforeChange", new: values, old: nil) { values[k] = v }
         var cols: [String] = [], params: [DBValue] = []
@@ -150,6 +156,7 @@ public final class TableData {
         try updateCore(rowid: rowid, field: field, text: text)
     }
     private func updateCore(rowid: Int64, field: String, text: String) throws {
+        try guardLinked()
         let old = dataMacros.isEmpty ? [:] : fetchRow(rowid)
         var newRow = old; newRow[field] = text
         let writes = try runDataMacro("BeforeChange", new: newRow, old: old)
@@ -167,6 +174,7 @@ public final class TableData {
     }
 
     public func delete(rowids: [Int64]) throws {
+        try guardLinked()
         do {
             try project.db.transaction {
                 for id in rowids {

@@ -1,0 +1,97 @@
+import Foundation
+
+/// A table linked to an external source file (Access "Linked Table Manager"). The data is read from the source when the table is
+/// linked and whenever it is refreshed; linked tables are read-only here — change the source file and refresh.
+public struct LinkInfo: Codable, Equatable {
+    public var path: String
+    public var kind: String          // csv, tsv, xlsx, json, xml, sqlite
+    public var source: String        // sqlite: table name in the source database
+    public var refreshed: Double     // seconds since 1970
+    public var rows: Int
+    public init(path: String, kind: String, source: String = "", refreshed: Double = Date().timeIntervalSince1970, rows: Int = 0) { self.path = path; self.kind = kind; self.source = source; self.refreshed = refreshed; self.rows = rows }
+}
+
+public enum LinkedTables {
+    nonisolated(unsafe) static var refreshing = false
+    static func key(_ t: String) -> String { "link:\(t)" }
+
+    public static func info(_ p: Project, _ table: String) -> LinkInfo? {
+        guard let j = try? p.db.scalar("SELECT json FROM _mx_layout WHERE key=?", [.text(key(table))]), !j.isNull else { return nil }
+        return try? JSONDecoder().decode(LinkInfo.self, from: Data(j.description.utf8))
+    }
+    public static func all(_ p: Project) -> [String: LinkInfo] {
+        guard let r = try? p.db.query("SELECT key, json FROM _mx_layout WHERE key LIKE 'link:%'") else { return [:] }
+        var out: [String: LinkInfo] = [:]
+        for row in r.rows { if let i = try? JSONDecoder().decode(LinkInfo.self, from: Data(row[1].description.utf8)) { out[String(row[0].description.dropFirst(5))] = i } }
+        return out
+    }
+    static func save(_ p: Project, _ table: String, _ i: LinkInfo) throws {
+        try p.db.execute("INSERT OR REPLACE INTO _mx_layout(key, json) VALUES(?,?)", [.text(key(table)), .text(String(data: try JSONEncoder().encode(i), encoding: .utf8) ?? "{}")])
+    }
+    public static func unlink(_ p: Project, _ table: String) throws { try p.db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(key(table))]) }
+    public static func sourceChanged(_ i: LinkInfo) -> Bool {
+        guard let m = (try? FileManager.default.attributesOfItem(atPath: i.path))?[.modificationDate] as? Date else { return false }
+        return m.timeIntervalSince1970 > i.refreshed
+    }
+
+    /// Lists the tables of a SQLite file (for the link dialog).
+    public static func sqliteTables(_ url: URL) throws -> [String] {
+        let db = try SQLiteDB(path: url.path, readOnly: true)
+        return try db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_mx\\_%' ESCAPE '\\' ORDER BY name").rows.map { $0[0].description }
+    }
+
+    static func read(_ i: LinkInfo) throws -> (headers: [String], rows: [[String]]) {
+        let url = URL(fileURLWithPath: i.path)
+        guard FileManager.default.fileExists(atPath: i.path) else { throw DBError("The source file '\(url.lastPathComponent)' was not found.") }
+        switch i.kind {
+        case "csv", "tsv":
+            let all = CSV.parse(try String(contentsOf: url, encoding: .utf8), delimiter: i.kind == "tsv" ? "\t" : ",")
+            guard let h = all.first else { throw DBError("The file is empty.") }
+            let n = all.map(\.count).max() ?? h.count; var headers = h.map(ImportExport.sanitizeName); while headers.count < n { headers.append("Field\(headers.count + 1)") }
+            return (headers, Array(all.dropFirst()))
+        case "xlsx":
+            let all = try ImportExport.readXLSX(url: url); guard let h = all.first else { throw DBError("The worksheet is empty.") }
+            return (h.map(ImportExport.sanitizeName), all.dropFirst().map { r in (0..<h.count).map { r.indices.contains($0) ? r[$0] : "" } })
+        case "xml": let r = try ImportExport.parseXML(url: url); return (r.headers.map(ImportExport.sanitizeName), r.rows)
+        case "json":
+            guard let arr = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]], !arr.isEmpty else { throw DBError("The JSON file must contain an array of objects.") }
+            var h: [String] = []; for o in arr { for k in o.keys.sorted() where !h.contains(k) { h.append(k) } }
+            return (h.map(ImportExport.sanitizeName), arr.map { o in h.map { k in o[k].map { "\($0)" } ?? "" } })
+        case "sqlite":
+            let db = try SQLiteDB(path: url.path, readOnly: true); let r = try db.query("SELECT * FROM \(quoteIdent(i.source))")
+            return (r.columns.map(ImportExport.sanitizeName), r.rows.map { $0.map(\.description) })
+        default: throw DBError("Unsupported link type '\(i.kind)'.")
+        }
+    }
+
+    /// Creates `table` from the source and records the link.
+    @discardableResult
+    public static func link(project p: Project, url: URL, kind: String, source: String = "", table: String) throws -> Int {
+        if (try p.tableNames()).contains(where: { $0.caseInsensitiveCompare(table) == .orderedSame }) { throw DBError("A table named '\(table)' already exists.") }
+        var i = LinkInfo(path: url.path, kind: kind, source: source)
+        let (h, rows) = try read(i)
+        refreshing = true; defer { refreshing = false }
+        let n = try ImportExport.importRows(project: p, headers: h, body: rows, table: table, createTable: true, mapping: nil)
+        i.rows = n; i.refreshed = Date().timeIntervalSince1970; try save(p, table, i); return n
+    }
+
+    /// Re-reads the source: same columns → rows replaced in place (relationships stay); changed columns → table rebuilt.
+    @discardableResult
+    public static func refresh(project p: Project, table: String) throws -> Int {
+        guard var i = info(p, table) else { throw DBError("'\(table)' is not a linked table.") }
+        let (h, rows) = try read(i)
+        refreshing = true; defer { refreshing = false }
+        let existing = try p.loadTable(table).fields.map(\.name)
+        var n = 0
+        if existing.map({ $0.lowercased() }) == h.map({ $0.lowercased() }) {
+            try p.db.transaction {
+                try p.db.execute("DELETE FROM \(quoteIdent(table))")
+                n = try ImportExport.importRows(project: p, headers: existing, body: rows, table: table, createTable: false, mapping: nil)
+            }
+        } else {
+            try p.dropTable(table)
+            n = try ImportExport.importRows(project: p, headers: h, body: rows, table: table, createTable: true, mapping: nil)
+        }
+        i.rows = n; i.refreshed = Date().timeIntervalSince1970; try save(p, table, i); return n
+    }
+}
