@@ -4,9 +4,9 @@ import AccessKit
 import UniformTypeIdentifiers
 
 func promptText(_ title: String, _ message: String = "", initial: String = "") -> String? {
-    let a = NSAlert(); a.messageText = title; a.informativeText = message
+    let a = AccessAlert(); a.messageText = title; a.informativeText = message
     let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); f.stringValue = initial; a.accessoryView = f
-    a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel"); a.window.initialFirstResponder = f
+    a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel");
     return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
 }
 
@@ -117,7 +117,7 @@ extension AppState {
         switch activeDoc?.kind { case .datasheet(let n)?, .tableDesign(let n)?: return n; default: return nil }
     }
     func pickTable(_ tables: [String], _ message: String) -> String? {
-        let a = NSAlert(); a.messageText = message
+        let a = AccessAlert(); a.messageText = message
         let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26)); pop.addItems(withTitles: tables); a.accessoryView = pop
         a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
         return a.runModal() == .alertFirstButtonReturn ? pop.titleOfSelectedItem : nil
@@ -194,6 +194,12 @@ extension AppState {
                     exit(4)
                 }
             }
+        }
+        if let i = a.firstIndex(of: "--dialog-snapshot"), a.indices.contains(i + 1) {
+            let out = a[i + 1]
+            let v = AccessAlertView(title: "Microsoft Access Alternative", message: "Do you want to save changes to the design of form 'Customers'?", style: .warning, buttons: ["Yes", "No", "Cancel"], accessory: nil, choose: { _ in }).padding(30).background(Color(hex: 0xF0F0F0))
+            DispatchQueue.main.async { let r = ImageRenderer(content: v); r.scale = 2
+                if let img = r.nsImage, let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t) { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)) }; exit(0) }
         }
         if let i = a.firstIndex(of: "--menu-snapshot"), a.indices.contains(i + 1) {
             let out = a[i + 1]

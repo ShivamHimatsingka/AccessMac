@@ -150,11 +150,26 @@ struct FormDocView: View {
     }
     func contentHeight(_ d: FormDef) -> CGFloat { (d.controls.map { $0.y + $0.h }.max() ?? 40) + 8 }
 
+    static let selOrange = Color(hex: 0xF59E36)
+
+    func headerBand(_ d: FormDef, width: CGFloat) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "rectangle.and.pencil.and.ellipsis").font(.system(size: 13)).foregroundColor(Theme.accent).frame(width: 40, height: 26)
+                .background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75))).overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.8), lineWidth: 1))
+            Text(d.title.isEmpty ? "Form" : d.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80)).lineLimit(1)
+            Spacer()
+        }.padding(.leading, 48).frame(width: width, height: CGFloat(d.headerHeight)).background(Color(hex: 0xD5DBE6))
+    }
+
+    /// Single-form canvas as seen in Form View / Layout View: header band, record selector gutter, controls.
     func canvas(_ rt: FormRuntime, live: Bool, showData: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color(hexString: rt.def.backColor)
-            ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x, y: c.y) }
-        }.frame(width: rt.def.width, height: rt.def.height).shadow(color: .black.opacity(0.2), radius: 3)
+        let d = rt.def; let gutter: CGFloat = d.recordSelectors ? 24 : 0; let hh: CGFloat = d.showHeader ? CGFloat(d.headerHeight) : 0
+        return ZStack(alignment: .topLeading) {
+            Color(hexString: d.backColor)
+            if d.showHeader { headerBand(d, width: CGFloat(d.width) + gutter) }
+            if d.recordSelectors { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7)).foregroundColor(.black).offset(x: 9, y: hh + 16) }
+            ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x + gutter, y: c.y + hh) }
+        }.frame(width: CGFloat(d.width) + gutter, height: CGFloat(d.height) + hh, alignment: .topLeading).clipped().overlay(Rectangle().stroke(Color(white: 0.85), lineWidth: 1))
     }
     func visibleControls(_ rt: FormRuntime) -> [ControlDef] {
         rt.def.controls.filter { c in
@@ -165,52 +180,91 @@ struct FormDocView: View {
     }
 
     func recordNavigator(_ rt: FormRuntime) -> some View {
-        HStack(spacing: 6) {
-            Text("Record:").font(.system(size: 11))
-            Button { rt.go(0) } label: { Image(systemName: "backward.end.fill") }.buttonStyle(.plain)
-            Button { rt.go(rt.idx - 1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain)
-            Text("\(rt.position) of \(rt.count)").font(.system(size: 11)).frame(minWidth: 70)
-            Button { rt.go(rt.idx + 1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
-            Button { rt.go(rt.ids.count - 1) } label: { Image(systemName: "forward.end.fill") }.buttonStyle(.plain)
-            Button { rt.newRecord() } label: { Image(systemName: "plus.rectangle") }.buttonStyle(.plain).help("New record")
+        func nb(_ i: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Image(systemName: i).font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain) }
+        return HStack(spacing: 5) {
+            Text("Record:").font(.system(size: 12)).foregroundColor(Theme.text)
+            nb("backward.end.fill") { rt.go(0) }; nb("arrowtriangle.left.fill") { rt.go(rt.idx - 1) }
+            Text("\(rt.position) of \(rt.count)").font(.system(size: 12)).frame(minWidth: 62, minHeight: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1))
+            nb("arrowtriangle.right.fill") { rt.go(rt.idx + 1) }; nb("forward.end.fill") { rt.go(rt.ids.count - 1) }
+            nb("arrowtriangle.right.fill") { rt.newRecord() }.overlay(Text("✱").font(.system(size: 8)).offset(x: 7, y: -5)).help("New (blank) record")
             if rt.isNew { Button("Save Record") { rt.saveRecord() }.controlSize(.small) }
-            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). You can't undo this. Continue?", ok: "Delete") { rt.deleteRecord() } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
-            Divider().frame(height: 14)
-            Text(rt.filter.isEmpty ? "No Filter" : "Filtered").font(.system(size: 11))
+            HStack(spacing: 4) { Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 11)).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.accent)
+                Text(rt.filter.isEmpty ? "No Filter" : "Filtered").font(.system(size: 12)).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.text) }
+                .padding(.horizontal, 6).frame(height: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).onTapGesture { if !rt.filter.isEmpty { rt.applyFilter("") } }
+            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?", ok: "Yes") { rt.deleteRecord() } } label: { Image(systemName: "xmark").font(.system(size: 9)).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain).help("Delete record")
             Spacer()
-        }.font(.system(size: 10)).padding(.horizontal, 8).frame(height: 24).background(Theme.statusBg).overlay(alignment: .top) { Rectangle().fill(Theme.ribbonBorder).frame(height: 1) }
+        }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
+    }
+
+    // MARK: Design / Layout
+    func sectionBar(_ name: String, width: CGFloat) -> some View {
+        HStack(spacing: 5) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 6)); Text(name).font(.system(size: 11)) }
+            .foregroundColor(Theme.text).padding(.leading, 6).frame(width: width, height: 18, alignment: .leading).background(Color(hex: 0xE4E4E4))
+            .overlay(alignment: .bottom) { Rectangle().fill(Color(white: 0.7)).frame(height: 1) }
+    }
+    func ruler(horizontal: Bool, length: CGFloat) -> some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: 0xF0F0F0)))
+            var x: CGFloat = 0; var n = 0
+            while x < length {
+                let major = n % 6 == 0
+                var p = Path()
+                if horizontal { p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x, y: size.height - (major ? 9 : 4))) }
+                else { p.move(to: CGPoint(x: size.width, y: x)); p.addLine(to: CGPoint(x: size.width - (major ? 9 : 4), y: x)) }
+                ctx.stroke(p, with: .color(Color(white: 0.45)), lineWidth: 0.7)
+                if major && n > 0 { let t = Text("\(n / 6)").font(.system(size: 8)).foregroundColor(Color(white: 0.35)); ctx.draw(t, at: horizontal ? CGPoint(x: x + 6, y: 6) : CGPoint(x: 6, y: x + 6)) }
+                x += 16; n += 1
+            }
+        }.frame(width: horizontal ? length : 16, height: horizontal ? 16 : length)
     }
 
     // MARK: Design / Layout
     func designer(_ rt: FormRuntime) -> some View {
         HStack(spacing: 0) {
             ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    Color(hexString: def.backColor).frame(width: def.width, height: def.height)
-                        .overlay(layoutMode ? nil : GridDots().opacity(0.25))
-                        .contentShape(Rectangle()).onTapGesture { sel = [] }
-                        .onDrop(of: [.plainText], isTargeted: nil) { prov in
-                            _ = prov.first?.loadObject(ofClass: NSString.self) { s, _ in
-                                guard let f = s as? String, f.hasPrefix("field:") else { return }
-                                DispatchQueue.main.async { addBound(String(f.dropFirst(6))) } }
-                            return true }
-                    ForEach($def.controls) { $c in
-                        let id = c.id
-                        ControlView(c: c, rt: rt, live: false, showData: layoutMode, master: rt)
-                            .overlay(sel.contains(id) ? Rectangle().stroke(Color.accentColor, lineWidth: 2) : nil)
-                            .overlay(alignment: .bottomTrailing) { if sel.contains(id) { Rectangle().fill(Color.accentColor).frame(width: 8, height: 8).gesture(DragGesture().onChanged { v in c.w = max(20, snap(c.w + v.translation.width - 0)); c.h = max(14, snap(c.h + v.translation.height)) }.onEnded { _ in rt.def = def }) } }
-                            .offset(x: c.x, y: c.y)
-                            .gesture(DragGesture(minimumDistance: 2).onChanged { v in
-                                if !sel.contains(id) { sel = NSEvent.modifierFlags.contains(.shift) ? sel.union([id]) : [id] }
-                                if dragOrigin.isEmpty { for k in def.controls where sel.contains(k.id) { dragOrigin[k.id] = CGPoint(x: k.x, y: k.y) } }
-                                for i in def.controls.indices where sel.contains(def.controls[i].id) { if let o = dragOrigin[def.controls[i].id] { def.controls[i].x = max(0, snap(o.x + v.translation.width)); def.controls[i].y = max(0, snap(o.y + v.translation.height)) } }
-                            }.onEnded { _ in dragOrigin = [:]; rt.def = def })
-                            .onTapGesture { sel = NSEvent.modifierFlags.contains(.shift) ? (sel.contains(id) ? sel.subtracting([id]) : sel.union([id])) : [id] }
+                let w = CGFloat(def.width), hh = def.showHeader ? CGFloat(def.headerHeight) : 0
+                let gutter: CGFloat = layoutMode && def.recordSelectors ? 24 : 0
+                VStack(alignment: .leading, spacing: 0) {
+                    if !layoutMode { HStack(spacing: 0) { Color(hex: 0xF0F0F0).frame(width: 16, height: 16); ruler(horizontal: true, length: w + 80) } }
+                    HStack(alignment: .top, spacing: 0) {
+                        if !layoutMode { ruler(horizontal: false, length: (def.height + Double(hh)) + 120) }
+                        VStack(alignment: .leading, spacing: 0) {
+                            if def.showHeader {
+                                if !layoutMode { sectionBar("Form Header", width: w) }
+                                headerBand(def, width: w + gutter).onTapGesture { sel = [] }
+                            }
+                            if !layoutMode { sectionBar("Detail", width: w) }
+                            ZStack(alignment: .topLeading) {
+                                Color(hexString: def.backColor).frame(width: w + gutter, height: CGFloat(def.height))
+                                    .overlay(layoutMode ? nil : GridDots().opacity(0.3))
+                                    .contentShape(Rectangle()).onTapGesture { sel = [] }
+                                    .onDrop(of: [.plainText], isTargeted: nil) { prov in
+                                        _ = prov.first?.loadObject(ofClass: NSString.self) { s, _ in
+                                            guard let f = s as? String, f.hasPrefix("field:") else { return }
+                                            DispatchQueue.main.async { addBound(String(f.dropFirst(6))) } }
+                                        return true }
+                                ForEach($def.controls) { $c in
+                                    let id = c.id
+                                    ControlView(c: c, rt: rt, live: false, showData: layoutMode, master: rt)
+                                        .overlay(sel.contains(id) ? Rectangle().stroke(Self.selOrange, lineWidth: 2) : nil)
+                                        .overlay(alignment: .bottomTrailing) { if sel.contains(id) { Rectangle().fill(Self.selOrange).frame(width: 7, height: 7).gesture(DragGesture().onChanged { v in c.w = max(20, snap(c.w + v.translation.width - 0)); c.h = max(14, snap(c.h + v.translation.height)) }.onEnded { _ in rt.def = def }) } }
+                                        .offset(x: c.x + gutter, y: c.y)
+                                        .gesture(DragGesture(minimumDistance: 2).onChanged { v in
+                                            if !sel.contains(id) { sel = NSEvent.modifierFlags.contains(.shift) ? sel.union([id]) : [id] }
+                                            if dragOrigin.isEmpty { for k in def.controls where sel.contains(k.id) { dragOrigin[k.id] = CGPoint(x: k.x, y: k.y) } }
+                                            for i in def.controls.indices where sel.contains(def.controls[i].id) { if let o = dragOrigin[def.controls[i].id] { def.controls[i].x = max(0, snap(o.x + v.translation.width)); def.controls[i].y = max(0, snap(o.y + v.translation.height)) } }
+                                        }.onEnded { _ in dragOrigin = [:]; rt.def = def })
+                                        .onTapGesture { sel = NSEvent.modifierFlags.contains(.shift) ? (sel.contains(id) ? sel.subtracting([id]) : sel.union([id])) : [id] }
+                                }
+                            }
+                            .frame(width: w + gutter, height: CGFloat(def.height), alignment: .topLeading)
+                        }
+                        .overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1))
                     }
-                }.padding(20)
-            }.background(Theme.docBg)
-            if showFields { fieldList.frame(width: 190) }
-            if showProps { PropertySheet(def: $def, sel: sel, rt: rt, app: app).frame(width: 290) }
+                }.padding(layoutMode ? 20 : 0)
+            }.background(layoutMode ? Theme.docBg : Color(hex: 0xE9EBEE))
+            if showFields { fieldList.frame(width: 230) }
+            if showProps { PropertySheet(def: $def, sel: sel, rt: rt, app: app).frame(width: 300) }
         }
         .sheet(isPresented: $showTabOrder) { TabOrderSheet(def: $def, isPresented: $showTabOrder) }
     }
@@ -219,13 +273,14 @@ struct FormDocView: View {
 
     var fieldList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Field List").font(.system(size: 11, weight: .semibold)).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.navHeader)
-            Text(def.recordSource.isEmpty ? "No record source" : def.recordSource).font(.system(size: 10)).foregroundColor(.secondary).padding(.horizontal, 6)
+            HStack { Text("Field List").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { showFields = false } }.padding(.horizontal, 10).frame(height: 36)
+            HStack(spacing: 6) { Image(systemName: "list.bullet.rectangle").font(.system(size: 12)).foregroundColor(Theme.accent); Text("Show all tables").font(.system(size: 11)).foregroundColor(Color(hex: 0x0563C1)) }.padding(.horizontal, 10).padding(.bottom, 8)
+            Text(def.recordSource.isEmpty ? "No fields available to be added to the current view." : "Fields available for this view:").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.horizontal, 10).padding(.bottom, 6)
             ScrollView { VStack(alignment: .leading, spacing: 0) { ForEach(rt?.fields ?? []) { f in
-                Text(f.name).font(.system(size: 11)).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading).frame(height: 20).contentShape(Rectangle())
+                Text(f.name).font(.system(size: 11)).foregroundColor(Theme.text).padding(.leading, 22).frame(maxWidth: .infinity, alignment: .leading).frame(height: 18).contentShape(Rectangle())
                     .onTapGesture(count: 2) { addBound(f.name) }.onDrag { NSItemProvider(object: "field:\(f.name)" as NSString) } } } }
-            Text("Double-click or drag a field to add it").font(.system(size: 10)).foregroundColor(.secondary).padding(6)
-        }.background(Theme.navBg).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
+            Spacer()
+        }.background(Color.white).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
     }
 
     func addBound(_ field: String) {

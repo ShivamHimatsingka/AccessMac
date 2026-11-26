@@ -91,7 +91,7 @@ final class AppState: ObservableObject, MacroHost {
         var recover = false
         if ProcessInfo.processInfo.environment["ACCESSMAC_AUTOMATION"] != nil { AccessDocument.discardWorkingCopy(for: url) }   // test automation: never prompt
         if let when = AccessDocument.pendingRecovery(for: url) {
-            let a = NSAlert(); a.messageText = "Recover unsaved changes?"
+            let a = AccessAlert(); a.messageText = "Recover unsaved changes?"
             a.informativeText = "\(url.lastPathComponent) was not closed properly. Changes made up to \(when.formatted(date: .abbreviated, time: .standard)) were not yet written to the file.\n\nRecover them, or open the file as it was last saved?"
             a.addButton(withTitle: "Recover Changes"); a.addButton(withTitle: "Open Last Saved"); a.addButton(withTitle: "Cancel")
             switch a.runModal() { case .alertFirstButtonReturn: recover = true; case .alertSecondButtonReturn: AccessDocument.discardWorkingCopy(for: url); default: return }
@@ -100,7 +100,7 @@ final class AppState: ObservableObject, MacroHost {
         do {
             let doc = try AccessDocument.open(url: url, recover: recover)
             if !doc.foreignObjects.isEmpty {
-                let a = NSAlert(); a.alertStyle = .warning; a.messageText = "This database contains objects that can't be edited here"
+                let a = AccessAlert(); a.alertStyle = .warning; a.messageText = "This database contains objects that can't be edited here"
                 a.informativeText = doc.foreignObjects.prefix(10).joined(separator: "\n") + (doc.foreignObjects.count > 10 ? "\n…" : "") + "\n\nTables, data, keys, indexes and relationships were read. These queries, forms, reports, macros or VBA modules are not understood by this app and would be lost if the file were saved over.\n\nOpen a converted copy to keep the original untouched."
                 a.addButton(withTitle: "Open Copy…"); a.addButton(withTitle: "Open Original (objects lost on save)"); a.addButton(withTitle: "Cancel")
                 switch a.runModal() {
@@ -156,7 +156,7 @@ final class AppState: ObservableObject, MacroHost {
         for t in tabs { controllers[t.id]?.save?() }
         if doc.isDirty || !doc.foreignObjects.isEmpty && doc.mayDiscardForeignObjects {
             do { try doc.save() } catch {
-                let a = NSAlert(); a.alertStyle = .critical; a.messageText = "Could not save \(doc.url.lastPathComponent)"; a.informativeText = "\((error as? DBError)?.message ?? error.localizedDescription)\n\nClose anyway? Your unsaved changes stay in a recovery copy and are offered the next time you open the file."
+                let a = AccessAlert(); a.alertStyle = .critical; a.messageText = "Could not save \(doc.url.lastPathComponent)"; a.informativeText = "\((error as? DBError)?.message ?? error.localizedDescription)\n\nClose anyway? Your unsaved changes stay in a recovery copy and are offered the next time you open the file."
                 a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Close Anyway")
                 if a.runModal() != .alertSecondButtonReturn { return false }
                 autosaveTimer?.invalidate(); document = nil; project = nil; tabs = []; activeTab = nil
@@ -297,7 +297,7 @@ final class AppState: ObservableObject, MacroHost {
         guard let p = project else { throw DBError("No database open.") }
         let eng = ScriptEngine(project: p, host: self)
         eng.consent = { n, perms in
-            let a = NSAlert(); a.messageText = "Allow script “\(n)” to run?"
+            let a = AccessAlert(); a.messageText = "Allow script “\(n)” to run?"
             a.informativeText = perms.isEmpty ? "This script requests no permissions. It can only compute values and print to the log." : "This script is requesting permission to:\n\n• " + perms.names.joined(separator: "\n• ") + "\n\nScripts run in a sandbox without file-system or network access."
             a.addButton(withTitle: "Allow Once"); a.addButton(withTitle: "Cancel"); a.alertStyle = .warning
             return a.runModal() == .alertFirstButtonReturn

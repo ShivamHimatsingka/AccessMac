@@ -7,9 +7,14 @@ struct ContentView: View {
 
     var body: some View {
         Group { if app.project == nil { StartScreen() } else { mainBody } }
-        .alert(item: $app.alert) { a in
-            if a.cancel { return Alert(title: Text(a.title), message: Text(a.message), primaryButton: .default(Text(a.primary)) { a.action?() }, secondaryButton: .cancel()) }
-            return Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+        .onChange(of: app.alert?.id) { _ in
+            guard let a = app.alert else { return }
+            DispatchQueue.main.async {
+                let box = AccessAlert(); box.messageText = a.title; box.informativeText = a.message; box.alertStyle = a.cancel ? .warning : .informational
+                box.addButton(withTitle: a.primary); if a.cancel { box.addButton(withTitle: "Cancel") }
+                app.alert = nil
+                if box.runModal() == .alertFirstButtonReturn { a.action?() }
+            }
         }
         .sheet(item: $app.sheet) { s in SheetHost(kind: s).environmentObject(app) }
     }

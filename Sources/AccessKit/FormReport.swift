@@ -44,23 +44,59 @@ public struct FormDef: Codable, Equatable {
     public var backColor = "#FFFFFF"
     public var filter = "", orderBy = ""
     public var events: [String: String] = [:] // OnOpen, OnLoad, OnClose, BeforeUpdate, AfterUpdate, OnChange -> "macro:X" / "script:X"
+    /// Form Header section (Access's auto-generated forms have a titled header band).
+    public var showHeader = false
+    public var headerHeight: Double = 44
+    public var recordSelectors = true
+    public var navigationButtons = true
     public init() {}
+    enum CodingKeys: String, CodingKey { case recordSource, title, width, height, controls, allowEdits, allowAdditions, allowDeletions, defaultView, backColor, filter, orderBy, events, showHeader, headerHeight, recordSelectors, navigationButtons }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 640
+        height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 420
+        controls = try c.decodeIfPresent([ControlDef].self, forKey: .controls) ?? []
+        allowEdits = try c.decodeIfPresent(Bool.self, forKey: .allowEdits) ?? true
+        allowAdditions = try c.decodeIfPresent(Bool.self, forKey: .allowAdditions) ?? true
+        allowDeletions = try c.decodeIfPresent(Bool.self, forKey: .allowDeletions) ?? true
+        defaultView = try c.decodeIfPresent(String.self, forKey: .defaultView) ?? "Single Form"
+        backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? "#FFFFFF"
+        filter = try c.decodeIfPresent(String.self, forKey: .filter) ?? ""
+        orderBy = try c.decodeIfPresent(String.self, forKey: .orderBy) ?? ""
+        events = try c.decodeIfPresent([String: String].self, forKey: .events) ?? [:]
+        showHeader = try c.decodeIfPresent(Bool.self, forKey: .showHeader) ?? false
+        headerHeight = try c.decodeIfPresent(Double.self, forKey: .headerHeight) ?? 44
+        recordSelectors = try c.decodeIfPresent(Bool.self, forKey: .recordSelectors) ?? true
+        navigationButtons = try c.decodeIfPresent(Bool.self, forKey: .navigationButtons) ?? true
+    }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> FormDef { (try? JSONDecoder().decode(FormDef.self, from: Data(json.utf8))) ?? FormDef() }
 
-    /// Auto-generate a form from a table (like Access "Create > Form").
+    /// Auto-generated form like Access's Create ▸ Form: titled header, labels + boxes in two columns, record selector.
     public static func generate(for def: TableDef) -> FormDef {
         var f = FormDef(); f.recordSource = def.name; f.title = def.name
-        var y = 20.0
-        for fld in def.fields {
-            f.controls.append(ControlDef(type: .label, name: "lbl\(fld.name)", x: 20, y: y, w: 130, h: 24, caption: fld.name + ":"))
+        f.showHeader = true; f.headerHeight = 44; f.width = 960
+        let fields = def.fields.filter { $0.type != .blob && $0.type != .attachment }
+        let leftCount = (fields.count + 1) / 2
+        var yL = 20.0, yR = 20.0
+        for (i, fld) in fields.enumerated() {
+            let left = i < leftCount
+            let x0 = left ? 20.0 : 520.0, bx = left ? 110.0 : 610.0, bw = left ? 380.0 : 330.0
+            let tall = fld.type == .longText
+            let h = tall ? 70.0 : 30.0
+            let y = left ? yL : yR
+            var lbl = ControlDef(type: .label, name: "lbl\(fld.name)", x: x0, y: y, w: 88, h: 30, caption: fld.name); lbl.fontSize = 12; lbl.foreColor = "#595959"
             var type: ControlType = .textBox
             if fld.type == .boolean { type = .checkBox } else if fld.type == .dateTime { type = .datePicker }
-            var c = ControlDef(type: type, name: "txt\(fld.name)", x: 160, y: y, w: fld.type == .longText ? 300 : 220, h: fld.type == .longText ? 60 : 24, field: fld.name)
-            c.tabIndex = f.controls.count
-            f.controls.append(c); y += fld.type == .longText ? 70 : 32
+            var c = ControlDef(type: type, name: fld.name, x: bx, y: y, w: bw, h: h, field: fld.name); c.fontSize = 12; c.borderColor = "#BFBFBF"
+            if fld.type == .hyperlink { c.foreColor = "#0563C1" }
+            c.tabIndex = i
+            f.controls.append(lbl); f.controls.append(c)
+            if left { yL += h + 12 } else { yR += h + 12 }
         }
-        f.height = max(y + 60, 200)
+        f.height = max(yL, yR) + 20
         return f
     }
     public static let templates: [(name: String, build: (TableDef) -> FormDef)] = [
