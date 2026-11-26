@@ -237,7 +237,7 @@ struct RibbonView: View {
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("view.form", "Form View", "rectangle.and.pencil.and.ellipsis"), RItem("view.layout", "Layout View", "square.grid.2x2"), RItem("view.design", "Design View", "ruler")]))]),
                 RGroup(title: "Controls", cols: [.gallery(controls.map { RItem("ctl.add:" + $0.0, $0.0, $0.1) })]),
                 RGroup(title: "Header / Footer", cols: [.smalls([RItem("form.title", "Title", "doc.text"), RItem("form.datetime", "Date and Time", "calendar.badge.clock")])]),
-                RGroup(title: "Tools", cols: [.large(RItem("form.fieldlist", "Add Existing Fields", "list.bullet.rectangle")), .smalls([RItem("form.props", "Property Sheet", "slider.horizontal.below.rectangle"), RItem("form.taborder", "Tab Order", "arrow.right.to.line"), RItem("save", "Save", "square.and.arrow.down")])]),
+                RGroup(title: "Tools", cols: [.large(RItem("form.fieldlist", "Add Existing Fields", "list.bullet.rectangle")), .large(RItem("form.props", "Property Sheet", "slider.horizontal.below.rectangle")), .large(RItem("form.taborder", "Tab Order", "arrow.right.to.line")), .smalls([RItem("save", "Save", "square.and.arrow.down")])]),
             ]
         case "Format":
             let swatches: [(String, String)] = [("Black", "#000000"), ("Dark Gray", "#595959"), ("Red", "#C00000"), ("Orange", "#ED7D31"), ("Green", "#548235"), ("Blue", "#2F5597"), ("Purple", "#7030A0"), ("White", "#FFFFFF"), ("Light Gray", "#F2F2F2"), ("Light Blue", "#DDEBF7"), ("Light Yellow", "#FFF2CC")]
@@ -250,9 +250,11 @@ struct RibbonView: View {
             ]
         case "Arrange":
             return [
-                RGroup(title: "Align", cols: [.smalls([RItem("align.left", "Align Left", "align.horizontal.left"), RItem("align.right", "Align Right", "align.horizontal.right"), RItem("align.top", "Align Top", "align.vertical.top")]), .smalls([RItem("align.bottom", "Align Bottom", "align.vertical.bottom"), RItem("align.hcenter", "Center Horizontally", "align.horizontal.center"), RItem("align.vcenter", "Center Vertically", "align.vertical.center")])]),
-                RGroup(title: "Size", cols: [.smalls([RItem("size.width", "Same Width", "arrow.left.and.right"), RItem("size.height", "Same Height", "arrow.up.and.down"), RItem("size.grid", "Snap to Grid", "grid")])]),
-                RGroup(title: "Order", cols: [.smalls([RItem("order.front", "Bring to Front", "square.2.layers.3d.top.filled"), RItem("order.back", "Send to Back", "square.2.layers.3d.bottom.filled"), RItem("ctl.delete", "Delete Control", "trash")])]),
+                RGroup(title: "Sizing & Ordering", cols: [
+                    .large(RItem("size.menu", "Size/Space", "arrow.left.and.right", menu: [RItem("size.width", "Same Width", "arrow.left.and.right"), RItem("size.height", "Same Height", "arrow.up.and.down"), RItem("size.grid", "Snap to Grid", "grid")])),
+                    .large(RItem("align.menu", "Align", "align.horizontal.left", menu: [RItem("align.left", "Left", "align.horizontal.left"), RItem("align.right", "Right", "align.horizontal.right"), RItem("align.top", "Top", "align.vertical.top"), RItem("align.bottom", "Bottom", "align.vertical.bottom"), RItem("align.hcenter", "Center Horizontally", "align.horizontal.center"), RItem("align.vcenter", "Center Vertically", "align.vertical.center")])),
+                    .large(RItem("order.front", "Bring to Front", "square.2.layers.3d.top.filled")), .large(RItem("order.back", "Send to Back", "square.2.layers.3d.bottom.filled"))]),
+                RGroup(title: "Control", cols: [.large(RItem("ctl.delete", "Delete Control", "trash"))]),
             ]
         case "Relationships Design":
             return [
