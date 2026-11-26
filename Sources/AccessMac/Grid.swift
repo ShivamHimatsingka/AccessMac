@@ -129,13 +129,13 @@ final class AccessHeaderCell: NSTableHeaderCell {
     var italic = false
     var isSelectedColumn: Bool { guard colIndex >= 0, let c = coord?.takeUnretainedValue() else { return false }; return c.currentCol == colIndex && c.model.editable }
     override func draw(withFrame f: NSRect, in v: NSView) {
-        (isSelectedColumn ? Theme.ns(0xFFE367) : NSColor.white).setFill(); f.fill()
+        (isSelectedColumn ? Theme.ns(0xFFE367) : Theme.ns(0xDFE3E8)).setFill(); f.fill()
         Theme.ns(0xD4D4D4).setFill()
         NSRect(x: f.maxX - 1, y: f.minY, width: 1, height: f.height).fill(); NSRect(x: f.minX, y: f.maxY - 1, width: f.width, height: 1).fill()
         let font = italic ? NSFontManager.shared.convert(NSFont.systemFont(ofSize: 12), toHaveTrait: .italicFontMask) : NSFont.systemFont(ofSize: 12)
         let a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.ns(0x242424)]
         let str = NSAttributedString(string: stringValue, attributes: a); let sz = str.size()
-        str.draw(at: NSPoint(x: f.minX + 6, y: f.minY + (f.height - sz.height) / 2))
+        let room = f.width - (showArrow ? 22 : 8); str.draw(at: NSPoint(x: f.minX + 4 + max(0, (room - sz.width) / 2), y: f.minY + (f.height - sz.height) / 2))
         if showArrow {
             let p = NSBezierPath(); let cx = f.maxX - 12, cy = f.midY
             p.move(to: NSPoint(x: cx - 3.5, y: cy - 1.5)); p.line(to: NSPoint(x: cx + 3.5, y: cy - 1.5)); p.line(to: NSPoint(x: cx, y: cy + 2.5)); p.close()
@@ -148,8 +148,11 @@ final class AccessHeaderCell: NSTableHeaderCell {
 final class AccessRowView: NSTableRowView {
     var alt = false
     override var isEmphasized: Bool { get { true } set {} }
-    override func drawBackground(in r: NSRect) { (alt ? Theme.ns(0xF4F4F4) : NSColor.white).setFill(); r.fill() }
-    override func drawSelection(in r: NSRect) { Theme.ns(0xA5CFEF).setFill(); r.fill() }
+    /// Stripes and the selection band stop at the last column; whatever is to the right stays plain white.
+    var dataRect: (NSRect) -> NSRect { { r in guard let t = self.superview as? GridTableView else { return r }; return r.intersection(NSRect(x: 0, y: r.minY, width: t.dataWidth, height: r.height)) } }
+    override func drawBackground(in r: NSRect) { NSColor.white.setFill(); r.fill(); (alt ? Theme.ns(0xF4F4F4) : NSColor.white).setFill(); dataRect(r).fill() }
+    override func drawSelection(in r: NSRect) { Theme.ns(0xA5CFEF).setFill(); dataRect(r).fill() }
+    override func drawSeparator(in r: NSRect) { super.drawSeparator(in: dataRect(r)) }
 }
 
 final class AccessHeaderView: NSTableHeaderView {
@@ -160,6 +163,8 @@ final class AccessHeaderView: NSTableHeaderView {
 final class GridTableView: NSTableView {
     var onDelete: (() -> Void)?; var onCopy: (() -> Void)?; var onPaste: (() -> Void)?; var onCut: (() -> Void)?
     var menuProvider: ((Int, Int) -> [MenuEntry])?
+    var dataWidth: CGFloat { tableColumns.reduce(0) { $0 + $1.width + intercellSpacing.width } }
+    override func drawGrid(inClipRect r: NSRect) { super.drawGrid(inClipRect: r.intersection(NSRect(x: 0, y: r.minY, width: dataWidth, height: r.height))) }
     override func keyDown(with e: NSEvent) {
         if e.keyCode == 51 || e.keyCode == 117, selectedRowIndexes.count > 0, currentEditor() == nil { onDelete?(); return }
         super.keyDown(with: e)
