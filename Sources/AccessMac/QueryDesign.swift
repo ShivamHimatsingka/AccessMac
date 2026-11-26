@@ -218,7 +218,7 @@ struct QueryDocView: View {
         case "query.params": app.info(q.parameters.isEmpty ? "No parameters. Put a name in square brackets in the Criteria row, e.g. [Enter country]." : "Parameters: " + q.parameters.joined(separator: ", "), title: "Query Parameters")
         case let s where s.hasPrefix("query.type:"):
             if let t = QueryType(rawValue: String(s.dropFirst(11))) {
-                q.type = t
+                q.type = t; controller.queryType = t.rawValue; app.objectWillChange.send()
                 if t == .makeTable { if let n = promptText("Make Table", "New table name:", initial: q.targetTable.isEmpty ? "NewTable" : q.targetTable) { q.targetTable = n } }
                 if t == .append { let ts = (try? project.tableNames()) ?? []; if let n = app.pickTable(ts, "Append to table") { q.targetTable = n } }
                 if t == .crosstab { app.info("Set one field to Row Heading, one to Column Heading and one to Value (with a Total) in the Crosstab row.") }

@@ -28,6 +28,7 @@ final class DocController: ObservableObject {
     var exportCSV: (() -> Void)?
     @Published var dirty = false
     var queryTop = 0
+    var queryType = "Select"    // drives the highlighted Query Type button
     var selectedField: FieldDef?     // datasheet: the field of the current column (drives the Table Fields ribbon)
     @Published var viewMode = 0     // meaning depends on doc type
     var perform: ((String) -> Void)? // generic ribbon command dispatch

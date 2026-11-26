@@ -7,6 +7,7 @@ struct RItem: Identifiable {
     var icon: String
     var menu: [RItem]? = nil
     var enabled = true
+    var selected = false     // toggled-on look (e.g. the current Query Type)
     init(_ id: String, _ title: String, _ icon: String, menu: [RItem]? = nil, enabled: Bool = true) { self.id = id; self.title = title; self.icon = icon; self.menu = menu; self.enabled = enabled }
 }
 enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]), custom(AnyView) }
@@ -205,16 +206,16 @@ struct RibbonView: View {
                 RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
             ]
         case "Query Design":
-            let types: [(QueryType, String)] = [(.select, "magnifyingglass"), (.makeTable, "tablecells.badge.ellipsis"), (.append, "plus.rectangle.on.rectangle"), (.update, "pencil.line"), (.crosstab, "tablecells"), (.delete, "trash")]
+            func qt(_ t: QueryType, _ icon: String) -> RItem { var i = RItem("query.type:" + t.rawValue, t.rawValue, icon); i.selected = (app.activeController?.queryType ?? "Select") == t.rawValue; return i }
+            let top = app.activeController?.queryTop ?? 0
             return [
-                RGroup(title: "Results", cols: [.large(RItem("run", "Run", "play.fill")), .large(RItem("query.viewmenu", "View", "rectangle.split.3x1", menu: [RItem("query.design", "Design View", "ruler"), RItem("query.sql", "SQL View", "chevron.left.forwardslash.chevron.right"), RItem("query.datasheet", "Datasheet View", "tablecells")]))]),
-                RGroup(title: "Query Type", cols: [.smalls(types.prefix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) }), .smalls(types.suffix(3).map { RItem("query.type:" + $0.0.rawValue, $0.0.rawValue, $0.1) }),
+                RGroup(title: "Results", cols: [.large(RItem("query.viewmenu", "View", "rectangle.split.3x1", menu: [RItem("query.design", "Design View", "ruler"), RItem("query.sql", "SQL View", "chevron.left.forwardslash.chevron.right"), RItem("query.datasheet", "Datasheet View", "tablecells")])), .large(RItem("run", "Run", "play.fill"))]),
+                RGroup(title: "Query Type", cols: [.large(qt(.select, "magnifyingglass")), .large(qt(.makeTable, "tablecells.badge.ellipsis")), .large(qt(.append, "plus.rectangle.on.rectangle")), .large(qt(.update, "pencil.line")), .large(qt(.crosstab, "tablecells")), .large(qt(.delete, "trash")),
                                                    .smalls([RItem("query.union", "Union", "rectangle.on.rectangle"), RItem("query.ddl", "Data Definition", "doc.text")])]),
                 RGroup(title: "Query Setup", cols: [.large(RItem("query.addtable", "Add Tables", "plus.square.on.square")),
                                                     .smalls([RItem("query.inscol", "Insert Columns", "plus.rectangle"), RItem("query.delcol", "Delete Columns", "minus.rectangle"),
-                                                             RItem("query.return", "Return: \(app.activeController?.queryTop ?? 0 == 0 ? "All" : String(app.activeController?.queryTop ?? 0))", "line.3.horizontal.decrease", menu: [0, 5, 25, 100].map { RItem("query.top:\($0)", $0 == 0 ? "All" : "\($0)", "number") })])]),
+                                                             RItem("query.return", "Return: \(top == 0 ? "All" : String(top))", "line.3.horizontal.decrease", menu: [0, 5, 25, 100].map { RItem("query.top:\($0)", $0 == 0 ? "All" : "\($0)", "number") })])]),
                 RGroup(title: "Show/Hide", cols: [.large(RItem("query.totals", "Totals", "sum")), .large(RItem("query.params", "Parameters", "brackets")), .smalls([RItem("query.distinct", "Unique Values", "line.3.horizontal.decrease"), RItem("query.tablenames", "Table Names", "list.bullet.rectangle")])]),
-                RGroup(title: "Save", cols: [.large(RItem("save", "Save", "square.and.arrow.down"))]),
             ]
         case "Form Design", "Report Design":
             let controls: [(String, String)] = [("Text Box", "textformat.abc"), ("Label", "character"), ("Button", "button.programmable"), ("Combo Box", "chevron.up.chevron.down"), ("Check Box", "checkmark.square"), ("Option Group", "circle.inset.filled"), ("Date Picker", "calendar"), ("Image", "photo"), ("Subform", "rectangle.split.2x1"), ("List Box", "list.bullet"), ("Tab Control", "rectangle.topthird.inset.filled"), ("Navigation", "arrow.left.arrow.right"), ("Calculated", "function")]
@@ -279,16 +280,16 @@ struct RibbonButton: View {
             } else if large {
                 VStack(spacing: 3) {
                     AccessIcon(name: item.icon, size: 32).frame(height: 34)
-                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(minWidth: 64, maxWidth: 104)
+                    Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(3).fixedSize(horizontal: !item.title.contains(" "), vertical: true).frame(minWidth: 64, maxWidth: item.title.contains(" ") ? 100 : nil)
                     if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
                 }.frame(minWidth: 62).padding(.vertical, 3).padding(.horizontal, 4)
             } else {
                 HStack(spacing: 6) {
                     AccessIcon(name: item.icon, size: 16).frame(width: 18)
-                    Text(item.title).font(.system(size: 12)).lineLimit(1)
+                    Text(item.title).font(.system(size: 12)).lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
                     if item.menu != nil { AccessIcon(name: "chevron.down", size: 10) }
-                }.frame(minWidth: 112, alignment: .leading).padding(.vertical, 2.5).padding(.horizontal, 5)
+                }.padding(.vertical, 2.5).padding(.horizontal, 5).frame(minWidth: 112, alignment: .leading).fixedSize(horizontal: true, vertical: false)
             }
         }
         Group {
@@ -298,7 +299,8 @@ struct RibbonButton: View {
                 Button { app.command(item.id) } label: { content }.buttonStyle(.plain)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 3).fill(hover && !disabled ? Theme.hover : Color.clear))
+        .background(RoundedRectangle(cornerRadius: 3).fill(item.selected ? Color(white: 0.87) : (hover && !disabled ? Theme.hover : Color.clear)))
+        .overlay(item.selected ? RoundedRectangle(cornerRadius: 3).stroke(Color(white: 0.45), lineWidth: 1) : nil)
         .foregroundColor(disabled ? Theme.textDisabled : Theme.text)
         .opacity(item.enabled ? 1 : 0.5)
         .onHover { hover = $0 }
