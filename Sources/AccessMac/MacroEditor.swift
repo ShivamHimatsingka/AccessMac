@@ -14,7 +14,10 @@ struct MacroDocView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     StepList(steps: $def.steps, sel: $sel, level: 0, app: app)
-                    AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { def.steps.append(MacroStep(a)) }) } }) { Label("Add New Action", systemImage: "plus").font(.system(size: 12)).foregroundColor(Theme.text) }.padding(.top, 6)
+                    AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { def.steps.append(MacroStep(a)) }) } }) {
+                        HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+                            .padding(.horizontal, 6).frame(width: 260, height: 26).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+                    }.padding(.top, 6)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }.background(Color.white)
             if !output.isEmpty { Divider(); ScrollView { Text(output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.frame(height: 80).background(Theme.statusBg) }
@@ -53,6 +56,7 @@ struct MacroDocView: View {
 
 struct StepList: View {
     @Binding var steps: [MacroStep]; @Binding var sel: UUID?; let level: Int; let app: AppState
+    @State private var collapsed: Set<UUID> = []
     static let argKeys: [MacroActionType: [(String, String)]] = [
         .openForm: [("form", "Form Name"), ("filter", "Where Condition")], .closeForm: [("form", "Form Name")], .openReport: [("report", "Report Name"), ("filter", "Where Condition")],
         .runQuery: [("query", "Query Name")], .setValue: [("item", "Item"), ("expression", "Expression")], .messageBox: [("message", "Message"), ("title", "Title")],
@@ -60,36 +64,60 @@ struct StepList: View {
         .importData: [("table", "Table"), ("path", "File Path")], .runSQL: [("sql", "SQL Statement"), ("into", "Store first value in variable")], .runScript: [("script", "Script Name")],
         .ifBlock: [("condition", "Condition")], .loop: [("count", "Repeat Count"), ("var", "Counter variable"), ("while", "While condition (optional)")], .onError: [],
         .comment: [("text", "Comment")], .setVariable: [("name", "Name"), ("value", "Value")], .stop: [], .runMacro: [("macro", "Macro Name")]]
+
+    func summary(_ s: MacroStep) -> String {
+        let keys = (Self.argKeys[s.action] ?? []).map(\.0)
+        return keys.compactMap { k in (s.args[k] ?? "").isEmpty ? nil : (s.action == .ifBlock ? s.args[k]! : "\(k): \(s.args[k]!)") }.joined(separator: ", ")
+    }
+    func title(_ s: MacroStep) -> String { s.action == .ifBlock ? "If" : (s.action == .onError ? "OnError" : (s.action == .comment ? "Comment" : s.action.rawValue)) }
+
     var body: some View {
         ForEach($steps) { $s in
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(s.action == .onError ? "On Error" : s.action.rawValue).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.hex(0x1F4E79)).frame(width: 130, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(StepList.argKeys[s.action] ?? [], id: \.0) { k, label in
-                            HStack(spacing: 6) { Text(label).font(.system(size: 10)).foregroundColor(.secondary).frame(width: 150, alignment: .trailing)
-                                TextField("", text: Binding(get: { s.args[k] ?? "" }, set: { s.args[k] = $0 })).textFieldStyle(.roundedBorder).font(.system(size: 11)).frame(maxWidth: 420) }
-                        }
-                    }
+            let id = s.id; let isOpen = !collapsed.contains(id)
+            VStack(alignment: .leading, spacing: 0) {
+                // block header
+                HStack(spacing: 6) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 12).onTapGesture { if isOpen { collapsed.insert(id) } else { collapsed.remove(id) } }
+                    Text(title(s)).font(.system(size: 12.5, weight: .semibold)).foregroundColor(Theme.text)
+                    if s.action == .ifBlock && !(s.args["condition"] ?? "").isEmpty { Text(s.args["condition"] ?? "").font(.system(size: 12)).foregroundColor(Theme.text); Text("Then").font(.system(size: 12.5, weight: .semibold)) }
+                    else if !isOpen { Text(summary(s)).font(.system(size: 12)).foregroundColor(Theme.groupLabel).lineLimit(1) }
                     Spacer()
-                }.padding(6).background(sel == s.id ? Theme.selectionBlue : Theme.ribbonBody).overlay(Rectangle().stroke(Theme.ribbonBorder)).contentShape(Rectangle()).onTapGesture { sel = s.id }
-                if s.action.hasChildren {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(s.action == .ifBlock ? "Then" : (s.action == .loop ? "Repeat" : "Try")).font(.system(size: 10)).foregroundColor(.secondary)
-                        StepList(steps: $s.children, sel: $sel, level: level + 1, app: app)
-                        addMenu { s.children.append(MacroStep($0)) }
-                        if s.action != .loop {
-                            Text(s.action == .ifBlock ? "Else" : "If an error occurs").font(.system(size: 10)).foregroundColor(.secondary).padding(.top, 4)
-                            StepList(steps: $s.elseChildren, sel: $sel, level: level + 1, app: app)
-                            addMenu { s.elseChildren.append(MacroStep($0)) }
-                        }
-                    }.padding(.leading, 24)
+                    Group {
+                        Image(systemName: "arrow.up").onTapGesture { if let i = steps.firstIndex(where: { $0.id == id }), i > 0 { steps.swapAt(i, i - 1) } }
+                        Image(systemName: "arrow.down").onTapGesture { if let i = steps.firstIndex(where: { $0.id == id }), i < steps.count - 1 { steps.swapAt(i, i + 1) } }
+                        Image(systemName: "xmark").foregroundColor(Color(hex: 0xC0392B)).onTapGesture { steps.removeAll { $0.id == id } }
+                    }.font(.system(size: 11)).foregroundColor(Theme.groupLabel)
                 }
-            }
+                .padding(.horizontal, 8).frame(height: 28).background(sel == id ? Color(hex: 0xDCE6F4) : Color(hex: 0xEEEEEE)).contentShape(Rectangle()).onTapGesture { sel = id }
+                if isOpen {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(StepList.argKeys[s.action] ?? [], id: \.0) { k, label in
+                            if !(s.action == .ifBlock && k == "condition") || true {
+                                HStack(spacing: 8) { Text(label).font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(width: 190, alignment: .trailing)
+                                    TextField("", text: Binding(get: { s.args[k] ?? "" }, set: { s.args[k] = $0 })).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 5).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1)).frame(maxWidth: 460) }
+                            }
+                        }
+                        if s.action.hasChildren {
+                            Text(s.action == .ifBlock ? "Then" : (s.action == .loop ? "Repeat" : "Try")).font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.groupLabel).padding(.top, 4)
+                            StepList(steps: $s.children, sel: $sel, level: level + 1, app: app).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(Color(white: 0.8)).frame(width: 2) }
+                            addMenu { s.children.append(MacroStep($0)) }.padding(.leading, 14)
+                            if s.action != .loop {
+                                Text(s.action == .ifBlock ? "Else" : "If an error occurs").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.groupLabel).padding(.top, 4)
+                                StepList(steps: $s.elseChildren, sel: $sel, level: level + 1, app: app).padding(.leading, 14).overlay(alignment: .leading) { Rectangle().fill(Color(white: 0.8)).frame(width: 2) }
+                                addMenu { s.elseChildren.append(MacroStep($0)) }.padding(.leading, 14)
+                            }
+                        }
+                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Color.white)
+                }
+            }.overlay(Rectangle().stroke(Color(white: 0.78), lineWidth: 1)).padding(.bottom, 6)
         }
     }
+
     func addMenu(_ add: @escaping (MacroActionType) -> Void) -> some View {
-        AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { add(a) }) } }) { Label("Add action", systemImage: "plus.circle").font(.system(size: 11)).foregroundColor(Theme.text) }
+        AccessMenuButton(entries: { MacroActionType.allCases.map { a in MenuEntry(title: a.rawValue, action: { add(a) }) } }) {
+            HStack(spacing: 6) { Text("Add New Action").font(.system(size: 12)).foregroundColor(Theme.groupLabel); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+                .padding(.horizontal, 6).frame(width: 230, height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+        }
     }
 }
 

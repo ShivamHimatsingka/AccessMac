@@ -200,7 +200,7 @@ struct RibbonView: View {
         case "Macro Design":
             return [
                 RGroup(title: "Tools", cols: [.large(RItem("run", "Run", "play.fill")), .large(RItem("save", "Save", "square.and.arrow.down"))]),
-                RGroup(title: "Add Action", cols: [.smalls(MacroActionType.allCases.prefix(5).map { RItem("macro.add:" + $0.rawValue, $0.rawValue, "plus") }), .smalls(MacroActionType.allCases.dropFirst(5).prefix(5).map { RItem("macro.add:" + $0.rawValue, $0.rawValue, "plus") }), .smalls(MacroActionType.allCases.dropFirst(10).map { RItem("macro.add:" + $0.rawValue, $0.rawValue, "plus") })]),
+                RGroup(title: "Actions", cols: [.large(RItem("macro.addmenu", "Add New Action", "plus.rectangle", menu: MacroActionType.allCases.map { RItem("macro.add:" + $0.rawValue, $0.rawValue, "plus") }))]),
                 RGroup(title: "Edit", cols: [.smalls([RItem("macro.up", "Move Up", "arrow.up"), RItem("macro.down", "Move Down", "arrow.down"), RItem("macro.delete", "Delete", "trash")])]),
             ]
         case "Script":
