@@ -175,30 +175,51 @@ struct RelEditor: View {
     @State var edit: RelationshipsView.RelEdit
     var onDone: () -> Void
     init(edit: RelationshipsView.RelEdit, onDone: @escaping () -> Void) { _edit = State(initialValue: edit); self.onDone = onDone }
-    var kindText: String { edit.rel.kind.rawValue }
+    func flatButton(_ t: String, primary: Bool = false, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(t).font(.system(size: 12)).foregroundColor(enabled ? Theme.text : Theme.textDisabled).frame(width: 92, height: 26)
+            .background(Color(white: 0.98)).overlay(Rectangle().stroke(primary ? Color.black.opacity(0.75) : Color(white: 0.72), lineWidth: primary ? 1.5 : 1)) }.buttonStyle(.plain).disabled(!enabled)
+    }
+    func combo(_ text: String) -> some View {
+        HStack { Text(text).font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1); Spacer(); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundColor(Theme.groupLabel) }
+            .padding(.horizontal, 5).frame(width: 150, height: 22).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+    }
+    func check(_ title: String, _ on: Binding<Bool>, enabled: Bool = true) -> some View {
+        HStack(spacing: 6) { Image(systemName: on.wrappedValue ? "checkmark.square" : "square").font(.system(size: 13)); Text(title).font(.system(size: 12)) }
+            .foregroundColor(enabled ? Theme.text : Theme.textDisabled).contentShape(Rectangle()).onTapGesture { if enabled { on.wrappedValue.toggle() } }
+    }
+    func apply() {
+        do {
+            if !edit.isNew { try app.project?.deleteRelationship(id: edit.rel.id) }
+            var r = edit.rel; r.name = "\(r.parentTable)_\(r.childTable)_\(r.childField)"
+            try app.project?.addRelationship(r); onDone(); dismiss()
+        } catch { app.showError(error, title: "Relationship error") }
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(edit.isNew ? "Create Relationship" : "Edit Relationships").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                GridRow { Text("Table/Query (one side):").bold(); Text("Related Table/Query (many side):").bold() }
-                GridRow { Text(edit.rel.parentTable); Text(edit.rel.childTable) }
-                GridRow { Text(edit.rel.parentField).padding(4).border(Theme.ribbonBorder); Text(edit.rel.childField).padding(4).border(Theme.ribbonBorder) }
-            }
-            Toggle("Enforce Referential Integrity", isOn: $edit.rel.enforceIntegrity)
-            Toggle("Cascade Update Related Fields", isOn: $edit.rel.cascadeUpdate).padding(.leading, 18).disabled(!edit.rel.enforceIntegrity)
-            Toggle("Cascade Delete Related Records", isOn: $edit.rel.cascadeDelete).padding(.leading, 18).disabled(!edit.rel.enforceIntegrity)
-            Picker("Relationship Type:", selection: $edit.rel.kind) { Text("One-To-Many").tag(RelationshipKind.oneToMany); Text("One-To-One").tag(RelationshipKind.oneToOne) }.frame(width: 300)
-            HStack {
-                if !edit.isNew { Button("Delete", role: .destructive) { do { try app.project?.deleteRelationship(id: edit.rel.id); onDone(); dismiss() } catch { app.showError(error) } } }
-                Spacer(); Button("Cancel") { dismiss() }
-                Button(edit.isNew ? "Create" : "OK") {
-                    do {
-                        if !edit.isNew { try app.project?.deleteRelationship(id: edit.rel.id) }
-                        var r = edit.rel; r.name = "\(r.parentTable)_\(r.childTable)_\(r.childField)"
-                        try app.project?.addRelationship(r); onDone(); dismiss()
-                    } catch { app.showError(error, title: "Relationship error") }
-                }.keyboardShortcut(.defaultAction)
-            }
-        }.padding(18).frame(width: 440)
+        VStack(spacing: 0) {
+            HStack { Text("Edit Relationships").font(.system(size: 12)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)).onTapGesture { dismiss() } }
+                .padding(.horizontal, 10).frame(height: 30).background(Color(hex: 0xEBF1DD))
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) { Text("Table/Query:").font(.system(size: 12)); combo(edit.rel.parentTable) }
+                        VStack(alignment: .leading, spacing: 3) { Text("Related Table/Query:").font(.system(size: 12)).fixedSize(); combo(edit.rel.childTable) }
+                    }
+                    HStack(spacing: 0) { Text(edit.rel.parentField).font(.system(size: 12)).padding(.horizontal, 5).frame(width: 154, height: 24, alignment: .leading).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 0.5))
+                        Text(edit.rel.childField).font(.system(size: 12)).padding(.horizontal, 5).frame(width: 154, height: 24, alignment: .leading).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 0.5)) }.background(Color.white)
+                    VStack(alignment: .leading, spacing: 7) {
+                        check("Enforce Referential Integrity", $edit.rel.enforceIntegrity)
+                        check("Cascade Update Related Fields", $edit.rel.cascadeUpdate, enabled: edit.rel.enforceIntegrity).padding(.leading, 12)
+                        check("Cascade Delete Related Records", $edit.rel.cascadeDelete, enabled: edit.rel.enforceIntegrity).padding(.leading, 12)
+                    }.padding(10).frame(width: 316, alignment: .leading).overlay(Rectangle().stroke(Color(white: 0.8), lineWidth: 1))
+                    HStack(spacing: 10) { Text("Relationship Type:").font(.system(size: 12, weight: .semibold)).fixedSize()
+                        AccessPicker(selection: $edit.rel.kind, options: [("One-To-Many", RelationshipKind.oneToMany), ("One-To-One", RelationshipKind.oneToOne)], width: 150) }
+                }
+                VStack(spacing: 8) {
+                    flatButton(edit.isNew ? "Create" : "OK", primary: true) { apply() }
+                    flatButton("Cancel") { dismiss() }
+                    if !edit.isNew { flatButton("Delete") { do { try app.project?.deleteRelationship(id: edit.rel.id); onDone(); dismiss() } catch { app.showError(error) } } }
+                }.padding(.top, 20)
+            }.padding(12)
+        }.frame(width: 520).background(Color(hex: 0xF0F0F0))
     }
 }

@@ -196,6 +196,13 @@ extension AppState {
                 }
             }
         }
+        if let i = a.firstIndex(of: "--reldialog-snapshot"), a.indices.contains(i + 1) {
+            let out = a[i + 1]
+            let r = Relationship(parentTable: "Customers", parentField: "CustomerID", childTable: "Orders", childField: "CustomerID", cascadeUpdate: true)
+            let v = RelEditor(edit: RelationshipsView.RelEdit(rel: r, isNew: false), onDone: {}).environmentObject(self).padding(30).background(Color(hex: 0xE9EBEE))
+            DispatchQueue.main.async { let rr = ImageRenderer(content: v); rr.scale = 2
+                if let img = rr.nsImage, let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t) { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)) }; exit(0) }
+        }
         if let i = a.firstIndex(of: "--dialog-snapshot"), a.indices.contains(i + 1) {
             let out = a[i + 1]
             let v = AccessAlertView(title: "Microsoft Access Alternative", message: "Do you want to save changes to the design of form 'Customers'?", style: .warning, buttons: ["Yes", "No", "Cancel"], accessory: nil, choose: { _ in }).padding(30).background(Color(hex: 0xF0F0F0))
