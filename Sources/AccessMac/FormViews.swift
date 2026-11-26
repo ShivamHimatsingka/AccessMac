@@ -73,7 +73,7 @@ struct ControlView: View {
                 VStack(spacing: 0) { HStack(spacing: 1) { ForEach(pages, id: \.self) { p in Text(p).font(.system(size: 11)).padding(.horizontal, 10).padding(.vertical, 3).background(p == cur ? Color.white : Color(white: 0.9)).onTapGesture { rt.tabPage[c.id] = p } }; Spacer() }; Spacer() }
             case .navigation:
                 HStack(spacing: 4) { ForEach([("backward.end.fill", "action:First"), ("chevron.left", "action:Prev"), ("chevron.right", "action:Next"), ("plus", "action:New"), ("trash", "action:Delete")], id: \.1) { ic, act in
-                    Button { if live { act == "action:First" ? rt.go(0) : rt.perform(act) } } label: { Image(systemName: ic).font(.system(size: 11)) }.buttonStyle(.bordered).allowsHitTesting(live) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Button { if live { if act == "action:First" { rt.go(0) } else { _ = rt.perform(act) } } } label: { Image(systemName: ic).font(.system(size: 11)) }.buttonStyle(.bordered).allowsHitTesting(live) } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(width: c.w, height: c.h)

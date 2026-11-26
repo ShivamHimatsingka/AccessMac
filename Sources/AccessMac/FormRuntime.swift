@@ -115,7 +115,7 @@ final class FormRuntime: ObservableObject {
             let ok = try? project.db.scalar("WITH t(__v) AS (SELECT ?) SELECT (\(rule)) FROM t", [Double(text) != nil ? DBValue.real(Double(text)!) : .text(text)])
             if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); objectWillChange.send(); return }
         }
-        runEvent("BeforeUpdate")
+        if runEvent("BeforeUpdate") { objectWillChange.send(); return }       // the macro cancelled the update
         if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); return }
         do { try td?.update(rowid: ids[idx], field: field, text: text); loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
         catch { onError(error); objectWillChange.send() }
@@ -141,15 +141,21 @@ final class FormRuntime: ObservableObject {
     func applyFilter(_ f: String) { filter = f; reload() }
 
     // MARK: events / actions
-    func runEvent(_ ev: String) { if let a = def.events[ev], !a.isEmpty { perform(a) } }
-    func perform(_ action: String) {
-        guard let app = app else { return }
-        if action.hasPrefix("macro:") { do { try MacroEngine(project: project, host: app).run(named: String(action.dropFirst(6))) } catch { onError(error) } }
+    /// Runs the macro/script bound to an event; returns true when the macro executed CancelEvent (the caller should abandon the action).
+    @discardableResult func runEvent(_ ev: String) -> Bool { if let a = def.events[ev], !a.isEmpty { return perform(a) }; return false }
+    @discardableResult func perform(_ action: String) -> Bool {
+        guard let app = app else { return false }
+        if action.hasPrefix("macro:") {
+            let eng = MacroEngine(project: project, host: app)
+            do { try eng.run(named: String(action.dropFirst(6))) } catch { onError(error) }
+            return eng.cancelled
+        }
         else if action.hasPrefix("script:") { do { try app.runScript(String(action.dropFirst(7))) } catch { onError(error) } }
         else {
             switch action { case "action:Save": saveRecord(); case "action:New": newRecord(); case "action:Delete": deleteRecord(); case "action:Next": go(idx + 1); case "action:Prev": go(idx - 1)
             case "action:Close": app.closeTabs { $0 == .form(name) }; default: break }
         }
+        return false
     }
 
     /// Evaluates "=[Qty]*[Price]" style expressions through SQLite with bound values.
