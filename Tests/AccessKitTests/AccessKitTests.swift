@@ -500,4 +500,30 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try o.aggregate("DROP", field: "Total"))      // only whitelisted functions
         XCTAssertThrowsError(try o.aggregate("SUM", field: "Nope\"; DROP TABLE Orders; --"))
     }
+
+    func testFormModelBackwardCompatibilityAndAutoLayout() throws {
+        // forms saved by earlier versions (no header / record-selector / textAlign keys) must still load
+        let old = ##"{"recordSource":"Customers","title":"Old","width":640,"height":420,"controls":[{"type":"Text Box","name":"txtName","x":20,"y":20,"w":150,"h":24,"caption":"","field":"Name","rowSource":"","options":"","subformName":"","linkChild":"","linkMaster":"","onClick":"","fontName":"Helvetica","fontSize":11,"bold":false,"foreColor":"#000000","backColor":"#FFFFFF","borderColor":"#A6A6A6","validationRule":"","validationText":"","tabIndex":0,"enabled":true,"visible":true}],"allowEdits":true,"allowAdditions":true,"allowDeletions":true,"defaultView":"Single Form","backColor":"#FFFFFF","filter":"","orderBy":"","events":{}}"##
+        let f = FormDef.from(json: old)
+        XCTAssertEqual(f.recordSource, "Customers"); XCTAssertEqual(f.controls.count, 1); XCTAssertFalse(f.showHeader); XCTAssertNil(f.controls[0].textAlign)
+        // auto form: header band, label+box per field, two columns, no overlaps, all bound
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3)
+        let g = FormDef.generate(for: try p.loadTable("Customers"))
+        XCTAssertTrue(g.showHeader); XCTAssertEqual(g.title, "Customers")
+        XCTAssertEqual(g.controls.filter { $0.type == .label }.count, g.controls.filter { !$0.field.isEmpty }.count)
+        let boxes = g.controls.filter { !$0.field.isEmpty }
+        for (i, a) in boxes.enumerated() { for b in boxes[(i + 1)...] { XCTAssertFalse(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, "\(a.name) overlaps \(b.name)") } }
+        XCTAssertGreaterThan(Set(boxes.map(\.x)).count, 1)            // two columns
+        // round trip keeps new properties
+        var h = g; h.controls[0].textAlign = "center"; XCTAssertEqual(FormDef.from(json: h.json()).controls[0].textAlign, "center")
+        XCTAssertTrue(FormDef.from(json: h.json()).showHeader)
+    }
+
+    func testSavedReportsAndQueriesTolerateMissingKeys() throws {
+        let r = try JSONDecoder().decode(ReportDef.self, from: Data(#"{"recordSource":"Orders","title":"T","columns":[{"field":"Total"}]}"#.utf8))
+        XCTAssertEqual(r.columns.first?.field, "Total"); XCTAssertEqual(r.columns.first?.header, "Total"); XCTAssertTrue(r.showPageNumbers); XCTAssertEqual(r.pageWidth, 612)
+        let q = try JSONDecoder().decode(QueryDef.self, from: Data(#"{"tables":["Orders"],"fields":[{"table":"Orders","field":"Total"}]}"#.utf8))
+        XCTAssertEqual(q.tables, ["Orders"]); XCTAssertEqual(q.fields.first?.field, "Total"); XCTAssertEqual(q.type, .select)
+        XCTAssertEqual(try q.generateSQL().sql, "SELECT \"Orders\".\"Total\" FROM \"Orders\"")
+    }
 }

@@ -226,7 +226,17 @@ struct RibbonView: View {
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("view.form", "Form View", "rectangle.and.pencil.and.ellipsis"), RItem("view.layout", "Layout View", "square.grid.2x2"), RItem("view.design", "Design View", "ruler")]))]),
                 RGroup(title: "Controls", cols: [.gallery(controls.map { RItem("ctl.add:" + $0.0, $0.0, $0.1) })]),
+                RGroup(title: "Header / Footer", cols: [.smalls([RItem("form.title", "Title", "doc.text"), RItem("form.datetime", "Date and Time", "calendar.badge.clock")])]),
                 RGroup(title: "Tools", cols: [.large(RItem("form.fieldlist", "Add Existing Fields", "list.bullet.rectangle")), .smalls([RItem("form.props", "Property Sheet", "slider.horizontal.below.rectangle"), RItem("form.taborder", "Tab Order", "arrow.right.to.line"), RItem("save", "Save", "square.and.arrow.down")])]),
+            ]
+        case "Format":
+            let swatches: [(String, String)] = [("Black", "#000000"), ("Dark Gray", "#595959"), ("Red", "#C00000"), ("Orange", "#ED7D31"), ("Green", "#548235"), ("Blue", "#2F5597"), ("Purple", "#7030A0"), ("White", "#FFFFFF"), ("Light Gray", "#F2F2F2"), ("Light Blue", "#DDEBF7"), ("Light Yellow", "#FFF2CC")]
+            return [
+                RGroup(title: "Font", cols: [.smalls([RItem("fmt.ctl.bold", "Bold", "bold"), RItem("fmt.ctl.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 22, 28].map { RItem("fmt.ctl.size:\($0)", "\($0)", "textformat") })]),
+                                              .smalls([RItem("fmt.ctl.alignl", "Align Left", "text.alignleft"), RItem("fmt.ctl.alignc", "Center", "text.aligncenter"), RItem("fmt.ctl.alignr", "Align Right", "text.alignright")])]),
+                RGroup(title: "Control Formatting", cols: [.smalls([RItem("fmt.ctl.foremenu", "Font Color", "a.circle", menu: swatches.map { RItem("fmt.ctl.fore:" + $0.1, $0.0, "circle.fill") }),
+                                                                  RItem("fmt.ctl.backmenu", "Background Color", "paintbucket", menu: swatches.map { RItem("fmt.ctl.back:" + $0.1, $0.0, "circle.fill") }),
+                                                                  RItem("fmt.ctl.bordermenu", "Border Color", "square.dashed", menu: swatches.map { RItem("fmt.ctl.border:" + $0.1, $0.0, "circle.fill") })])]),
             ]
         case "Arrange":
             return [
@@ -237,7 +247,7 @@ struct RibbonView: View {
         case "Relationship Design":
             return [
                 RGroup(title: "Tools", cols: [.large(RItem("rel.edit", "Edit Relationships", "pencil.and.list.clipboard")), .smalls([RItem("rel.clear", "Clear Layout", "xmark")])]),
-                RGroup(title: "Relationships", cols: [.large(RItem("rel.add", "Add Tables", "plus.rectangle.on.rectangle")), .smalls([RItem("rel.all", "All Relationships", "rectangle.3.group"), RItem("rel.junction", "Many-to-Many Junction", "arrow.triangle.merge"), RItem("save", "Save Layout", "square.and.arrow.down")])]),
+                RGroup(title: "Relationships", cols: [.large(RItem("rel.add", "Add Tables", "plus.rectangle.on.rectangle")), .smalls([RItem("rel.hide", "Hide Table", "eye.slash"), RItem("rel.direct", "Direct Relationships", "point.topleft.down.curvedto.point.bottomright.up"), RItem("rel.all", "All Relationships", "rectangle.3.group"), RItem("rel.junction", "Many-to-Many Junction", "arrow.triangle.merge"), RItem("save", "Save Layout", "square.and.arrow.down")])]),
             ]
         case "Macro Design":
             return [

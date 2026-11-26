@@ -3,13 +3,13 @@ import AppKit
 import AccessKit
 
 struct BoundText: View {
-    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; let onCommit: (String) -> Void
+    let initial: String; let multiline: Bool; let enabled: Bool; let font: Font; var align: TextAlignment = .leading; let onCommit: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
     var body: some View {
         Group {
             if multiline { TextEditor(text: $text).font(font).focused($focused).scrollContentBackground(.hidden) }
-            else { TextField("", text: $text).textFieldStyle(.plain).font(font).focused($focused).onSubmit { onCommit(text) } }
+            else { TextField("", text: $text).textFieldStyle(.plain).font(font).multilineTextAlignment(align).focused($focused).onSubmit { onCommit(text) } }
         }
         .onAppear { text = initial }.onChange(of: initial) { text = $0 }
         .onChange(of: focused) { if !$0 { onCommit(text) } }
@@ -27,16 +27,18 @@ struct ControlView: View {
 
     var fore: Color { Color(hexString: c.foreColor) }
     var font: Font { .system(size: c.fontSize, weight: c.bold ? .bold : .regular) }
+    var frameAlign: Alignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
+    var textAlignmentValue: TextAlignment { c.textAlign == "center" ? .center : (c.textAlign == "right" ? .trailing : .leading) }
 
     var body: some View {
         let val = showData ? (c.field.hasPrefix("=") ? rt.evaluate(c.field) : rt.current(c.field)) : ""
         Group {
             switch c.type {
-            case .label: Text(c.caption).font(font).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            case .label: Text(c.caption).font(font).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
             case .textBox:
                 if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
-                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
-                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? .topLeading : .leading).padding(.horizontal, 3) }
+                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
+                } else { Text(showData ? val : (c.field.isEmpty ? "Unbound" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
             case .calculated: Text(showData ? rt.evaluate(c.field) : (c.field.isEmpty ? "=expression" : c.field)).font(font).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
                 Button(c.caption.isEmpty ? "Button" : c.caption) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
@@ -287,6 +289,20 @@ struct FormDocView: View {
         case "view.design": layoutMode = false
         case let g where g.hasPrefix("goto:"):
             switch g.dropFirst(5) { case "First": rt?.go(0); case "Last": rt?.go((rt?.ids.count ?? 1) - 1); case "Next": rt?.go((rt?.idx ?? 0) + 1); case "Previous": rt?.go((rt?.idx ?? 0) - 1); case "New": rt?.newRecord(); default: break }
+        case "form.title": def.showHeader.toggle(); if def.showHeader && def.title.isEmpty { def.title = name }
+        case "form.datetime":
+            var c = ControlDef(type: .calculated, name: "Date\(def.controls.count)", x: max(20, def.width - 200), y: 8, w: 170, h: 26, field: "=date('now')"); c.fontSize = 12; c.tabIndex = def.controls.count
+            def.controls.append(c); sel = [c.id]
+        case let f where f.hasPrefix("fmt.ctl."):
+            func each(_ change: (inout ControlDef) -> Void) { for i in def.controls.indices where sel.contains(def.controls[i].id) { change(&def.controls[i]) } }
+            let key = String(f.dropFirst(8))
+            if key == "bold" { let on = !(def.controls.first { sel.contains($0.id) }?.bold ?? false); each { $0.bold = on } }
+            else if key.hasPrefix("size:") { let n = Double(key.dropFirst(5)) ?? 12; each { $0.fontSize = n } }
+            else if key.hasPrefix("fore:") { let v = String(key.dropFirst(5)); each { $0.foreColor = v } }
+            else if key.hasPrefix("back:") { let v = String(key.dropFirst(5)); each { $0.backColor = v } }
+            else if key.hasPrefix("border:") { let v = String(key.dropFirst(7)); each { $0.borderColor = v } }
+            else if key == "alignl" { each { $0.textAlign = "left" } } else if key == "alignc" { each { $0.textAlign = "center" } } else if key == "alignr" { each { $0.textAlign = "right" } }
+            if sel.isEmpty { app.info("Select one or more controls first.") }
         case "form.fieldlist": showFields.toggle()
         case "form.props": showProps.toggle()
         case "form.taborder": showTabOrder = true

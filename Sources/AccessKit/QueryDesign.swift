@@ -17,6 +17,14 @@ public struct QueryField: Codable, Equatable, Identifiable {
     public var aggregate: Aggregate = .groupBy
     public var updateTo: String = ""     // for Update queries
     public var crosstab: String = ""     // "Row Heading", "Column Heading", "Value"
+    enum CodingKeys: String, CodingKey { case id, table, field, alias, show, sort, criteria, or, aggregate, updateTo, crosstab }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); table = try c.decodeIfPresent(String.self, forKey: .table) ?? ""; field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
+        alias = try c.decodeIfPresent(String.self, forKey: .alias) ?? ""; show = try c.decodeIfPresent(Bool.self, forKey: .show) ?? true; sort = try c.decodeIfPresent(String.self, forKey: .sort) ?? ""
+        criteria = try c.decodeIfPresent(String.self, forKey: .criteria) ?? ""; or = try c.decodeIfPresent([String].self, forKey: .or) ?? []; aggregate = try c.decodeIfPresent(Aggregate.self, forKey: .aggregate) ?? .groupBy
+        updateTo = try c.decodeIfPresent(String.self, forKey: .updateTo) ?? ""; crosstab = try c.decodeIfPresent(String.self, forKey: .crosstab) ?? ""
+    }
     public init(table: String = "", field: String, alias: String = "", show: Bool = true, sort: String = "", criteria: String = "", aggregate: Aggregate = .groupBy) {
         self.table = table; self.field = field; self.alias = alias; self.show = show; self.sort = sort; self.criteria = criteria; self.aggregate = aggregate
     }
@@ -37,6 +45,14 @@ public struct QueryDef: Codable, Equatable {
     public var targetTable = ""        // for Append / Make Table
     public var rawSQL: String? = nil   // SQL view override
     public init() {}
+    enum CodingKeys: String, CodingKey { case type, tables, joins, fields, distinct, top, useGrouping, targetTable, rawSQL }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        type = try c.decodeIfPresent(QueryType.self, forKey: .type) ?? .select; tables = try c.decodeIfPresent([String].self, forKey: .tables) ?? []
+        joins = try c.decodeIfPresent([QueryJoin].self, forKey: .joins) ?? []; fields = try c.decodeIfPresent([QueryField].self, forKey: .fields) ?? []
+        distinct = try c.decodeIfPresent(Bool.self, forKey: .distinct) ?? false; top = try c.decodeIfPresent(Int.self, forKey: .top) ?? 0
+        useGrouping = try c.decodeIfPresent(Bool.self, forKey: .useGrouping) ?? false; targetTable = try c.decodeIfPresent(String.self, forKey: .targetTable) ?? ""; rawSQL = try c.decodeIfPresent(String.self, forKey: .rawSQL)
+    }
 
     public var parameters: [String] {
         var out: [String] = []

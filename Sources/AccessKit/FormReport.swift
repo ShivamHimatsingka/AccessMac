@@ -28,7 +28,29 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var validationRule = "", validationText = ""
     public var tabIndex: Int = 0
     public var enabled = true, visible = true
+    public var textAlign: String? = nil      // nil/"left", "center", "right"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
+    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign }
+    /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        type = try c.decodeIfPresent(ControlType.self, forKey: .type) ?? .label
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 20; y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 20
+        w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 150; h = try c.decodeIfPresent(Double.self, forKey: .h) ?? 24
+        caption = try c.decodeIfPresent(String.self, forKey: .caption) ?? ""; field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
+        rowSource = try c.decodeIfPresent(String.self, forKey: .rowSource) ?? ""; options = try c.decodeIfPresent(String.self, forKey: .options) ?? ""
+        subformName = try c.decodeIfPresent(String.self, forKey: .subformName) ?? ""; linkChild = try c.decodeIfPresent(String.self, forKey: .linkChild) ?? ""; linkMaster = try c.decodeIfPresent(String.self, forKey: .linkMaster) ?? ""
+        onClick = try c.decodeIfPresent(String.self, forKey: .onClick) ?? ""
+        fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? "Helvetica"; fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 11
+        bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        foreColor = try c.decodeIfPresent(String.self, forKey: .foreColor) ?? "#000000"; backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? "#FFFFFF"; borderColor = try c.decodeIfPresent(String.self, forKey: .borderColor) ?? "#A6A6A6"
+        validationRule = try c.decodeIfPresent(String.self, forKey: .validationRule) ?? ""; validationText = try c.decodeIfPresent(String.self, forKey: .validationText) ?? ""
+        tabIndex = try c.decodeIfPresent(Int.self, forKey: .tabIndex) ?? 0
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true; visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
+        page = try c.decodeIfPresent(String.self, forKey: .page) ?? ""; textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign)
+    }
     public init(type: ControlType, name: String, x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24, caption: String = "", field: String = "") {
         self.type = type; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h; self.caption = caption; self.field = field
     }
@@ -111,11 +133,24 @@ public struct ReportColumn: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var header: String; public var width: Double = 100
     public var align = "left"; public var aggregate = ""   // "", sum, avg, count, min, max
     public var format = ""                                   // "currency", "number", ""
+    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
+        header = try c.decodeIfPresent(String.self, forKey: .header) ?? field; width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 100
+        align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; aggregate = try c.decodeIfPresent(String.self, forKey: .aggregate) ?? ""; format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
+    }
     public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
         self.field = field; self.header = header ?? field; self.width = width; self.align = align; self.aggregate = aggregate; self.format = format }
 }
 public struct ConditionalFormat: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var op: String; public var value: String; public var color: String
+    enum CodingKeys: String, CodingKey { case id, field, op, value, color }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""; op = try c.decodeIfPresent(String.self, forKey: .op) ?? "="
+        value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""; color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#C00000"
+    }
     public init(field: String, op: String, value: String, color: String) { self.field = field; self.op = op; self.value = value; self.color = color }
     func matches(_ v: DBValue) -> Bool {
         if let a = v.doubleValue, let b = Double(value) { switch op { case ">": return a > b; case "<": return a < b; case ">=": return a >= b; case "<=": return a <= b; case "=": return a == b; case "<>": return a != b; default: return false } }
@@ -133,6 +168,15 @@ public struct ReportDef: Codable, Equatable {
     public var grandTotals = true
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, chartField }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        columns = try c.decodeIfPresent([ReportColumn].self, forKey: .columns) ?? []; groupBy = try c.decodeIfPresent(String.self, forKey: .groupBy) ?? ""; sortBy = try c.decodeIfPresent(String.self, forKey: .sortBy) ?? ""
+        landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
+        margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
+        conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
+    }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }
     public static func generate(for def: TableDef) -> ReportDef {

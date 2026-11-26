@@ -134,6 +134,11 @@ struct RelationshipsView: View {
                     let rest = defs.keys.filter { !visible.contains($0) }.sorted()
                     guard !rest.isEmpty else { app.info("All tables are already shown."); return }
                     if let t = app.pickTable(rest, "Show Table") { visible.append(t); autoLayout([t]); if pos[t] == nil { pos[t] = CGPoint(x: 40, y: 40) }; saveLayout() }
+                case "rel.hide": if let t = selTable { visible.removeAll { $0 == t }; selTable = nil; saveLayout() } else { app.info("Click a table first.") }
+                case "rel.direct":
+                    guard let t = selTable else { app.info("Click a table first, then choose Direct Relationships."); return }
+                    let related = Set(rels.filter { $0.parentTable == t || $0.childTable == t }.flatMap { [$0.parentTable, $0.childTable] })
+                    visible = defs.keys.sorted().filter { related.contains($0) || $0 == t }; autoLayout(visible); saveLayout()
                 case "rel.all": visible = defs.keys.sorted(); pos = [:]; autoLayout(visible); saveLayout()
                 case "rel.clear": visible = []; saveLayout()
                 case "rel.edit":
