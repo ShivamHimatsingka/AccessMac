@@ -9,7 +9,7 @@ struct RItem: Identifiable {
     var enabled = true
     init(_ id: String, _ title: String, _ icon: String, menu: [RItem]? = nil, enabled: Bool = true) { self.id = id; self.title = title; self.icon = icon; self.menu = menu; self.enabled = enabled }
 }
-enum RCol { case large(RItem), smalls([RItem]) }
+enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]) }
 struct RGroup: Identifiable { var title: String; var cols: [RCol]; var id: String { title } }
 
 struct RibbonView: View {
@@ -57,6 +57,9 @@ struct RibbonView: View {
                                 switch c {
                                 case .large(let i): RibbonButton(item: i, large: true)
                                 case .smalls(let items): VStack(alignment: .leading, spacing: 0) { ForEach(items) { RibbonButton(item: $0, large: false) } }
+                                case .gallery(let items):
+                                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 2), count: (items.count + 1) / 2), spacing: 2) { ForEach(items) { RibbonButton(item: $0, large: false, iconOnly: true) } }
+                                        .padding(2).overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.ribbonBorder, lineWidth: 1)).frame(width: CGFloat((items.count + 1) / 2) * 32 + 6).padding(.top, 6)
                                 }
                             }
                         }.padding(.horizontal, 4).padding(.top, 4)
@@ -83,7 +86,7 @@ struct RibbonView: View {
         var out: [RItem] = []; var seen = Set<String>()
         for t in ["Home", "Create", "External Data", "Database Tools"] + app.contextualTabs {
             for g in groups(for: t) { for c in g.cols {
-                switch c { case .large(let i): out += flat(i); case .smalls(let a): for i in a { out += flat(i) } } } }
+                switch c { case .large(let i): out += flat(i); case .smalls(let a), .gallery(let a): for i in a { out += flat(i) } } } }
         }
         return out.filter { seen.insert($0.id).inserted && $0.enabled }
     }
@@ -174,7 +177,7 @@ struct RibbonView: View {
             }
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("view.form", "Form View", "rectangle.and.pencil.and.ellipsis"), RItem("view.layout", "Layout View", "square.grid.2x2"), RItem("view.design", "Design View", "ruler")]))]),
-                RGroup(title: "Controls", cols: [.smalls(controls.prefix(5).map { RItem("ctl.add:" + $0.0, $0.0, $0.1) }), .smalls(controls.dropFirst(5).prefix(5).map { RItem("ctl.add:" + $0.0, $0.0, $0.1) }), .smalls(controls.dropFirst(10).map { RItem("ctl.add:" + $0.0, $0.0, $0.1) })]),
+                RGroup(title: "Controls", cols: [.gallery(controls.map { RItem("ctl.add:" + $0.0, $0.0, $0.1) })]),
                 RGroup(title: "Tools", cols: [.large(RItem("form.fieldlist", "Add Existing Fields", "list.bullet.rectangle")), .smalls([RItem("form.props", "Property Sheet", "slider.horizontal.below.rectangle"), RItem("form.taborder", "Tab Order", "arrow.right.to.line"), RItem("save", "Save", "square.and.arrow.down")])]),
             ]
         case "Arrange":
@@ -204,12 +207,15 @@ struct RibbonView: View {
 struct RibbonButton: View {
     @EnvironmentObject var app: AppState
     let item: RItem; let large: Bool
+    var iconOnly = false
     @State private var hover = false
     var disabled: Bool { app.project == nil && !item.id.hasPrefix("new.db") }
 
     var body: some View {
         let content = Group {
-            if large {
+            if iconOnly {
+                Image(systemName: item.icon).font(.system(size: 15, weight: .light)).frame(width: 28, height: 28)
+            } else if large {
                 VStack(spacing: 3) {
                     Image(systemName: item.icon).font(.system(size: 26, weight: .ultraLight)).frame(height: 34)
                     Text(item.title).font(.system(size: 12)).multilineTextAlignment(.center).lineLimit(2).frame(width: 64)

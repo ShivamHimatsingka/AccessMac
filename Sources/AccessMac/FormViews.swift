@@ -377,17 +377,45 @@ struct PropertySheet: View {
     var forms: [String] { ((try? app.project?.objects(.form)) ?? []).map(\.name) }
     var tables: [String] { ((try? app.project?.tableNames()) ?? []) + (((try? app.project?.objects(.query)) ?? []).map(\.name)) }
 
+    @State private var tab = "All"
+    static let cats: [String: String] = [
+        "Caption": "Format", "Left": "Format", "Top": "Format", "Width": "Format", "Height": "Format", "Font Size": "Format", "Bold": "Format", "Fore Color": "Format", "Back Color": "Format",
+        "Border Color": "Format", "Visible": "Format", "Title": "Format", "Default View": "Format",
+        "Control Source": "Data", "Row Source": "Data", "Options": "Data", "Validation Rule": "Data", "Validation Text": "Data", "Enabled": "Data", "Record Source": "Data",
+        "Filter": "Data", "Order By": "Data", "Allow Edits": "Data", "Allow Additions": "Data", "Allow Deletions": "Data",
+        "On Click": "Event", "OnOpen": "Event", "OnLoad": "Event", "OnClose": "Event", "BeforeUpdate": "Event", "AfterUpdate": "Event", "OnChange": "Event"]
+    var selectionType: String { idx.map { def.controls[$0].type.rawValue } ?? (sel.count > 1 ? "Multiple selection" : "Form") }
+    var selectionName: String { idx.map { def.controls[$0].name } ?? (sel.count > 1 ? "\(sel.count) controls" : "Form") }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Property Sheet").font(.system(size: 11, weight: .semibold)).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.navHeader)
-            Text(idx.map { "\(def.controls[$0].type.rawValue): \(def.controls[$0].name)" } ?? (sel.count > 1 ? "\(sel.count) controls selected" : "Form")).font(.system(size: 11)).padding(6)
-            ScrollView { VStack(spacing: 2) { if let i = idx { controlProps(i) } else if sel.isEmpty { formProps } } .padding(.horizontal, 6) }
-        }.background(Theme.ribbonBody).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
+            HStack { Text("Property Sheet").font(.system(size: 15)).foregroundColor(Theme.text); Spacer(); Image(systemName: "xmark").font(.system(size: 11)) }.padding(.horizontal, 10).frame(height: 36)
+            HStack(spacing: 4) { Text("Selection type:").font(.system(size: 11)).foregroundColor(Theme.groupLabel); Text(selectionType).font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.text) }.padding(.horizontal, 10).padding(.bottom, 4)
+            Text(selectionName).font(.system(size: 12)).foregroundColor(Theme.text).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 24).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).padding(.horizontal, 8)
+            HStack(spacing: 0) {
+                ForEach(["Format", "Data", "Event", "Other", "All"], id: \.self) { t in
+                    Text(t).font(.system(size: 12)).foregroundColor(Theme.text).padding(.horizontal, 10).frame(height: 28)
+                        .overlay(alignment: .bottom) { if tab == t { Rectangle().fill(Theme.accent).frame(height: 2) } }.contentShape(Rectangle()).onTapGesture { tab = t }
+                }
+            }.padding(.horizontal, 6).padding(.top, 6)
+            Rectangle().fill(Color(white: 0.8)).frame(height: 1)
+            ScrollView { VStack(spacing: 0) { if let i = idx { controlProps(i) } else if sel.isEmpty { formProps } }.padding(.horizontal, 8).padding(.top, 6) }
+        }.background(Color.white).overlay(alignment: .leading) { Rectangle().fill(Theme.ribbonBorder).frame(width: 1) }
     }
 
-    func row<C: View>(_ l: String, @ViewBuilder _ c: () -> C) -> some View { HStack { Text(l).font(.system(size: 10.5)).frame(width: 100, alignment: .leading); c().font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading) } }
-    func tf(_ b: Binding<String>) -> some View { TextField("", text: b).textFieldStyle(.roundedBorder) }
-    func num(_ b: Binding<Double>) -> some View { TextField("", value: b, formatter: { let f = NumberFormatter(); f.maximumFractionDigits = 1; return f }()).textFieldStyle(.roundedBorder) }
+    func row<C: View>(_ l: String, @ViewBuilder _ c: () -> C) -> some View {
+        let cat = Self.cats[l] ?? "Other"
+        return Group {
+            if tab == "All" || tab == cat {
+                HStack(spacing: 0) {
+                    Text(l).font(.system(size: 11)).foregroundColor(Theme.text).padding(.horizontal, 5).frame(width: 122, height: 22, alignment: .leading).background(Theme.navBg).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 0.5))
+                    c().font(.system(size: 11)).padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.75), lineWidth: 0.5))
+                }
+            }
+        }
+    }
+    func tf(_ b: Binding<String>) -> some View { TextField("", text: b).textFieldStyle(.plain) }
+    func num(_ b: Binding<Double>) -> some View { TextField("", value: b, formatter: { let f = NumberFormatter(); f.maximumFractionDigits = 1; return f }()).textFieldStyle(.plain) }
     func actionPicker(_ b: Binding<String>) -> some View {
         var opts: [(String, String)] = [("(none)", "")]
         opts += macros.map { ("Macro: \($0)", "macro:\($0)") } + scripts.map { ("Script: \($0)", "script:\($0)") }
