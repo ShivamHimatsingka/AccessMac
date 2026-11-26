@@ -30,9 +30,25 @@ final class FormRuntime: ObservableObject {
     weak var app: AppState?
     var onError: (Error) -> Void = { _ in }
 
+    /// Open forms (for `Forms!Name!Control` references in queries and expressions).
+    nonisolated(unsafe) static var live: [WeakRuntime] = []
+    final class WeakRuntime { weak var rt: FormRuntime?; init(_ r: FormRuntime) { rt = r } }
+    static func lookup(_ ref: String) -> String? {       // "Forms!Form!Control"
+        let p = ref.split(separator: "!").map(String.init); guard p.count == 3 else { return nil }
+        live.removeAll { $0.rt == nil }
+        guard let rt = live.compactMap(\.rt).last(where: { $0.name.caseInsensitiveCompare(p[1]) == .orderedSame }) else { return nil }
+        let all = rt.values.merging(rt.pending) { $1 }
+        if let c = rt.def.controls.first(where: { $0.name.caseInsensitiveCompare(p[2]) == .orderedSame }) {
+            if c.field.hasPrefix("=") { return rt.evaluate(c.field) }
+            return all[c.field] ?? ""
+        }
+        return all[p[2]]
+    }
     init(project: Project, name: String, def: FormDef, app: AppState?) {
         self.project = project; self.def = def; self.name = name; self.app = app
         bindSource()
+        FormRuntime.live.append(WeakRuntime(self))
+        AccessSQL.formValueResolver = { FormRuntime.lookup($0) }
     }
     var fields: [FieldDef] { td?.def.fields ?? (readOnlyRows?.columns.map { FieldDef(name: $0, type: .shortText) } ?? []) }
     var editable: Bool { td != nil && def.allowEdits }
@@ -139,6 +155,14 @@ final class FormRuntime: ObservableObject {
     /// Evaluates "=[Qty]*[Price]" style expressions through SQLite with bound values.
     func evaluate(_ expr: String) -> String {
         var e = expr; if e.hasPrefix("=") { e.removeFirst() }
+        // Forms![Other]![Control] references are replaced by that form's current value
+        if e.lowercased().contains("forms") , let re = try? NSRegularExpression(pattern: "\\[?Forms\\]?!\\[?([^!\\[\\]]+)\\]?!\\[?([A-Za-z0-9_ ]+?)\\]?(?=[^A-Za-z0-9_\\]]|$)", options: .caseInsensitive) {
+            for m in re.matches(in: e, range: NSRange(e.startIndex..., in: e)).reversed() {
+                guard let r = Range(m.range, in: e), let f = Range(m.range(at: 1), in: e), let c = Range(m.range(at: 2), in: e) else { continue }
+                let v = FormRuntime.lookup("Forms!\(e[f])!\(e[c].trimmingCharacters(in: .whitespaces))") ?? ""
+                e.replaceSubrange(r, with: Double(v) != nil ? v : "'" + v.replacingOccurrences(of: "'", with: "''") + "'")
+            }
+        }
         var sql = "", params: [DBValue] = [], i = e.startIndex
         let all = values.merging(pending) { $1 }
         while i < e.endIndex {

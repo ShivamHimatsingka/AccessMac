@@ -236,7 +236,7 @@ public final class QueryRunner {
         }
         let (sql, names) = try q.generateSQL(knownColumns: project.knownColumnNames())
         let params = try names.map { n -> DBValue in
-            guard let v = parameters[n] else { throw DBError("Parameter value required: [\(n)]") }
+            guard let v = parameters[n] ?? (n.hasPrefix("Forms!") ? AccessSQL.formValueResolver?(n) : nil) else { throw DBError(n.hasPrefix("Forms!") ? "The form in \(n) is not open." : "Parameter value required: [\(n)]") }
             return Double(v) != nil ? .real(Double(v)!) : .text(v)
         }
         return try execute(sql: sql, params: params)

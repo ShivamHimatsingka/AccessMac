@@ -687,4 +687,32 @@ final class AccessKitTests: XCTestCase {
         let rr = try r.run(q, parameters: ["Min": "50"]); XCTAssertEqual(rr.columns, ["Region", "Q1", "Q2"])
         XCTAssertNil(r.validate("TRANSFORM Sum(Amount) SELECT Region FROM Sales GROUP BY Region PIVOT Quarter"))
     }
+
+    func testNullSafeConcatAggregatesAndPartition() throws {
+        let db = try accessDB()
+        var r = try accessQuery(db, "SELECT [Name] & ' (' & [Salary] & ')' & [Dept] FROM Emp WHERE ID = 3")      // Salary is Null: treated as empty
+        XCTAssertEqual(r.rows[0][0].description, "Cy Dunn ()Sales")
+        r = try accessQuery(db, "SELECT 'x' & Nz([Salary], 0) & Left([Name], 2), Emp.Name & '!' FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0].map(\.description), ["x50000An", "Ann Lee!"])
+        r = try accessQuery(db, "SELECT First(Name), Last(Name), Round(StDev(Salary),2), Round(VarP(Salary),2), Round(StDevP(Salary),2) FROM Emp")
+        XCTAssertEqual(r.rows[0][0].description, "Ann Lee"); XCTAssertEqual(r.rows[0][1].description, "Cy Dunn")
+        XCTAssertEqual(r.rows[0][2].description, "5656.5"); XCTAssertEqual(r.rows[0][3].description, "15998000.06"); XCTAssertEqual(r.rows[0][4].description, "3999.75")
+        r = try accessQuery(db, "SELECT Partition(37, 0, 100, 10), Partition(-5, 0, 100, 10), Partition(150, 0, 100, 10) FROM Emp WHERE ID = 1")
+        XCTAssertEqual(r.rows[0].map(\.description), [" 30: 39", "   : -1", "101:   "])
+    }
+
+    func testFormReferencesInQueries() throws {
+        let t = AccessSQL.translate("SELECT * FROM Emp WHERE Dept = [Forms]![Employee Form]![Dept] AND ID > Forms!Main!MinID.Value AND Name <> [Forms].[x]", knownColumns: ["dept", "id", "name"])
+        XCTAssertEqual(t.parameters.first, "Forms!Employee Form!Dept"); XCTAssertEqual(t.parameters[1], "Forms!Main!MinID")
+        let db = try accessDB()
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accfr-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Emp", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Dept", type: .shortText)]))
+        try p.db.execute("INSERT INTO Emp(Dept) VALUES ('Sales'),('Ops'),('Sales')"); _ = db
+        AccessSQL.formValueResolver = { ref in ref == "Forms!Main!Dept" ? "Sales" : nil }
+        defer { AccessSQL.formValueResolver = nil }
+        var q = QueryDef(); q.rawSQL = "SELECT ID FROM Emp WHERE Dept = [Forms]![Main]![Dept] ORDER BY ID"
+        XCTAssertEqual(try QueryRunner(project: p).run(q).rows.map { $0[0].description }, ["1", "3"])
+        q.rawSQL = "SELECT ID FROM Emp WHERE Dept = [Forms]![Closed]![Dept]"
+        XCTAssertThrowsError(try QueryRunner(project: p).run(q))      // that form is not open
+    }
 }

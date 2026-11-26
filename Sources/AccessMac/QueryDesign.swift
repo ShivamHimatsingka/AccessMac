@@ -271,7 +271,7 @@ struct QueryDocView: View {
         // prompt for parameters
         var params: [String: String] = [:]
         let names: [String]
-        if let raw = def.rawSQL { names = AccessSQL.translate(raw, knownColumns: project.knownColumnNames()).parameters } else { names = def.parameters }
+        if let raw = def.rawSQL { names = AccessSQL.translate(raw, knownColumns: project.knownColumnNames()).parameters.filter { !($0.hasPrefix("Forms!") && AccessSQL.formValueResolver?($0) != nil) } } else { names = def.parameters }
         for n in names { guard let v = promptText("Enter Parameter Value", n) else { return }; params[n] = v }
         let isAction = def.rawSQL.map { !$0.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("select") && !$0.lowercased().hasPrefix("with") && !$0.lowercased().hasPrefix("pragma") && !$0.lowercased().hasPrefix("explain") } ?? (def.type != .select && def.type != .crosstab)
         func exec() {

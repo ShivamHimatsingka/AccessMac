@@ -17,6 +17,11 @@ public enum AccessDates {
     public static func iso(_ d: Date, includeTime: Bool) -> String { formatter(includeTime ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd").string(from: d) }
 }
 
+/// State of one aggregate evaluation (First, Last, StDev, …).
+class AggState { func step(_ v: DBValue) {}; func final() -> DBValue { .null } }
+private final class AggFactory { let make: () -> AggState; init(_ m: @escaping () -> AggState) { make = m } }
+private struct AggSlot { var obj: UnsafeMutableRawPointer? }
+
 private final class FnBox { let fn: ([DBValue]) -> DBValue; init(_ f: @escaping ([DBValue]) -> DBValue) { fn = f } }
 
 extension SQLiteDB {
@@ -49,6 +54,53 @@ extension SQLiteDB {
     }
 }
 
+extension SQLiteDB {
+    /// Registers a one-argument aggregate function.
+    func createAggregate(_ name: String, _ make: @escaping () -> AggState) {
+        guard let h = rawHandle else { return }
+        let factory = Unmanaged.passRetained(AggFactory(make)).toOpaque()
+        func value(_ v: OpaquePointer?) -> DBValue {
+            guard let v = v else { return .null }
+            switch sqlite3_value_type(v) {
+            case SQLITE_INTEGER: return .int(sqlite3_value_int64(v)); case SQLITE_FLOAT: return .real(sqlite3_value_double(v))
+            case SQLITE_TEXT: return .text(String(cString: sqlite3_value_text(v))); default: return .null }
+        }
+        _ = value
+        sqlite3_create_function_v2(h, name, 1, SQLITE_UTF8, factory, nil, { ctx, _, argv in
+            guard let ctx = ctx, let fp = sqlite3_user_data(ctx) else { return }
+            let slot = sqlite3_aggregate_context(ctx, Int32(MemoryLayout<AggSlot>.size))!.assumingMemoryBound(to: AggSlot.self)
+            if slot.pointee.obj == nil { slot.pointee.obj = Unmanaged.passRetained(Unmanaged<AggFactory>.fromOpaque(fp).takeUnretainedValue().make()).toOpaque() }
+            let st = Unmanaged<AggState>.fromOpaque(slot.pointee.obj!).takeUnretainedValue()
+            guard let v = argv?[0] else { st.step(.null); return }
+            switch sqlite3_value_type(v) {
+            case SQLITE_INTEGER: st.step(.int(sqlite3_value_int64(v))); case SQLITE_FLOAT: st.step(.real(sqlite3_value_double(v)))
+            case SQLITE_TEXT: st.step(.text(String(cString: sqlite3_value_text(v)))); default: st.step(.null) }
+        }, { ctx in
+            guard let ctx = ctx, let fp = sqlite3_user_data(ctx) else { return }
+            let slot = sqlite3_aggregate_context(ctx, 0)?.assumingMemoryBound(to: AggSlot.self)
+            var result = DBValue.null
+            if let o = slot?.pointee.obj { let u = Unmanaged<AggState>.fromOpaque(o); result = u.takeUnretainedValue().final(); u.release() }
+            _ = fp
+            switch result {
+            case .null: sqlite3_result_null(ctx); case .int(let i): sqlite3_result_int64(ctx, i); case .real(let d): sqlite3_result_double(ctx, d)
+            case .text(let t): sqlite3_result_text(ctx, t, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)); case .blob: sqlite3_result_null(ctx)
+            }
+        }, { p in if let p = p { Unmanaged<AggFactory>.fromOpaque(p).release() } })
+    }
+}
+
+final class FirstAgg: AggState { var v: DBValue? ; override func step(_ x: DBValue) { if v == nil { v = x } }; override func final() -> DBValue { v ?? .null } }
+final class LastAgg: AggState { var v: DBValue = .null; override func step(_ x: DBValue) { v = x }; override func final() -> DBValue { v } }
+final class VarAgg: AggState {
+    let sample: Bool, root: Bool; var n = 0.0, mean = 0.0, m2 = 0.0
+    init(sample: Bool, root: Bool) { self.sample = sample; self.root = root }
+    override func step(_ x: DBValue) { guard let d = AccessFunctions.num(x) else { return }; n += 1; let dl = d - mean; mean += dl / n; m2 += dl * (d - mean) }
+    override func final() -> DBValue {
+        let denom = sample ? n - 1 : n; guard denom > 0 else { return .null }
+        let v = m2 / denom; return .real(root ? v.squareRoot() : v)
+    }
+}
+
 /// The Access/VBA function library available inside queries, filters, validation rules and calculated controls.
 public enum AccessFunctions {
     static func str(_ v: DBValue) -> String { v.isNull ? "" : v.description }
@@ -65,6 +117,8 @@ public enum AccessFunctions {
         f("IIf", 3) { a in truthy(a[0]) ? a[1] : a[2] }
         f("Nz", 1) { a in a[0].isNull ? .text("") : a[0] }
         f("Nz", 2) { a in a[0].isNull ? a[1] : a[0] }
+        f("AccStr", 1) { a in
+            switch a[0] { case .null: return .text(""); case .real(let d): return .text(d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(d)); default: return .text(a[0].description) } }
         f("IsNull", 1) { a in .int(a[0].isNull ? 1 : 0) }
         f("AccIsNull", 1) { a in .int(a[0].isNull ? 1 : 0) }
         f("IsNumeric", 1) { a in .int(num(a[0]) != nil ? 1 : 0) }
@@ -138,6 +192,21 @@ public enum AccessFunctions {
         f("DateDiff", 3) { a in dateDiff(str(a[0]), a[1], a[2]) }
         f("DatePart", 2) { a in datePart(str(a[0]), a[1]) }
 
+        db.createAggregate("First") { FirstAgg() }
+        db.createAggregate("Last") { LastAgg() }
+        db.createAggregate("StDev") { VarAgg(sample: true, root: true) }
+        db.createAggregate("StDevP") { VarAgg(sample: false, root: true) }
+        db.createAggregate("Var") { VarAgg(sample: true, root: false) }
+        db.createAggregate("VarP") { VarAgg(sample: false, root: false) }
+        f("Partition", 4) { a in
+            guard let n = num(a[0]), let lo = num(a[1]), let hi = num(a[2]), let iv = num(a[3]), iv > 0 else { return .null }
+            let width = String(Int(hi)).count
+            func pad(_ x: Double) -> String { String(repeating: " ", count: max(0, width - String(Int(x)).count)) + String(Int(x)) }
+            let blank = String(repeating: " ", count: width)
+            if n < lo { return .text(blank + ":" + pad(lo - 1)) }
+            if n > hi { return .text(pad(hi + 1) + ":" + blank) }
+            let start = lo + ((n - lo) / iv).rounded(.down) * iv; let end = min(hi, start + iv - 1)
+            return .text(pad(start) + ":" + pad(end)) }
         // --- domain aggregates
         weak var wdb = db
         func domain(_ agg: String, _ a: [DBValue]) -> DBValue {

@@ -63,5 +63,7 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * `AccessDDL`: CREATE TABLE with Access types (TEXT(n), MEMO, LONG, COUNTER, CURRENCY, YESNO, DATETIME…), PRIMARY KEY / UNIQUE / FOREIGN KEY constraints
   (relationships are created), ALTER TABLE ADD / DROP / ALTER COLUMN, DROP TABLE, CREATE [UNIQUE] INDEX, DROP INDEX — all through the Project API.
 * `AccessCrosstab`: `TRANSFORM agg SELECT … GROUP BY … PIVOT col [IN (…)]` expands into conditional aggregates (pivot values read at run time), parameters supported.
-* Known gaps: `&` yields NULL when an operand is NULL (Access treats it as ""), Partition, First/Last/StDev aggregates, `Forms![Form]![Control]` references,
-  DROP CONSTRAINT, multi-column CREATE INDEX is not tracked in Design view.
+* `&` is null-safe (Null → "", whole numbers print without `.0`); aggregates First, Last, StDev, StDevP, Var, VarP and Partition() are registered.
+* `[Forms]![Name]![Control]` (also `Forms!Name!Control.Value`) in queries resolves against open forms (prompts/errors if the form is not open) and in form calculated controls.
+* Known gaps: DROP CONSTRAINT, multi-column CREATE INDEX is not tracked in Design view, `Reports!` / `Me!` / `Screen.` references, `Forms!` refs in the live form
+  path are only covered by unit tests of the query side.

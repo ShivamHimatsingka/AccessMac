@@ -8,6 +8,8 @@ import Foundation
 /// A `[name]` that is not a known column or alias and has no table qualifier is an Access *parameter* prompt: it becomes `?`
 /// and its name is returned in order.
 public enum AccessSQL {
+    /// Resolves `Forms!FormName!Control` references (parameter name `Forms!FormName!Control`) to the open form's current value.
+    public nonisolated(unsafe) static var formValueResolver: ((String) -> String?)?
     public struct Result { public var sql: String; public var parameters: [String] }
 
     public static func translate(_ sql: String, knownColumns: Set<String>? = nil, bracketsAreColumns: Bool = false) -> Result {
@@ -30,8 +32,26 @@ public enum AccessSQL {
         func nextNonSpace(_ from: Int) -> Character? { var k = from; while k < chars.count, chars[k] == " " || chars[k] == "\t" || chars[k] == "\n" { k += 1 }; return k < chars.count ? chars[k] : nil }
         func prevNonSpaceOut() -> Character? { out.reversed().first { $0 != " " && $0 != "\t" && $0 != "\n" } }
 
+        func formsRef(_ start: Int) -> (Int, String)? {      // [Forms]![Form]![Control]  or  Forms!Form!Control[.Value]
+            var k = start
+            func readName() -> String? {
+                guard k < chars.count else { return nil }
+                if chars[k] == "[", let e = chars[k...].firstIndex(of: "]") { let n = String(chars[(k + 1)..<e]); k = e + 1; return n }
+                var w = ""; while k < chars.count, isIdentChar(chars[k]) { w.append(chars[k]); k += 1 }
+                return w.isEmpty ? nil : w
+            }
+            guard let kind = readName(), kind.lowercased() == "forms", k < chars.count, chars[k] == "!" else { return nil }; k += 1
+            guard let form = readName(), k < chars.count, chars[k] == "!" else { return nil }; k += 1
+            guard let ctl = readName() else { return nil }
+            if k + 6 <= chars.count, String(chars[k..<(k + 6)]).lowercased() == ".value" { k += 6 }
+            return (k, "Forms!\(form)!\(ctl)")
+        }
+
         while i < chars.count {
             let c = chars[i]
+            if (c == "[" || c.isLetter), i == 0 || !isIdentChar(chars[i - 1]), chars[i - (i > 0 ? 1 : 0)] != ".", let (e, name) = formsRef(i) {
+                out += "?"; params.append(name); i = e; prevWord = ""; continue
+            }
             // single-quoted string
             if c == "'" {
                 var lit = "'"; i += 1
@@ -102,7 +122,7 @@ public enum AccessSQL {
             if c != " " && c != "\n" && c != "\t" { prevWord = "" }
             out.append(c); i += 1
         }
-        var result = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = nullSafeConcat(out).trimmingCharacters(in: .whitespacesAndNewlines)
         if let n = topN {
             var trailing = ""
             if result.hasSuffix(";") { result.removeLast(); trailing = ";" }
@@ -164,5 +184,76 @@ public enum AccessSQL {
         var out = ""
         for (k, c) in fixed.enumerated() { out += c; if k < seps.count { out += " \(seps[k]) " } }
         return out
+    }
+
+    /// Access `&` treats Null as an empty string; SQLite's `||` yields Null. Wraps both operands of every `||` in `AccStr(…)` (Null → "", whole numbers without a trailing .0).
+    static func nullSafeConcat(_ text: String) -> String {
+        var c = Array(text)
+        func isIdent(_ ch: Character) -> Bool { ch.isLetter || ch.isNumber || ch == "_" || ch == "?" }
+        func skipQuotedBack(_ end: Int) -> Int {       // end is index of closing quote; returns index of opening quote
+            let q = c[end]; var k = end - 1
+            while k >= 0 { if c[k] == q { if k > 0, c[k - 1] == q { k -= 2; continue }; return k }; k -= 1 }
+            return 0
+        }
+        func primaryStart(before end: Int) -> Int? {   // end = index of last char of the operand
+            var k = end
+            while true {
+                if c[k] == ")" {
+                    var d = 0; var j = k
+                    while j >= 0 {
+                        if c[j] == "'" || c[j] == "\"" { j = skipQuotedBack(j) - 1; continue }      // parentheses inside string literals don't count
+                        if c[j] == ")" { d += 1 } else if c[j] == "(" { d -= 1; if d == 0 { break } }
+                        j -= 1
+                    }
+                    if j < 0 { return nil }; k = j - 1
+                    while k >= 0, isIdent(c[k]) { k -= 1 }
+                    return finishQualified(k + 1)
+                } else if c[k] == "'" || c[k] == "\"" { return finishQualified(skipQuotedBack(k)) }
+                else if isIdent(c[k]) { var j = k; while j >= 0, isIdent(c[j]) { j -= 1 }; return finishQualified(j + 1) }
+                else { return nil }
+            }
+        }
+        func finishQualified(_ start: Int) -> Int {      // table.field
+            if start >= 2, c[start - 1] == ".", let s2 = primaryStart(before: start - 2) { return s2 }
+            return start
+        }
+        func primaryEnd(from start: Int) -> Int? {     // returns index just past the operand
+            var k = start
+            func skipQuoted() -> Int { let q = c[k]; k += 1; while k < c.count { if c[k] == q { if k + 1 < c.count, c[k + 1] == q { k += 2; continue }; k += 1; break }; k += 1 }; return k }
+            func skipParen() -> Int {
+                var d = 0
+                while k < c.count {
+                    if c[k] == "'" || c[k] == "\"" { _ = skipQuoted(); continue }
+                    if c[k] == "(" { d += 1 } else if c[k] == ")" { d -= 1; if d == 0 { k += 1; break } }
+                    k += 1
+                }
+                return k
+            }
+            guard k < c.count else { return nil }
+            if c[k] == "'" || c[k] == "\"" { k = skipQuoted() }
+            else if c[k] == "(" { k = skipParen() }
+            else if isIdent(c[k]) || c[k] == "-" { k += 1; while k < c.count, isIdent(c[k]) { k += 1 }; if k < c.count, c[k] == "(" { k = skipParen() } }
+            else { return nil }
+            if k < c.count, c[k] == ".", k + 1 < c.count { k += 1; return primaryEnd(from: k) }
+            return k
+        }
+        var i = 0
+        while i + 1 < c.count {
+            // skip string literals
+            if c[i] == "'" { i += 1; while i < c.count { if c[i] == "'" { if i + 1 < c.count, c[i + 1] == "'" { i += 2; continue }; break }; i += 1 }; i += 1; continue }
+            if c[i] == "|", c[i + 1] == "|" {
+                var l = i - 1; while l >= 0, c[l] == " " { l -= 1 }
+                var r = i + 2; while r < c.count, c[r] == " " { r += 1 }
+                guard l >= 0, let ls = primaryStart(before: l), let re = primaryEnd(from: r) else { i += 2; continue }
+                let left = String(c[ls...l]), right = String(c[r..<re])
+                let wl = left.lowercased().hasPrefix("accstr(") ? left : "AccStr(\(left))"
+                let wr = right.lowercased().hasPrefix("accstr(") ? right : "AccStr(\(right))"
+                let repl = Array(wl + " || " + wr)
+                c.replaceSubrange(ls..<re, with: repl)
+                i = ls + repl.count; continue
+            }
+            i += 1
+        }
+        return String(c)
     }
 }
