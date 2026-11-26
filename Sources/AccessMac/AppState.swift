@@ -77,7 +77,7 @@ final class AppState: ObservableObject, MacroHost {
         guard p.runModal() == .OK, var url = p.url else { return }
         if !AccessDocument.isAccessFile(url) { url.appendPathExtension("accdb") }
         guard closeCurrent() else { return }
-        do { try? FileManager.default.removeItem(at: url); attach(try AccessDocument.create(at: url)) } catch { showError(error, title: "Cannot create database") }
+        do { try? FileManager.default.removeItem(at: url); attach(try AccessDocument.create(at: url)); createObject(.table) } catch { showError(error, title: "Cannot create database") }   // like Access: a new blank database opens with Table1 in Datasheet view
     }
     func openDatabase() {
         let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database"; p.allowsMultipleSelection = false
