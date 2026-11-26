@@ -1,0 +1,202 @@
+import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
+
+// MARK: Form model
+public enum ControlType: String, Codable, CaseIterable {
+    case label = "Label", textBox = "Text Box", button = "Button", comboBox = "Combo Box", checkBox = "Check Box"
+    case optionGroup = "Option Group", datePicker = "Date Picker", image = "Image", subform = "Subform", list = "List Box", tab = "Tab Control"
+    case navigation = "Navigation", calculated = "Calculated"
+}
+
+public struct ControlDef: Codable, Equatable, Identifiable {
+    public var id = UUID()
+    public var type: ControlType
+    public var name: String
+    public var x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24
+    public var caption: String = ""          // label text / button caption
+    public var field: String = ""            // control source: bound field (or "=expr" for calculated)
+    public var rowSource: String = ""        // combo/list: "Table.field" or "a;b;c"
+    public var options: String = ""          // option group: "A;B;C"
+    public var subformName: String = ""      // subform: form object name
+    public var linkChild: String = "", linkMaster: String = ""   // parent-child linking fields
+    public var onClick: String = ""          // macro name ("macro:Name") or script ("script:Name")
+    public var fontName = "Helvetica", fontSize: Double = 11
+    public var bold = false
+    public var foreColor = "#000000", backColor = "#FFFFFF", borderColor = "#A6A6A6"
+    public var validationRule = "", validationText = ""
+    public var tabIndex: Int = 0
+    public var enabled = true, visible = true
+    public init(type: ControlType, name: String, x: Double = 20, y: Double = 20, w: Double = 150, h: Double = 24, caption: String = "", field: String = "") {
+        self.type = type; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h; self.caption = caption; self.field = field
+    }
+}
+
+public struct FormDef: Codable, Equatable {
+    public var recordSource: String = ""      // table or saved query name
+    public var title: String = ""
+    public var width: Double = 640, height: Double = 420
+    public var controls: [ControlDef] = []
+    public var allowEdits = true, allowAdditions = true, allowDeletions = true
+    public var defaultView = "Single Form"    // Single Form / Continuous Forms / Datasheet
+    public var backColor = "#FFFFFF"
+    public var filter = "", orderBy = ""
+    public var events: [String: String] = [:] // OnOpen, OnLoad, OnClose, BeforeUpdate, AfterUpdate, OnChange -> "macro:X" / "script:X"
+    public init() {}
+    public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
+    public static func from(json: String) -> FormDef { (try? JSONDecoder().decode(FormDef.self, from: Data(json.utf8))) ?? FormDef() }
+
+    /// Auto-generate a form from a table (like Access "Create > Form").
+    public static func generate(for def: TableDef) -> FormDef {
+        var f = FormDef(); f.recordSource = def.name; f.title = def.name
+        var y = 20.0
+        for fld in def.fields {
+            f.controls.append(ControlDef(type: .label, name: "lbl\(fld.name)", x: 20, y: y, w: 130, h: 24, caption: fld.name + ":"))
+            var type: ControlType = .textBox
+            if fld.type == .boolean { type = .checkBox } else if fld.type == .dateTime { type = .datePicker }
+            var c = ControlDef(type: type, name: "txt\(fld.name)", x: 160, y: y, w: fld.type == .longText ? 300 : 220, h: fld.type == .longText ? 60 : 24, field: fld.name)
+            c.tabIndex = f.controls.count
+            f.controls.append(c); y += fld.type == .longText ? 70 : 32
+        }
+        f.height = max(y + 60, 200)
+        return f
+    }
+    public static let templates: [(name: String, build: (TableDef) -> FormDef)] = [
+        ("Single record (columnar)", { FormDef.generate(for: $0) }),
+        ("Datasheet", { var f = FormDef.generate(for: $0); f.defaultView = "Datasheet"; return f }),
+        ("Continuous list", { var f = FormDef.generate(for: $0); f.defaultView = "Continuous Forms"; return f }),
+    ]
+}
+
+// MARK: Report model + renderer
+public struct ReportColumn: Codable, Equatable, Identifiable {
+    public var id = UUID(); public var field: String; public var header: String; public var width: Double = 100
+    public var align = "left"; public var aggregate = ""   // "", sum, avg, count, min, max
+    public var format = ""                                   // "currency", "number", ""
+    public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
+        self.field = field; self.header = header ?? field; self.width = width; self.align = align; self.aggregate = aggregate; self.format = format }
+}
+public struct ConditionalFormat: Codable, Equatable, Identifiable {
+    public var id = UUID(); public var field: String; public var op: String; public var value: String; public var color: String
+    public init(field: String, op: String, value: String, color: String) { self.field = field; self.op = op; self.value = value; self.color = color }
+    func matches(_ v: DBValue) -> Bool {
+        if let a = v.doubleValue, let b = Double(value) { switch op { case ">": return a > b; case "<": return a < b; case ">=": return a >= b; case "<=": return a <= b; case "=": return a == b; case "<>": return a != b; default: return false } }
+        switch op { case "=": return v.description == value; case "<>": return v.description != value; case "contains": return v.description.localizedCaseInsensitiveContains(value); default: return false }
+    }
+}
+public struct ReportDef: Codable, Equatable {
+    public var recordSource = ""; public var title = ""
+    public var columns: [ReportColumn] = []
+    public var groupBy = ""; public var sortBy = ""
+    public var landscape = false
+    public var pageWidth: Double = 612, pageHeight: Double = 792, margin: Double = 40
+    public var showPageNumbers = true, showDate = true
+    public var conditional: [ConditionalFormat] = []
+    public var grandTotals = true
+    public var chartField = ""     // optional: bar chart of the first aggregate column per group
+    public init() {}
+    public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
+    public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }
+    public static func generate(for def: TableDef) -> ReportDef {
+        var r = ReportDef(); r.recordSource = def.name; r.title = def.name + " Report"
+        let usable = def.fields.filter { $0.type != .blob && $0.type != .attachment && $0.type != .longText }.prefix(7)
+        let w = 532.0 / Double(max(usable.count, 1))
+        r.columns = usable.map { ReportColumn(field: $0.name, width: w, align: $0.type.isNumeric ? "right" : "left", format: $0.type == .currency ? "currency" : "") }
+        return r
+    }
+}
+
+public enum ReportEngine {
+    public struct Line { public enum Kind { case groupHeader, detail, groupFooter, grandTotal }; public var kind: Kind; public var cells: [String]; public var colors: [String?] }
+    /// Builds the logical lines (grouping, sorting, aggregates, conditional formatting) for a report.
+    public static func layout(project: Project, report: ReportDef, filter: String = "") throws -> [Line] {
+        let order = [report.groupBy, report.sortBy].filter { !$0.isEmpty }.map { quoteIdent($0) }
+        let sql = "SELECT * FROM \(quoteIdent(report.recordSource))" + (filter.isEmpty ? "" : " WHERE \(filter)") + (order.isEmpty ? "" : " ORDER BY " + order.joined(separator: ", "))
+        let r = try project.db.query(sql)
+        func idx(_ f: String) -> Int? { r.columns.firstIndex(of: f) }
+        func fmt(_ v: DBValue, _ c: ReportColumn) -> String {
+            guard let d = v.doubleValue, !v.isNull else { return v.description }
+            if c.format == "currency" { return String(format: "$%.2f", d) }
+            if case .real = v { return String(format: "%.2f", d) }
+            return v.description
+        }
+        func totals(_ rows: [[DBValue]]) -> [String] {
+            report.columns.map { c in
+                guard !c.aggregate.isEmpty, let i = idx(c.field) else { return "" }
+                let nums = rows.compactMap { $0[i].doubleValue }
+                switch c.aggregate { case "sum": return fmt(.real(nums.reduce(0, +)), c); case "avg": return nums.isEmpty ? "" : String(format: "%.2f", nums.reduce(0, +) / Double(nums.count))
+                case "count": return String(rows.count); case "min": return nums.min().map { fmt(.real($0), c) } ?? ""; case "max": return nums.max().map { fmt(.real($0), c) } ?? ""; default: return "" }
+            }
+        }
+        var lines: [Line] = []
+        var groups: [(key: String, rows: [[DBValue]])] = []
+        if let g = idx(report.groupBy), !report.groupBy.isEmpty {
+            for row in r.rows { let k = row[g].description; if groups.last?.key == k { groups[groups.count - 1].rows.append(row) } else { groups.append((k, [row])) } }
+        } else { groups = [("", r.rows)] }
+        for g in groups {
+            if !report.groupBy.isEmpty { lines.append(Line(kind: .groupHeader, cells: ["\(report.groupBy): \(g.key)"], colors: [])) }
+            for row in g.rows {
+                var colors: [String?] = []
+                let cells = report.columns.map { c -> String in
+                    let i = idx(c.field); let v = i.map { row[$0] } ?? .null
+                    colors.append(report.conditional.first { $0.field == c.field && $0.matches(v) }?.color)
+                    return fmt(v, c) }
+                lines.append(Line(kind: .detail, cells: cells, colors: colors))
+            }
+            if report.columns.contains(where: { !$0.aggregate.isEmpty }) && !report.groupBy.isEmpty { lines.append(Line(kind: .groupFooter, cells: totals(g.rows), colors: [])) }
+        }
+        if report.grandTotals && report.columns.contains(where: { !$0.aggregate.isEmpty }) { lines.append(Line(kind: .grandTotal, cells: totals(r.rows), colors: [])) }
+        return lines
+    }
+
+    #if canImport(AppKit)
+    /// Renders a paginated PDF. Returns the number of pages.
+    @discardableResult
+    public static func renderPDF(project: Project, report: ReportDef, filter: String = "", to url: URL) throws -> Int {
+        let lines = try layout(project: project, report: report, filter: filter)
+        let pw = report.landscape ? report.pageHeight : report.pageWidth, ph = report.landscape ? report.pageWidth : report.pageHeight
+        var box = CGRect(x: 0, y: 0, width: pw, height: ph)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { throw DBError("Could not create PDF at \(url.path)") }
+        let m = report.margin, rowH = 16.0, headH = 56.0, footH = 30.0
+        let usableH = ph - m * 2 - headH - footH
+        let perPage = max(Int(usableH / rowH), 1)
+        let pages = max((lines.count + perPage - 1) / perPage, 1)
+        func draw(_ s: String, x: CGFloat, y: CGFloat, w: CGFloat, size: CGFloat = 9, bold: Bool = false, align: String = "left", color: NSColor = .black) {
+            let ps = NSMutableParagraphStyle(); ps.alignment = align == "right" ? .right : (align == "center" ? .center : .left); ps.lineBreakMode = .byTruncatingTail
+            let a = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular), .foregroundColor: color, .paragraphStyle: ps])
+            let ns = NSGraphicsContext(cgContext: ctx, flipped: false); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = ns
+            a.draw(in: CGRect(x: x, y: y, width: w, height: size + 4)); NSGraphicsContext.restoreGraphicsState()
+        }
+        func hex(_ h: String) -> NSColor { var v: UInt64 = 0; Scanner(string: h.replacingOccurrences(of: "#", with: "")).scanHexInt64(&v)
+            return NSColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
+        let df = DateFormatter(); df.dateStyle = .medium
+        for p in 0..<pages {
+            ctx.beginPDFPage(nil)
+            draw(report.title, x: m, y: ph - m - 20, w: pw - m * 2, size: 16, bold: true)
+            if report.showDate { draw(df.string(from: Date()), x: m, y: ph - m - 20, w: pw - m * 2, size: 9, align: "right") }
+            var x = m; let hy = ph - m - headH + 12
+            ctx.setFillColor(NSColor(white: 0.9, alpha: 1).cgColor); ctx.fill(CGRect(x: m, y: hy - 3, width: pw - m * 2, height: rowH))
+            for c in report.columns { draw(c.header, x: x + 2, y: hy, w: c.width - 4, bold: true, align: c.align); x += c.width }
+            let slice = lines[min(p * perPage, lines.count)..<min((p + 1) * perPage, lines.count)]
+            var y = hy - rowH
+            for l in slice {
+                x = m
+                switch l.kind {
+                case .groupHeader: draw(l.cells.first ?? "", x: m, y: y, w: pw - m * 2, size: 10, bold: true, color: NSColor(red: 0.1, green: 0.3, blue: 0.6, alpha: 1))
+                case .detail:
+                    for (i, c) in report.columns.enumerated() { draw(l.cells[i], x: x + 2, y: y, w: c.width - 4, align: c.align, color: l.colors.indices.contains(i) ? (l.colors[i].map(hex) ?? .black) : .black); x += c.width }
+                case .groupFooter, .grandTotal:
+                    ctx.setStrokeColor(NSColor.gray.cgColor); ctx.move(to: CGPoint(x: m, y: y + rowH - 2)); ctx.addLine(to: CGPoint(x: pw - m, y: y + rowH - 2)); ctx.strokePath()
+                    for (i, c) in report.columns.enumerated() { draw(l.cells[i], x: x + 2, y: y, w: c.width - 4, bold: true, align: c.align); x += c.width }
+                }
+                y -= rowH
+            }
+            if report.showPageNumbers { draw("Page \(p + 1) of \(pages)", x: m, y: m - 10, w: pw - m * 2, size: 9, align: "center") }
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        return pages
+    }
+    #endif
+}

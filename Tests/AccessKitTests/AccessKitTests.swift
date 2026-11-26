@@ -1,0 +1,328 @@
+import XCTest
+@testable import AccessKit
+
+final class AccessKitTests: XCTestCase {
+    var dir: URL!
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("accesskit-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
+
+    func newProject(_ n: String = "test.macdb") throws -> Project { try Project(url: dir.appendingPathComponent(n)) }
+
+    /// Customers 1—∞ Orders 1—∞ OrderLines, with thousands of rows.
+    func seedSales(_ p: Project, customers: Int = 200, orders: Int = 2000) throws {
+        try p.createTable(TableDef(name: "Customers", fields: [
+            FieldDef(name: "CustomerID", type: .autoNumber, isPrimaryKey: true),
+            FieldDef(name: "Name", type: .shortText, required: true),
+            FieldDef(name: "Email", type: .shortText, unique: true),
+            FieldDef(name: "Country", type: .shortText, defaultValue: "'US'")]))
+        try p.createTable(TableDef(name: "Orders", fields: [
+            FieldDef(name: "OrderID", type: .autoNumber, isPrimaryKey: true),
+            FieldDef(name: "CustomerID", type: .integer, required: true, indexed: true),
+            FieldDef(name: "OrderDate", type: .dateTime),
+            FieldDef(name: "Total", type: .currency, validationRule: "Total >= 0", validationText: "Total must not be negative.")]))
+        try p.addRelationship(Relationship(parentTable: "Customers", parentField: "CustomerID", childTable: "Orders", childField: "CustomerID", cascadeDelete: false))
+        try p.db.transaction {
+            for i in 1...customers { try p.db.execute("INSERT INTO Customers(Name,Email,Country) VALUES(?,?,?)", [.text("Customer \(i)"), .text("c\(i)@x.com"), .text(i % 3 == 0 ? "UK" : "US")]) }
+            for i in 1...orders { try p.db.execute("INSERT INTO Orders(CustomerID,OrderDate,Total) VALUES(?,?,?)", [.int(Int64(i % customers + 1)), .text("2025-01-\(String(format: "%02d", i % 28 + 1))"), .real(Double(i % 500) + 0.5)]) }
+        }
+    }
+
+    func testCreateDatabaseAndTable() throws {
+        let p = try newProject()
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "A", type: .shortText)]))
+        XCTAssertEqual(try p.tableNames(), ["T"])
+        XCTAssertEqual(try p.loadTable("T").fields.map(\.name), ["ID", "A"])
+        XCTAssertThrowsError(try p.createTable(TableDef(name: "t", fields: [FieldDef(name: "x", type: .integer)])))   // duplicate (case-insens.)
+        XCTAssertThrowsError(try p.createTable(TableDef(name: "Bad", fields: [FieldDef(name: "a", type: .integer), FieldDef(name: "A", type: .integer)])))
+        // reopen persists
+        let p2 = try Project(url: p.url); XCTAssertEqual(try p2.tableNames(), ["T"])
+    }
+
+    func testAllFieldTypesCreate() throws {
+        let p = try newProject()
+        let fields = FieldType.allCases.enumerated().map { (i, t) -> FieldDef in
+            t == .calculated ? FieldDef(name: "Calc", type: t, calculation: "1+1") : FieldDef(name: "F\(i)", type: t) }
+        try p.createTable(TableDef(name: "AllTypes", fields: fields))
+        let td = try TableData(project: p, table: "AllTypes")
+        try td.insert(["F0": "hi", "F2": "5"])
+        XCTAssertEqual(try td.fetch().rows.count, 1)
+    }
+
+    func testFieldValidationAndErrors() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3)
+        let c = try TableData(project: p, table: "Customers")
+        XCTAssertThrowsError(try c.insert(["Email": "a@b.c"]))                        // required Name
+        try c.insert(["Name": "Zed", "Email": "z@z.z"])
+        XCTAssertThrowsError(try c.insert(["Name": "Zed2", "Email": "z@z.z"])) { XCTAssertTrue("\($0)".contains("duplicate")) }   // unique
+        let o = try TableData(project: p, table: "Orders")
+        XCTAssertThrowsError(try o.insert(["CustomerID": "1", "Total": "-5"])) { XCTAssertTrue("\($0)".contains("negative")) }   // validation text
+        XCTAssertThrowsError(try o.insert(["CustomerID": "abc"]))                      // type
+        XCTAssertThrowsError(try o.insert(["CustomerID": "1", "OrderDate": "not a date"]))
+        XCTAssertEqual(try p.db.scalar("SELECT Country FROM Customers WHERE Name='Zed'").description, "US")   // default
+    }
+
+    func testRecordEditing() throws {
+        let p = try newProject(); try seedSales(p, customers: 5, orders: 10)
+        let c = try TableData(project: p, table: "Customers")
+        let id = try c.insert(["Name": "New", "Email": "n@n.n"])
+        try c.update(rowid: id, field: "Name", text: "Renamed")
+        XCTAssertEqual(try p.db.scalar("SELECT Name FROM Customers WHERE rowid=?", [.int(id)]).description, "Renamed")
+        try c.delete(rowids: [id])
+        XCTAssertEqual(try c.count(), 5)
+        c.sorts = [SortSpec(field: "Name", ascending: false)]; XCTAssertEqual(try c.fetch().rows.first?[1].description, "Customer 5")
+        c.sorts = []; c.search = "Customer 3"; XCTAssertEqual(try c.count(), 1)
+        c.search = ""; c.filter = "Country = 'UK'"; XCTAssertEqual(try c.count(), 1)
+    }
+
+    func testRelationshipsAndReferentialIntegrity() throws {
+        let p = try newProject(); try seedSales(p, customers: 5, orders: 20)
+        let rels = try p.relationships(); XCTAssertEqual(rels.count, 1)
+        let o = try TableData(project: p, table: "Orders")
+        XCTAssertThrowsError(try o.insert(["CustomerID": "999", "Total": "1"]))      // orphan blocked
+        XCTAssertThrowsError(try p.db.execute("DELETE FROM Customers WHERE CustomerID=1"))   // restrict
+        XCTAssertThrowsError(try p.dropTable("Customers"))
+        // switch to cascade delete
+        try p.deleteRelationship(id: rels[0].id)
+        try p.addRelationship(Relationship(parentTable: "Customers", parentField: "CustomerID", childTable: "Orders", childField: "CustomerID", cascadeUpdate: true, cascadeDelete: true))
+        try p.db.execute("DELETE FROM Customers WHERE CustomerID=1")
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Orders WHERE CustomerID=1").intValue, 0)
+        try p.db.execute("UPDATE Customers SET CustomerID=500 WHERE CustomerID=2")
+        XCTAssertGreaterThan(try p.db.scalar("SELECT COUNT(*) FROM Orders WHERE CustomerID=500").intValue ?? 0, 0)   // cascade update
+        XCTAssertEqual(try p.relationships().count, 1)
+        // data preserved by table rebuild
+        XCTAssertGreaterThan(try o.count(), 0)
+    }
+
+    func testRelationshipRejectedWhenDataOrphaned() throws {
+        let p = try newProject()
+        try p.createTable(TableDef(name: "P", fields: [FieldDef(name: "ID", type: .integer, isPrimaryKey: true)]))
+        try p.createTable(TableDef(name: "C", fields: [FieldDef(name: "PID", type: .integer)]))
+        try p.db.execute("INSERT INTO C VALUES(42)")
+        XCTAssertThrowsError(try p.addRelationship(Relationship(parentTable: "P", parentField: "ID", childTable: "C", childField: "PID")))
+        XCTAssertEqual(try p.relationships().count, 0)
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM C").intValue, 1)   // data intact after failed attempt
+    }
+
+    func testAlterTablePreservesData() throws {
+        let p = try newProject(); try seedSales(p, customers: 10, orders: 50)
+        var d = try p.loadTable("Customers")
+        d.fields[1].name = "FullName"; d.fields.append(FieldDef(name: "Notes", type: .longText))
+        try p.alterTable("Customers", to: d, renames: ["Name": "FullName"])
+        XCTAssertEqual(try p.db.scalar("SELECT FullName FROM Customers WHERE CustomerID=3").description, "Customer 3")
+        XCTAssertEqual(try p.relationships().count, 1)
+        XCTAssertThrowsError(try TableData(project: p, table: "Orders").insert(["CustomerID": "77"]))   // FK still enforced
+    }
+
+    func testVisualQueryGeneratesAndRuns() throws {
+        let p = try newProject(); try seedSales(p)
+        var q = QueryDef(); q.tables = ["Customers", "Orders"]
+        q.joins = [QueryJoin(leftTable: "Customers", leftField: "CustomerID", rightTable: "Orders", rightField: "CustomerID")]
+        q.useGrouping = true
+        q.fields = [QueryField(table: "Customers", field: "Country", sort: "ASC"),
+                    QueryField(table: "Orders", field: "Total", alias: "Revenue", aggregate: .sum),
+                    QueryField(table: "Orders", field: "OrderID", alias: "N", aggregate: .count)]
+        let r = try QueryRunner(project: p).run(q)
+        XCTAssertEqual(r.rows.count, 2); XCTAssertEqual(r.columns, ["Country", "Revenue", "N"])
+        XCTAssertEqual(r.rows.reduce(0) { $0 + ($1[2].intValue ?? 0) }, 2000)
+        // criteria + parameter
+        var q2 = QueryDef(); q2.tables = ["Customers"]; q2.fields = [QueryField(table: "Customers", field: "Name"), QueryField(table: "Customers", field: "Country", show: false, criteria: "[Which country]")]
+        XCTAssertThrowsError(try QueryRunner(project: p).run(q2))
+        XCTAssertEqual(try QueryRunner(project: p).run(q2, parameters: ["Which country": "UK"]).rows.count, 66)
+        XCTAssertEqual(q2.parameters, ["Which country"])
+    }
+
+    func testActionQueries() throws {
+        let p = try newProject(); try seedSales(p, customers: 10, orders: 100); let r = QueryRunner(project: p)
+        var mk = QueryDef(); mk.type = .makeTable; mk.targetTable = "BigOrders"; mk.tables = ["Orders"]
+        mk.fields = [QueryField(table: "Orders", field: "OrderID"), QueryField(table: "Orders", field: "Total", criteria: ">50")]
+        _ = try r.run(mk); XCTAssertGreaterThan(try p.db.scalar("SELECT COUNT(*) FROM BigOrders").intValue ?? 0, 0)
+        var up = QueryDef(); up.type = .update; up.tables = ["Orders"]
+        up.fields = [QueryField(table: "Orders", field: "Total", criteria: ">50")]; up.fields[0].updateTo = "Total * 2"
+        XCTAssertGreaterThan(try r.run(up).rowsAffected, 0)
+        var del = QueryDef(); del.type = .delete; del.tables = ["Orders"]; del.fields = [QueryField(table: "Orders", field: "Total", criteria: "> 90")]
+        XCTAssertGreaterThan(try r.run(del).rowsAffected, 0)
+        var ap = QueryDef(); ap.type = .append; ap.targetTable = "BigOrders"; ap.tables = ["Orders"]
+        ap.fields = [QueryField(table: "Orders", field: "OrderID"), QueryField(table: "Orders", field: "Total", criteria: "<5")]
+        let before = try p.db.scalar("SELECT COUNT(*) FROM BigOrders").intValue!
+        _ = try r.run(ap); XCTAssertGreaterThan(try p.db.scalar("SELECT COUNT(*) FROM BigOrders").intValue!, before)
+    }
+
+    func testCrosstab() throws {
+        let p = try newProject(); try seedSales(p, customers: 6, orders: 60)
+        var q = QueryDef(); q.type = .crosstab; q.tables = ["Customers", "Orders"]
+        q.joins = [QueryJoin(leftTable: "Customers", leftField: "CustomerID", rightTable: "Orders", rightField: "CustomerID")]
+        var a = QueryField(table: "Customers", field: "Name"); a.crosstab = "Row Heading"
+        var b = QueryField(table: "Customers", field: "Country"); b.crosstab = "Column Heading"
+        var c = QueryField(table: "Orders", field: "Total", aggregate: .sum); c.crosstab = "Value"
+        q.fields = [a, b, c]
+        let r = try QueryRunner(project: p).run(q); XCTAssertEqual(r.columns, ["Name", "UK", "US"]); XCTAssertEqual(r.rows.count, 6)
+    }
+
+    func testSQLEditorValidationAndHistory() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3); let r = QueryRunner(project: p)
+        XCTAssertNil(r.validate("SELECT * FROM Customers")); XCTAssertNotNil(r.validate("SELEC * FROM"))
+        XCTAssertNotNil(r.validate("SELECT nope FROM Customers"))
+        _ = try r.execute(sql: "SELECT 1"); XCTAssertEqual(try r.history().first, "SELECT 1")
+        XCTAssertFalse(try r.explain("SELECT * FROM Orders WHERE CustomerID=1").isEmpty)
+    }
+
+    func testFormBindingPersists() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3)
+        let form = FormDef.generate(for: try p.loadTable("Customers"))
+        try p.saveObject(.form, name: "CustomerForm", definition: form.json())
+        let loaded = FormDef.from(json: try p.object(.form, "CustomerForm")!.definition)
+        XCTAssertEqual(loaded.recordSource, "Customers"); XCTAssertTrue(loaded.controls.contains { $0.field == "Email" })
+        let td = try TableData(project: p, table: loaded.recordSource)
+        let id = try td.insert(Dictionary(uniqueKeysWithValues: loaded.controls.filter { $0.type == .textBox && !$0.field.isEmpty && $0.field != "CustomerID" }.map { ($0.field, $0.field == "Name" ? "FormUser" : ($0.field == "Email" ? "f@f.f" : "US")) }))
+        XCTAssertEqual(try p.db.scalar("SELECT Name FROM Customers WHERE rowid=?", [.int(id)]).description, "FormUser")
+    }
+
+    func testReportGenerationAndPDF() throws {
+        let p = try newProject(); try seedSales(p, customers: 10, orders: 400)
+        var rep = ReportDef.generate(for: try p.loadTable("Orders")); rep.groupBy = "CustomerID"
+        rep.columns[3].aggregate = "sum"; rep.conditional = [ConditionalFormat(field: "Total", op: ">", value: "400", color: "#FF0000")]
+        let lines = try ReportEngine.layout(project: p, report: rep)
+        XCTAssertEqual(lines.filter { $0.kind == .groupHeader }.count, 10); XCTAssertEqual(lines.filter { $0.kind == .grandTotal }.count, 1)
+        XCTAssertTrue(lines.contains { $0.colors.contains { $0 == "#FF0000" } })
+        let pdf = dir.appendingPathComponent("r.pdf"); let pages = try ReportEngine.renderPDF(project: p, report: rep, to: pdf)
+        XCTAssertGreaterThan(pages, 5); XCTAssertTrue(try Data(contentsOf: pdf).starts(with: Data("%PDF".utf8)))
+    }
+
+    func testImportExportRoundTrips() throws {
+        let p = try newProject(); try seedSales(p, customers: 20, orders: 100)
+        let csv = dir.appendingPathComponent("c.csv"); try ImportExport.exportDelimited(project: p, table: "Customers", to: csv)
+        let pv = try ImportExport.previewDelimited(url: csv, delimiter: ","); XCTAssertEqual(pv.headers, ["CustomerID", "Name", "Email", "Country"]); XCTAssertEqual(pv.types[0], .integer)
+        XCTAssertEqual(try ImportExport.importDelimited(project: p, url: csv, delimiter: ",", table: "Customers2"), 20)
+        let tsv = dir.appendingPathComponent("c.tsv"); try ImportExport.exportDelimited(project: p, table: "Customers", to: tsv, delimiter: "\t")
+        XCTAssertEqual(try ImportExport.importDelimited(project: p, url: tsv, delimiter: "\t", table: "Customers3"), 20)
+        let js = dir.appendingPathComponent("c.json"); try ImportExport.exportJSON(project: p, table: "Customers", to: js)
+        XCTAssertEqual(try ImportExport.importJSON(project: p, url: js, table: "CustJ"), 20)
+        let x = dir.appendingPathComponent("o.xlsx"); try ImportExport.exportXLSX(project: p, table: "Orders", to: x)
+        XCTAssertEqual(try ImportExport.readXLSX(url: x).count, 101)
+        XCTAssertEqual(try ImportExport.importXLSX(project: p, url: x, table: "OrdersX"), 100)
+        let sq = dir.appendingPathComponent("out.sqlite"); try ImportExport.exportSQLite(project: p, to: sq)
+        let p2 = try newProject("imp.macdb"); let names = try ImportExport.importSQLite(project: p2, url: sq)
+        XCTAssertTrue(names.contains("Orders")); XCTAssertGreaterThanOrEqual(try p2.relationships().count, 1)   // schema + relationships preserved
+        XCTAssertEqual(try p2.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 100)
+    }
+
+    func testCSVParsingEdgeCases() {
+        let rows = CSV.parse("a,b\n\"x,1\",\"he said \"\"hi\"\"\"\n\"multi\nline\",z\r\n")
+        XCTAssertEqual(rows, [["a", "b"], ["x,1", "he said \"hi\""], ["multi\nline", "z"]])
+    }
+
+    func testImportFailsAtomically() throws {
+        let p = try newProject()
+        try p.createTable(TableDef(name: "N", fields: [FieldDef(name: "A", type: .integer)]))
+        let f = dir.appendingPathComponent("bad.csv"); try "A\n1\n2\nxyz\n".write(to: f, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ImportExport.importDelimited(project: p, url: f, delimiter: ",", table: "N", createTable: false))
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM N").intValue, 0)   // rolled back
+    }
+
+    func testBackupRestoreAndIntegrity() throws {
+        let p = try newProject(); try seedSales(p, customers: 10, orders: 200)
+        let t = DatabaseTools(project: p); let bk = dir.appendingPathComponent("bk.macdb")
+        try t.backup(to: bk)
+        try p.db.execute("PRAGMA foreign_keys=OFF"); try p.db.execute("DELETE FROM Orders")
+        XCTAssertEqual(try t.integrityCheck(), ["ok"])
+        p.db.close()
+        let target = dir.appendingPathComponent("restored.macdb"); try DatabaseTools.restore(from: bk, to: target)
+        let p2 = try Project(url: target); XCTAssertEqual(try p2.db.scalar("SELECT COUNT(*) FROM Orders").intValue, 200)
+        XCTAssertEqual(try p2.relationships().count, 1)
+        // corrupt backup is rejected
+        let bad = dir.appendingPathComponent("bad.macdb"); try Data("garbage not sqlite".utf8).write(to: bad)
+        XCTAssertThrowsError(try DatabaseTools.restore(from: bad, to: dir.appendingPathComponent("x.macdb")))
+    }
+
+    func testCrashDoesNotCorruptUncommittedTransaction() throws {
+        let p = try newProject(); try seedSales(p, customers: 5, orders: 5)
+        try p.db.execute("BEGIN"); try p.db.execute("INSERT INTO Customers(Name,Email) VALUES('lost','l@l.l')")
+        // simulate crash: drop connection without commit
+        p.db.close()
+        let p2 = try Project(url: p.url)
+        XCTAssertEqual(try p2.db.scalar("SELECT COUNT(*) FROM Customers WHERE Name='lost'").intValue, 0)
+        XCTAssertEqual(try DatabaseTools(project: p2).integrityCheck(), ["ok"])
+    }
+
+    func testToolsStatsDuplicatesDocsDependencies() throws {
+        let p = try newProject(); try seedSales(p, customers: 6, orders: 12); let t = DatabaseTools(project: p)
+        try p.db.execute("PRAGMA foreign_keys=OFF"); try p.db.execute("INSERT INTO Customers(Name,Email) VALUES('Customer 1','dup@d.d')")
+        XCTAssertEqual(try t.findDuplicates(table: "Customers", fields: ["Name"]).first?.count, 2)
+        XCTAssertEqual(try t.statistics().first { $0.name == "Orders" }?.rows, 12)
+        XCTAssertTrue(try t.documentation().contains("## Table: Orders"))
+        try p.saveObject(.query, name: "q1", definition: "{\"tables\":[\"Orders\"]}")
+        XCTAssertTrue(try t.dependencies(of: "Orders").contains("Query: q1"))
+        try t.createIndex(table: "Orders", name: "ix_t", columns: ["Total"], unique: false); XCTAssertTrue(try t.indexes(table: "Orders").contains { $0.name == "ix_t" })
+        try t.compactAndOptimize()
+        XCTAssertEqual(try TableData(project: p, table: "Customers").findReplace(find: "customer", replace: "Client", field: "Name"), 7)
+    }
+
+    func testObjectsFoldersRenameDuplicate() throws {
+        let p = try newProject()
+        try p.saveObject(.query, name: "A", definition: "{}"); try p.duplicateObject(.query, "A"); try p.renameObject(.query, "A", "B")
+        XCTAssertEqual(try p.objects(.query).map(\.name), ["B", "Copy of A"])
+        try p.setFolder(.query, "B", folder: "Reports"); XCTAssertEqual(try p.object(.query, "B")?.folder, "Reports")
+        try p.deleteObject(.query, "B"); XCTAssertEqual(try p.objects(.query).count, 1)
+    }
+
+    final class Host: MacroHost {
+        var calls: [String] = []; var values: [String: String] = ["Qty": "3"]
+        func openForm(_ n: String, filter: String) { calls.append("openForm:\(n):\(filter)") }
+        func closeForm(_ n: String) { calls.append("closeForm:\(n)") }
+        func openReport(_ n: String, filter: String) { calls.append("openReport:\(n)") }
+        func openQuery(_ n: String) { calls.append("openQuery:\(n)") }
+        func applyFilter(_ f: String) { calls.append("filter:\(f)") }
+        func goToRecord(_ w: String) { calls.append("goto:\(w)") }
+        func message(_ t: String, title: String) { calls.append("msg:\(t)") }
+        func controlValue(_ n: String) -> String? { values[n] }
+        func setControlValue(_ n: String, _ v: String) { values[n] = v; calls.append("set:\(n)=\(v)") }
+        func runScript(_ n: String) throws { calls.append("script:\(n)") }
+    }
+
+    func testMacroEngine() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3); let h = Host(); let m = MacroEngine(project: p, host: h)
+        let def = MacroDef(steps: [
+            MacroStep(.ifBlock, ["condition": "[Qty] > 2"], children: [MacroStep(.messageBox, ["message": "big [Qty]"])], else: [MacroStep(.messageBox, ["message": "small"])]),
+            MacroStep(.loop, ["count": "3", "var": "n"], children: [MacroStep(.runSQL, ["sql": "INSERT INTO Customers(Name,Email) VALUES('L' || [n], 'l' || [n] || '@x')"])]),
+            MacroStep(.onError, [:], children: [MacroStep(.runSQL, ["sql": "INSERT INTO Orders(CustomerID,Total) VALUES(999,1)"])], else: [MacroStep(.messageBox, ["message": "caught"])]),
+            MacroStep(.setValue, ["item": "Qty", "expression": "9"]), MacroStep(.openForm, ["form": "F", "filter": "id=[Qty]"]), MacroStep(.stop), MacroStep(.messageBox, ["message": "never"])])
+        try p.saveObject(.macro, name: "M", definition: def.json()); try m.run(named: "M")
+        XCTAssertEqual(h.calls, ["msg:big 3", "msg:caught", "set:Qty=9", "openForm:F:id=9"])
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Customers WHERE Name LIKE 'L%'").intValue, 3)
+        // unhandled error propagates
+        XCTAssertThrowsError(try m.run(MacroDef(steps: [MacroStep(.runSQL, ["sql": "SELECT * FROM nonexistent"])])))
+    }
+
+    func testScriptingSandboxAndConsent() throws {
+        let p = try newProject(); try seedSales(p, customers: 3, orders: 3); let h = Host(); let s = ScriptEngine(project: p, host: h)
+        s.consent = { _, _ in false }
+        XCTAssertThrowsError(try s.run(name: "x", source: "// @permissions read\n1+1"))                 // no consent -> never runs
+        s.consent = { _, _ in true }
+        XCTAssertEqual(try s.run(name: "r", source: "// @permissions read\nconsole.log(db.query('SELECT COUNT(*) AS n FROM Customers')[0].n)"), "3")
+        XCTAssertThrowsError(try s.run(name: "w", source: "// @permissions read\ndb.execute('DELETE FROM Customers')"))     // write denied
+        XCTAssertThrowsError(try s.run(name: "n", source: "db.query('SELECT 1')"))                                           // no permissions declared
+        _ = try s.run(name: "w2", source: "// @permissions read, write, ui\ndb.execute('INSERT INTO Customers(Name,Email) VALUES(?,?)',['S','s@s']); app.message('done')")
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Customers").intValue, 4); XCTAssertTrue(h.calls.contains("msg:done"))
+        XCTAssertThrowsError(try s.run(name: "fs", source: "// @permissions read, write, ui\nrequire('fs')"))                   // no node/file APIs
+        XCTAssertThrowsError(try s.run(name: "a", source: "// @permissions read, write\ndb.execute(\"ATTACH 'x' AS y\")"))
+    }
+
+    func testMDBImportAvailabilityReported() throws {
+        let f = dir.appendingPathComponent("fake.accdb"); try Data("not an access file".utf8).write(to: f)
+        let p = try newProject()
+        // Must fail cleanly (either mdbtools missing or file invalid) and never corrupt the project.
+        XCTAssertThrowsError(try ImportExport.importAccessFile(project: p, url: f))
+        XCTAssertEqual(try p.tableNames(), [])
+    }
+
+    func testPerformanceLargeDataset() throws {
+        let p = try newProject(); try seedSales(p, customers: 1000, orders: 50_000)
+        let td = try TableData(project: p, table: "Orders")
+        XCTAssertEqual(try td.count(), 50_000)
+        measure { _ = try? td.fetch(offset: 40_000, limit: 500) }
+        td.sorts = [SortSpec(field: "Total")]; XCTAssertEqual(try td.fetch(limit: 100).rows.count, 100)
+    }
+}

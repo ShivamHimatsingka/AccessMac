@@ -1,0 +1,309 @@
+import Foundation
+
+public struct ImportPreview { public var headers: [String]; public var rows: [[String]]; public var types: [FieldType] }
+
+public enum CSV {
+    public static func parse(_ text: String, delimiter: Character = ",") -> [[String]] {
+        var rows: [[String]] = [], row: [String] = [], field = "", inQ = false
+        var it = text.makeIterator(); var pending: Character? = nil
+        func next() -> Character? { if let p = pending { pending = nil; return p }; return it.next() }
+        while let c = next() {
+            if inQ {
+                if c == "\"" { if let n = next() { if n == "\"" { field.append("\"") } else { inQ = false; pending = n } } else { inQ = false } }
+                else { field.append(c) }
+            } else if c == "\"" && field.isEmpty { inQ = true }
+            else if c == delimiter { row.append(field); field = "" }
+            else if c == "\n" || c == "\r\n" || c == "\r" { row.append(field); field = ""; rows.append(row); row = [] }
+            else { field.append(c) }
+        }
+        if !field.isEmpty || !row.isEmpty { row.append(field); rows.append(row) }
+        return rows.filter { !($0.count == 1 && $0[0].isEmpty) }
+    }
+    public static func escape(_ s: String, _ d: Character) -> String {
+        s.contains(d) || s.contains("\"") || s.contains("\n") || s.contains("\r") ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+    }
+    public static func write(headers: [String], rows: [[DBValue]], delimiter: Character = ",") -> String {
+        var out = headers.map { escape($0, delimiter) }.joined(separator: String(delimiter)) + "\n"
+        for r in rows { out += r.map { escape($0.description, delimiter) }.joined(separator: String(delimiter)) + "\n" }
+        return out
+    }
+}
+
+public enum TypeDetector {
+    public static func detect(_ values: [String]) -> FieldType {
+        let v = values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if v.isEmpty { return .shortText }
+        if v.allSatisfy({ Int64($0) != nil }) { return v.contains { abs(Int64($0)!) > 2147483647 } ? .bigInteger : .integer }
+        if v.allSatisfy({ Double($0) != nil }) { return .double }
+        if v.allSatisfy({ ["yes", "no", "true", "false"].contains($0.lowercased()) }) { return .boolean }
+        if v.allSatisfy({ DateParsing.parse($0) != nil }) { return .dateTime }
+        if v.contains(where: { $0.count > 255 || $0.contains("\n") }) { return .longText }
+        return .shortText
+    }
+}
+
+public enum ImportExport {
+    public static func sanitizeName(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "Field" : t
+    }
+
+    // MARK: CSV/TSV
+    public static func previewDelimited(url: URL, delimiter: Character, hasHeader: Bool = true, limit: Int = 50) throws -> ImportPreview {
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let all = CSV.parse(text, delimiter: delimiter)
+        guard let first = all.first else { throw DBError("The file is empty.") }
+        let n = all.map { $0.count }.max() ?? first.count
+        var headers = hasHeader ? first : (1...n).map { "Field\($0)" }
+        while headers.count < n { headers.append("Field\(headers.count + 1)") }
+        let body = hasHeader ? Array(all.dropFirst()) : all
+        let types = (0..<n).map { i in TypeDetector.detect(body.prefix(1000).map { $0.indices.contains(i) ? $0[i] : "" }) }
+        return ImportPreview(headers: headers.map(sanitizeName), rows: Array(body.prefix(limit)), types: types)
+    }
+
+    /// Imports delimited text. `mapping` maps file column index -> existing field name (append) or nil to create a new table.
+    @discardableResult
+    public static func importDelimited(project: Project, url: URL, delimiter: Character, hasHeader: Bool = true, table: String,
+                                       createTable: Bool = true, mapping: [Int: String]? = nil) throws -> Int {
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let all = CSV.parse(text, delimiter: delimiter)
+        guard let first = all.first else { throw DBError("The file is empty.") }
+        let n = all.map { $0.count }.max() ?? first.count
+        var headers = hasHeader ? first.map(sanitizeName) : (1...n).map { "Field\($0)" }
+        while headers.count < n { headers.append("Field\(headers.count + 1)") }
+        let body = Array(hasHeader ? all.dropFirst() : all[...])
+        return try importRows(project: project, headers: headers, body: body, table: table, createTable: createTable, mapping: mapping)
+    }
+
+    static func importRows(project: Project, headers: [String], body: [[String]], table: String, createTable: Bool, mapping: [Int: String]?) throws -> Int {
+        let n = headers.count
+        if createTable {
+            var seen = Set<String>(); var fields: [FieldDef] = []
+            for i in 0..<n {
+                var name = headers[i]; var k = 2
+                while !seen.insert(name.lowercased()).inserted { name = "\(headers[i])\(k)"; k += 1 }
+                fields.append(FieldDef(name: name, type: TypeDetector.detect(body.map { $0.indices.contains(i) ? $0[i] : "" })))
+            }
+            try project.createTable(TableDef(name: table, fields: fields))
+        }
+        let td = try TableData(project: project, table: table)
+        let map: [Int: String] = mapping ?? Dictionary(uniqueKeysWithValues: (0..<n).map { ($0, td.def.fields.indices.contains($0) && createTable ? td.def.fields[$0].name : headers[$0]) })
+        var count = 0
+        try project.db.transaction {
+            for (ri, r) in body.enumerated() {
+                var vals: [String: String] = [:]
+                for (i, name) in map { if r.indices.contains(i), !r[i].isEmpty { vals[name] = r[i] } }
+                do { try td.insert(vals); count += 1 }
+                catch { throw DBError("Row \(ri + 1): \((error as? DBError)?.message ?? "\(error)")") }
+            }
+        }
+        return count
+    }
+
+    public static func exportDelimited(project: Project, table: String, to url: URL, delimiter: Character = ",") throws {
+        let r = try project.db.query("SELECT * FROM \(quoteIdent(table))")
+        try CSV.write(headers: r.columns, rows: r.rows, delimiter: delimiter).write(to: url, atomically: true, encoding: .utf8)
+    }
+    public static func exportResult(_ r: QueryResult, to url: URL, delimiter: Character = ",") throws {
+        try CSV.write(headers: r.columns, rows: r.rows, delimiter: delimiter).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: JSON
+    public static func importJSON(project: Project, url: URL, table: String) throws -> Int {
+        let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+        guard let arr = obj as? [[String: Any]], !arr.isEmpty else { throw DBError("Expected a JSON array of objects.") }
+        var headers: [String] = []
+        for o in arr { for k in o.keys.sorted() where !headers.contains(k) { headers.append(k) } }
+        let body = arr.map { o in headers.map { k -> String in
+            switch o[k] { case nil, is NSNull: return ""
+            case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): return n.boolValue ? "Yes" : "No"
+            case let s as String: return s
+            case let v?: return (try? String(data: JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]), encoding: .utf8)) ?? "\(v)" } } }
+        return try importRows(project: project, headers: headers, body: body, table: table, createTable: true, mapping: nil)
+    }
+    public static func exportJSON(project: Project, table: String, to url: URL) throws {
+        let r = try project.db.query("SELECT * FROM \(quoteIdent(table))")
+        try exportJSON(r, to: url)
+    }
+    public static func exportJSON(_ r: QueryResult, to url: URL) throws {
+        let arr: [[String: Any]] = r.rows.map { row in
+            var o: [String: Any] = [:]
+            for (i, c) in r.columns.enumerated() {
+                switch row[i] { case .null: o[c] = NSNull(); case .int(let v): o[c] = v; case .real(let v): o[c] = v; case .text(let s): o[c] = s; case .blob(let d): o[c] = d.base64EncodedString() }
+            }
+            return o }
+        try JSONSerialization.data(withJSONObject: arr, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+    }
+
+    // MARK: SQLite
+    /// Imports all tables from another SQLite database, preserving schema (types, PKs) and foreign keys.
+    public static func importSQLite(project: Project, url: URL) throws -> [String] {
+        let src = try SQLiteDB(path: url.path, readOnly: true)
+        let names = try src.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_mx\\_%' ESCAPE '\\'").rows.map { $0[0].description }
+        var done: [String] = []
+        var rels: [Relationship] = []
+        for t in names {
+            let info = try src.query("PRAGMA table_info(\(quoteIdent(t)))").rows
+            let pkCount = info.filter { ($0[5].intValue ?? 0) > 0 }.count
+            let fields: [FieldDef] = info.map { r in
+                let decl = r[2].description.uppercased(); let isPK = (r[5].intValue ?? 0) > 0
+                let t: FieldType = decl.contains("INT") ? (isPK && pkCount == 1 && decl == "INTEGER" ? .autoNumber : .bigInteger)
+                    : (decl.contains("REAL") || decl.contains("FLOA") || decl.contains("DOUB") ? .double : (decl.contains("NUM") || decl.contains("DEC") ? .decimal
+                    : (decl.contains("BLOB") ? .blob : (decl.contains("DATE") || decl.contains("TIME") ? .dateTime : (decl.contains("BOOL") ? .boolean : (decl.contains("TEXT") && decl != "TEXT" ? .longText : .shortText))))))
+                return FieldDef(name: r[1].description, type: t, isPrimaryKey: isPK, required: (r[3].intValue ?? 0) == 1 && !isPK)
+            }
+            let uniqueName = (try? project.tableNames().contains { $0.lowercased() == t.lowercased() }) == true ? "\(t)_imported" : t
+            try project.createTable(TableDef(name: uniqueName, fields: fields.map { var f = $0; f.maxLength = 0; if f.type == .shortText { f.type = .longText }; return f }))
+            let cols = fields.map { quoteIdent($0.name) }.joined(separator: ",")
+            let data = try src.query("SELECT \(cols) FROM \(quoteIdent(t))")
+            let ph = fields.map { _ in "?" }.joined(separator: ",")
+            try project.db.execute("PRAGMA foreign_keys = OFF")
+            try project.db.transaction { for r in data.rows { try project.db.execute("INSERT INTO \(quoteIdent(uniqueName))(\(cols)) VALUES(\(ph))", r) } }
+            try project.db.execute("PRAGMA foreign_keys = ON")
+            for fk in try src.query("PRAGMA foreign_key_list(\(quoteIdent(t)))").rows {
+                rels.append(Relationship(parentTable: fk[2].description, parentField: fk[4].description, childTable: uniqueName, childField: fk[3].description))
+            }
+            done.append(uniqueName)
+        }
+        for r in rels { try? project.addRelationship(r) }
+        return done
+    }
+
+    /// Exports the whole project as a plain SQLite database (user tables + FKs only, no app metadata).
+    public static func exportSQLite(project: Project, to url: URL) throws {
+        try? FileManager.default.removeItem(at: url)
+        let dest = try SQLiteDB(path: url.path)
+        let rels = try project.relationships()
+        try dest.execute("PRAGMA foreign_keys = OFF")
+        for t in try project.tableNames() {
+            try dest.execute(Project.ddl(try project.loadTable(t), fks: rels))
+            let def = try project.loadTable(t)
+            let cols = def.fields.filter { $0.type != .calculated }.map { quoteIdent($0.name) }.joined(separator: ",")
+            let data = try project.db.query("SELECT \(cols) FROM \(quoteIdent(t))")
+            let ph = data.columns.map { _ in "?" }.joined(separator: ",")
+            try dest.transaction { for r in data.rows { try dest.execute("INSERT INTO \(quoteIdent(t))(\(cols)) VALUES(\(ph))", r) } }
+        }
+        dest.close()
+    }
+
+    // MARK: XLSX (minimal OOXML via system zip/unzip)
+    public static func exportXLSX(headers: [String], rows: [[DBValue]], to url: URL) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("xlsx-\(UUID().uuidString)")
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir.appendingPathComponent("_rels"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("xl/_rels"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        func w(_ p: String, _ s: String) throws { try s.write(to: dir.appendingPathComponent(p), atomically: true, encoding: .utf8) }
+        try w("[Content_Types].xml", #"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#)
+        try w("_rels/.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#)
+        try w("xl/workbook.xml", #"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#)
+        try w("xl/_rels/workbook.xml.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#)
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
+        func col(_ i: Int) -> String { var n = i, s = ""; repeat { s = String(UnicodeScalar(UInt8(65 + n % 26))) + s; n = n / 26 - 1 } while n >= 0; return s }
+        var xml = #"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#
+        func rowXML(_ r: Int, _ cells: [DBValue]) -> String {
+            var s = "<row r=\"\(r)\">"
+            for (i, c) in cells.enumerated() {
+                let ref = "\(col(i))\(r)"
+                switch c { case .null: break
+                case .int(let v): s += "<c r=\"\(ref)\"><v>\(v)</v></c>"
+                case .real(let v): s += "<c r=\"\(ref)\"><v>\(v)</v></c>"
+                default: s += "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(esc(c.description))</t></is></c>" }
+            }
+            return s + "</row>"
+        }
+        xml += rowXML(1, headers.map { .text($0) })
+        for (i, r) in rows.enumerated() { xml += rowXML(i + 2, r) }
+        xml += "</sheetData></worksheet>"
+        try w("xl/worksheets/sheet1.xml", xml)
+        try? fm.removeItem(at: url)
+        try shell("/usr/bin/zip", ["-q", "-r", "-X", url.path, "[Content_Types].xml", "_rels", "xl"], cwd: dir)
+    }
+
+    public static func exportXLSX(project: Project, table: String, to url: URL) throws {
+        let r = try project.db.query("SELECT * FROM \(quoteIdent(table))")
+        try exportXLSX(headers: r.columns, rows: r.rows, to: url)
+    }
+
+    /// Reads first worksheet of an .xlsx into rows of strings.
+    public static func readXLSX(url: URL) throws -> [[String]] {
+        func entry(_ p: String) -> Data? { try? shellData("/usr/bin/unzip", ["-p", url.path, p]) }
+        var shared: [String] = []
+        if let d = entry("xl/sharedStrings.xml") { let p = SSParser(); let x = XMLParser(data: d); x.delegate = p; x.parse(); shared = p.items }
+        guard let sheet = entry("xl/worksheets/sheet1.xml"), !sheet.isEmpty else { throw DBError("Could not read worksheet from XLSX.") }
+        let p = SheetParser(shared: shared); let x = XMLParser(data: sheet); x.delegate = p; x.parse()
+        return p.rows
+    }
+    public static func importXLSX(project: Project, url: URL, table: String) throws -> Int {
+        let all = try readXLSX(url: url)
+        guard let h = all.first else { throw DBError("The worksheet is empty.") }
+        return try importRows(project: project, headers: h.map(sanitizeName), body: Array(all.dropFirst()).map { r in (0..<h.count).map { r.indices.contains($0) ? r[$0] : "" } }, table: table, createTable: true, mapping: nil)
+    }
+
+    // MARK: MDB / ACCDB (compatibility subsystem; read-only via mdbtools)
+    public static var mdbToolsAvailable: Bool { mdbBin("mdb-tables") != nil }
+    static func mdbBin(_ n: String) -> String? { ["/opt/homebrew/bin/", "/usr/local/bin/", "/usr/bin/"].map { $0 + n }.first { FileManager.default.isExecutableFile(atPath: $0) } }
+
+    public static func importAccessFile(project: Project, url: URL) throws -> [String] {
+        guard let tables = mdbBin("mdb-tables"), let export = mdbBin("mdb-export") else {
+            throw DBError("Reading .mdb/.accdb needs mdbtools. Install with: brew install mdbtools")
+        }
+        let names = String(data: try shellData(tables, ["-1", url.path]), encoding: .utf8)!.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        var done: [String] = []
+        for n in names {
+            let csv = String(data: try shellData(export, ["-D", "%Y-%m-%d %H:%M:%S", url.path, n]), encoding: .utf8) ?? ""
+            let rows = CSV.parse(csv)
+            guard let h = rows.first else { continue }
+            let tname = (try project.tableNames()).contains { $0.lowercased() == n.lowercased() } ? "\(n)_imported" : n
+            let body = rows.dropFirst().map { r in (0..<h.count).map { r.indices.contains($0) ? r[$0] : "" } }
+            _ = try importRows(project: project, headers: h.map(sanitizeName), body: Array(body), table: tname, createTable: true, mapping: nil)
+            done.append(tname)
+        }
+        return done
+    }
+
+    // MARK: process helpers
+    @discardableResult
+    static func shell(_ exe: String, _ args: [String], cwd: URL? = nil) throws -> Int32 {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: exe); p.arguments = args; p.currentDirectoryURL = cwd
+        let err = Pipe(); p.standardError = err; p.standardOutput = Pipe()
+        try p.run(); p.waitUntilExit()
+        if p.terminationStatus != 0 { throw DBError("\(exe) failed: " + (String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")) }
+        return p.terminationStatus
+    }
+    static func shellData(_ exe: String, _ args: [String]) throws -> Data {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: exe); p.arguments = args
+        let out = Pipe(), err = Pipe(); p.standardOutput = out; p.standardError = err
+        try p.run()
+        let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        if p.terminationStatus != 0 { throw DBError("\(exe) failed: " + (String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")) }
+        return d
+    }
+}
+
+final class SSParser: NSObject, XMLParserDelegate {
+    var items: [String] = []; var cur = ""; var inT = false; var inSI = false
+    func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) { if e == "si" { cur = ""; inSI = true }; if e == "t" { inT = true } }
+    func parser(_ p: XMLParser, foundCharacters s: String) { if inT && inSI { cur += s } }
+    func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) { if e == "t" { inT = false }; if e == "si" { items.append(cur); inSI = false } }
+}
+final class SheetParser: NSObject, XMLParserDelegate {
+    let shared: [String]; var rows: [[String]] = []; var row: [String] = []; var t = ""; var ref = ""; var val = ""; var inV = false; var inT = false
+    init(shared: [String]) { self.shared = shared }
+    static func colIndex(_ ref: String) -> Int { var n = 0; for c in ref.unicodeScalars where c.value >= 65 && c.value <= 90 { n = n * 26 + Int(c.value - 64) }; return n - 1 }
+    func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
+        if e == "row" { row = [] }
+        if e == "c" { t = a["t"] ?? ""; ref = a["r"] ?? ""; val = "" }
+        if e == "v" { inV = true }; if e == "t" { inT = true }
+    }
+    func parser(_ p: XMLParser, foundCharacters s: String) { if inV || inT { val += s } }
+    func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) {
+        if e == "v" { inV = false }; if e == "t" { inT = false }
+        if e == "c" {
+            let idx = SheetParser.colIndex(ref); while row.count < idx { row.append("") }
+            row.append(t == "s" ? (shared.indices.contains(Int(val) ?? -1) ? shared[Int(val)!] : "") : val)
+        }
+        if e == "row" { rows.append(row) }
+    }
+}

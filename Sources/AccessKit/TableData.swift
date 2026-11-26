@@ -1,0 +1,160 @@
+import Foundation
+
+public struct SortSpec: Equatable { public var field: String; public var ascending: Bool
+    public init(field: String, ascending: Bool = true) { self.field = field; self.ascending = ascending } }
+
+/// Record-level operations for a single table (datasheet / form binding).
+public final class TableData {
+    public let project: Project
+    public let table: String
+    public private(set) var def: TableDef
+    public var filter: String = ""        // SQL WHERE fragment (Filter By Selection / Advanced Filter)
+    public var sorts: [SortSpec] = []
+    public var search: String = ""
+
+    public init(project: Project, table: String) throws {
+        self.project = project; self.table = table; self.def = try project.loadTable(table)
+    }
+    public func reloadDef() throws { def = try project.loadTable(table) }
+
+    public var columns: [String] { def.fields.map { $0.name } }
+
+    private func whereClause() -> (String, [DBValue]) {
+        var parts: [String] = []; var params: [DBValue] = []
+        if !filter.trimmingCharacters(in: .whitespaces).isEmpty { parts.append("(\(filter))") }
+        if !search.isEmpty {
+            let like = def.fields.map { "CAST(\(quoteIdent($0.name)) AS TEXT) LIKE ?" }.joined(separator: " OR ")
+            parts.append("(\(like))"); params += def.fields.map { _ in .text("%\(search)%") }
+        }
+        return (parts.isEmpty ? "" : " WHERE " + parts.joined(separator: " AND "), params)
+    }
+
+    public func count() throws -> Int {
+        let (w, p) = whereClause()
+        return Int(try project.db.scalar("SELECT COUNT(*) FROM \(quoteIdent(table))\(w)", p).intValue ?? 0)
+    }
+
+    /// Returns rows as [rowid] + field values.
+    public func fetch(offset: Int = 0, limit: Int = 1000) throws -> (ids: [Int64], rows: [[DBValue]]) {
+        let (w, p) = whereClause()
+        var order = ""
+        if !sorts.isEmpty { order = " ORDER BY " + sorts.map { "\(quoteIdent($0.field)) \($0.ascending ? "ASC" : "DESC")" }.joined(separator: ", ") }
+        let cols = def.fields.map { quoteIdent($0.name) }.joined(separator: ", ")
+        let r = try project.db.query("SELECT rowid, \(cols) FROM \(quoteIdent(table))\(w)\(order) LIMIT \(limit) OFFSET \(offset)", p)
+        return (r.rows.map { $0[0].intValue ?? 0 }, r.rows.map { Array($0.dropFirst()) })
+    }
+
+    // MARK: validation
+    /// Convert user text to a DBValue appropriate for the field, or throw a friendly error.
+    public func coerce(_ text: String, for f: FieldDef) throws -> DBValue {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty {
+            if f.required && f.type != .autoNumber { throw DBError("Field '\(f.name)' cannot contain a Null value because the Required property is set to True.") }
+            return .null
+        }
+        switch f.type {
+        case .integer, .bigInteger, .autoNumber:
+            guard let v = Int64(t) else { throw DBError("The value '\(t)' isn't valid for field '\(f.name)' (whole number expected).") }
+            if f.type == .integer && (v < -2147483648 || v > 2147483647) { throw DBError("Value out of range for Integer in '\(f.name)'.") }
+            return .int(v)
+        case .decimal, .currency, .single, .double:
+            let cleaned = t.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
+            guard let v = Double(cleaned) else { throw DBError("The value '\(t)' isn't valid for field '\(f.name)' (number expected).") }
+            return .real(v)
+        case .boolean:
+            switch t.lowercased() {
+            case "yes", "true", "1", "-1", "on", "y": return .int(1)
+            case "no", "false", "0", "off", "n": return .int(0)
+            default: throw DBError("'\(f.name)' accepts Yes/No only.")
+            }
+        case .dateTime:
+            if DateParsing.parse(t) == nil { throw DBError("The value '\(t)' isn't a valid date/time for field '\(f.name)'.") }
+            return .text(DateParsing.parse(t)!)
+        case .shortText:
+            if t.count > f.maxLength && f.maxLength > 0 { throw DBError("Text too long for '\(f.name)' (max \(f.maxLength) characters).") }
+            return .text(text)
+        default: return .text(text)
+        }
+    }
+
+    private func friendly(_ e: Error, field: FieldDef? = nil) -> Error {
+        guard let d = e as? DBError else { return e }
+        let m = d.message
+        if m.contains("CHECK constraint") {
+            if let f = def.fields.first(where: { !$0.validationRule.isEmpty && m.contains($0.name) }) {
+                return DBError(f.validationText.isEmpty ? "Validation rule violated for field '\(f.name)': \(f.validationRule)" : f.validationText)
+            }
+            return DBError("A validation rule was violated. (\(m))")
+        }
+        if m.contains("FOREIGN KEY") { return DBError("You cannot add or change a record because a related record is required in another table (referential integrity).") }
+        if m.contains("UNIQUE constraint") { return DBError("The changes you requested to the table were not successful because they would create duplicate values in a unique/primary key field.") }
+        if m.contains("NOT NULL constraint") { return DBError("A required field cannot contain a Null value.") }
+        return e
+    }
+
+    // MARK: edits
+    @discardableResult
+    public func insert(_ values: [String: String]) throws -> Int64 {
+        var cols: [String] = [], params: [DBValue] = []
+        for f in def.fields where f.type != .calculated {
+            if let t = values[f.name] { cols.append(quoteIdent(f.name)); params.append(try coerce(t, for: f)) }
+            else if f.required && f.defaultValue.isEmpty && f.type != .autoNumber { throw DBError("Field '\(f.name)' cannot contain a Null value because the Required property is set to True.") }
+        }
+        let sql = cols.isEmpty ? "INSERT INTO \(quoteIdent(table)) DEFAULT VALUES"
+            : "INSERT INTO \(quoteIdent(table))(\(cols.joined(separator: ","))) VALUES(\(cols.map { _ in "?" }.joined(separator: ",")))"
+        do { try project.db.execute(sql, params.isEmpty ? [] : params); if params.isEmpty { /* no params path ok */ } }
+        catch { throw friendly(error) }
+        return project.db.lastInsertRowID
+    }
+
+    public func update(rowid: Int64, field: String, text: String) throws {
+        guard let f = def.fields.first(where: { $0.name == field }) else { throw DBError("Unknown field \(field)") }
+        guard f.type != .calculated else { throw DBError("'\(field)' is a calculated field and can't be edited.") }
+        let v = try coerce(text, for: f)
+        do { try project.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(field))=? WHERE rowid=?", [v, .int(rowid)]) }
+        catch { throw friendly(error) }
+    }
+
+    public func delete(rowids: [Int64]) throws {
+        do {
+            try project.db.transaction {
+                for id in rowids { try project.db.execute("DELETE FROM \(quoteIdent(table)) WHERE rowid=?", [.int(id)]) }
+            }
+        } catch { throw friendly(error) }
+    }
+
+    public func findReplace(find: String, replace: String, field: String?, matchCase: Bool = false) throws -> Int {
+        var n = 0
+        let targets = def.fields.filter { ($0.type == .shortText || $0.type == .longText || $0.type == .hyperlink) && (field == nil || $0.name == field) }
+        try project.db.transaction {
+            for f in targets {
+                let col = quoteIdent(f.name)
+                let cond = matchCase ? "instr(\(col), ?) > 0" : "instr(lower(\(col)), lower(?)) > 0"
+                let rows = try project.db.query("SELECT rowid, \(col) FROM \(quoteIdent(table)) WHERE \(cond)", [.text(find)]).rows
+                for r in rows {
+                    let old = r[1].description
+                    let new = matchCase ? old.replacingOccurrences(of: find, with: replace) : old.replacingOccurrences(of: find, with: replace, options: .caseInsensitive)
+                    try project.db.execute("UPDATE \(quoteIdent(table)) SET \(col)=? WHERE rowid=?", [.text(new), r[0]]); n += 1
+                }
+            }
+        }
+        return n
+    }
+}
+
+public enum DateParsing {
+    static let fmts = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd", "M/d/yyyy", "M/d/yyyy HH:mm", "MM/dd/yyyy", "d MMM yyyy", "MMM d, yyyy"]
+    public static func parse(_ s: String) -> String? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current
+        for fmt in fmts {
+            f.dateFormat = fmt
+            if let d = f.date(from: s) {
+                let hasTime = fmt.contains("HH")
+                let o = DateFormatter(); o.locale = f.locale; o.timeZone = .current
+                o.dateFormat = hasTime ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd"
+                return o.string(from: d)
+            }
+        }
+        return nil
+    }
+}

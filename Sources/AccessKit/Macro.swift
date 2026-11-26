@@ -1,0 +1,153 @@
+import Foundation
+
+public enum MacroActionType: String, Codable, CaseIterable {
+    case openForm = "OpenForm", closeForm = "CloseForm", openReport = "OpenReport", runQuery = "OpenQuery"
+    case setValue = "SetValue", messageBox = "MessageBox", applyFilter = "ApplyFilter", goToRecord = "GoToRecord"
+    case exportData = "ExportWithFormatting", importData = "ImportData", runSQL = "RunSQL", runScript = "RunScript"
+    case ifBlock = "If", loop = "Loop", onError = "OnError", comment = "Comment", setVariable = "SetLocalVar", stop = "StopMacro", runMacro = "RunMacro"
+    public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
+}
+
+public struct MacroStep: Codable, Equatable, Identifiable {
+    public var id = UUID()
+    public var action: MacroActionType
+    public var args: [String: String] = [:]     // e.g. form, filter, sql, condition, count, name, value
+    public var children: [MacroStep] = []       // If: then-branch / Loop: body / OnError: protected block
+    public var elseChildren: [MacroStep] = []   // If: else / OnError: handler
+    public init(_ action: MacroActionType, _ args: [String: String] = [:], children: [MacroStep] = [], else elseChildren: [MacroStep] = []) {
+        self.action = action; self.args = args; self.children = children; self.elseChildren = elseChildren
+    }
+    enum CodingKeys: String, CodingKey { case action, args, children, elseChildren }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        action = try c.decode(MacroActionType.self, forKey: .action)
+        args = try c.decodeIfPresent([String: String].self, forKey: .args) ?? [:]
+        children = try c.decodeIfPresent([MacroStep].self, forKey: .children) ?? []
+        elseChildren = try c.decodeIfPresent([MacroStep].self, forKey: .elseChildren) ?? []
+    }
+}
+
+public struct MacroDef: Codable, Equatable {
+    public var steps: [MacroStep] = []
+    public init(steps: [MacroStep] = []) { self.steps = steps }
+    public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
+    public static func from(json: String) -> MacroDef { (try? JSONDecoder().decode(MacroDef.self, from: Data(json.utf8))) ?? MacroDef() }
+}
+
+/// UI-facing hooks the macro engine calls. The app implements these; tests use a recording host.
+public protocol MacroHost: AnyObject {
+    func openForm(_ name: String, filter: String)
+    func closeForm(_ name: String)
+    func openReport(_ name: String, filter: String)
+    func openQuery(_ name: String)
+    func applyFilter(_ filter: String)
+    func goToRecord(_ which: String)             // First, Last, Next, Previous, New
+    func message(_ text: String, title: String)
+    func controlValue(_ name: String) -> String?
+    func setControlValue(_ name: String, _ value: String)
+    func runScript(_ name: String) throws
+}
+
+public final class MacroEngine {
+    public let project: Project
+    public weak var host: MacroHost?
+    public var variables: [String: String] = [:]
+    public private(set) var log: [String] = []
+    private var stopped = false
+    private var depth = 0
+    public init(project: Project, host: MacroHost? = nil) { self.project = project; self.host = host }
+
+    public func run(named name: String) throws {
+        guard let o = try project.object(.macro, name) else { throw DBError("Macro '\(name)' not found.") }
+        try run(MacroDef.from(json: o.definition))
+    }
+    public func run(_ m: MacroDef) throws { stopped = false; try exec(m.steps) }
+
+    /// Substitute [Name] with control values / variables; returns text.
+    func expand(_ s: String) -> String {
+        var out = "", i = s.startIndex
+        while i < s.endIndex {
+            if s[i] == "[", let e = s[i...].firstIndex(of: "]") {
+                let n = String(s[s.index(after: i)..<e])
+                out += variables[n] ?? host?.controlValue(n) ?? ""
+                i = s.index(after: e)
+            } else { out.append(s[i]); i = s.index(after: i) }
+        }
+        return out
+    }
+    func evalCondition(_ c: String) throws -> Bool {
+        // Substitute as bound text literals to avoid SQL injection through values.
+        var sql = "", params: [DBValue] = [], i = c.startIndex
+        while i < c.endIndex {
+            if c[i] == "[", let e = c[i...].firstIndex(of: "]") {
+                let n = String(c[c.index(after: i)..<e]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                sql += "?"; params.append(Double(v) != nil ? .real(Double(v)!) : .text(v)); i = c.index(after: e)
+            } else { sql.append(c[i]); i = c.index(after: i) }
+        }
+        return (try project.db.scalar("SELECT (\(sql)) IS NOT NULL AND (\(sql)) != 0", params + params).intValue ?? 0) != 0
+    }
+
+    private func exec(_ steps: [MacroStep]) throws {
+        for s in steps {
+            if stopped { return }
+            log.append(s.action.rawValue)
+            switch s.action {
+            case .comment: break
+            case .stop: stopped = true
+            case .openForm: host?.openForm(expand(s.args["form"] ?? ""), filter: expand(s.args["filter"] ?? ""))
+            case .closeForm: host?.closeForm(expand(s.args["form"] ?? ""))
+            case .openReport: host?.openReport(expand(s.args["report"] ?? ""), filter: expand(s.args["filter"] ?? ""))
+            case .runQuery: host?.openQuery(expand(s.args["query"] ?? ""))
+            case .applyFilter: host?.applyFilter(expand(s.args["filter"] ?? ""))
+            case .goToRecord: host?.goToRecord(s.args["record"] ?? "Next")
+            case .messageBox: host?.message(expand(s.args["message"] ?? ""), title: s.args["title"] ?? "Message")
+            case .setValue: host?.setControlValue(s.args["item"] ?? "", expand(s.args["expression"] ?? ""))
+            case .setVariable: variables[s.args["name"] ?? ""] = expand(s.args["value"] ?? "")
+            case .runSQL:
+                let sql = s.args["sql"] ?? ""
+                // [Param] -> bound value
+                var out = "", params: [DBValue] = [], i = sql.startIndex
+                while i < sql.endIndex {
+                    if sql[i] == "[", let e = sql[i...].firstIndex(of: "]") {
+                        let n = String(sql[sql.index(after: i)..<e]); let v = variables[n] ?? host?.controlValue(n) ?? ""
+                        out += "?"; params.append(.text(v)); i = sql.index(after: e)
+                    } else { out.append(sql[i]); i = sql.index(after: i) }
+                }
+                let r = try project.db.query(out, params)
+                if let t = s.args["into"], let v = r.rows.first?.first { variables[t] = v.description }
+            case .exportData:
+                guard let table = s.args["table"], let path = s.args["path"] else { throw DBError("ExportData needs table and path.") }
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                switch (s.args["format"] ?? "csv").lowercased() {
+                case "json": try ImportExport.exportJSON(project: project, table: table, to: url)
+                case "xlsx": try ImportExport.exportXLSX(project: project, table: table, to: url)
+                default: try ImportExport.exportDelimited(project: project, table: table, to: url)
+                }
+            case .importData:
+                guard let table = s.args["table"], let path = s.args["path"] else { throw DBError("ImportData needs table and path.") }
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                if url.pathExtension.lowercased() == "json" { _ = try ImportExport.importJSON(project: project, url: url, table: table) }
+                else { _ = try ImportExport.importDelimited(project: project, url: url, delimiter: url.pathExtension.lowercased() == "tsv" ? "\t" : ",", table: table, createTable: !((try? project.tableNames().contains(table)) ?? false)) }
+            case .runScript: try host?.runScript(s.args["script"] ?? "")
+            case .runMacro:
+                depth += 1; defer { depth -= 1 }
+                guard depth < 16 else { throw DBError("Macro nesting too deep.") }
+                guard let o = try project.object(.macro, s.args["macro"] ?? "") else { throw DBError("Macro '\(s.args["macro"] ?? "")' not found.") }
+                try exec(MacroDef.from(json: o.definition).steps)
+            case .ifBlock:
+                if try evalCondition(s.args["condition"] ?? "0") { try exec(s.children) } else { try exec(s.elseChildren) }
+            case .loop:
+                if let cond = s.args["while"], !cond.isEmpty {
+                    var guardN = 0
+                    while try evalCondition(cond), !stopped { try exec(s.children); guardN += 1; if guardN > 100_000 { throw DBError("Loop exceeded 100000 iterations.") } }
+                } else {
+                    let n = min(Int(expand(s.args["count"] ?? "1")) ?? 1, 100_000)
+                    for k in 0..<max(n, 0) { variables[s.args["var"] ?? "i"] = String(k + 1); try exec(s.children); if stopped { break } }
+                }
+            case .onError:
+                do { try exec(s.children) }
+                catch { variables["ErrorDescription"] = (error as? DBError)?.message ?? "\(error)"; try exec(s.elseChildren) }
+            }
+        }
+    }
+}
