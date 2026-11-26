@@ -100,37 +100,43 @@ struct QueryDocView: View {
         if q.type == .update { r.append("Update To:") }
         if q.type == .crosstab { r.append("Crosstab:") }
         if q.type != .update && q.type != .delete { r += ["Sort:", "Show:"] }
-        r += ["Criteria:", "or:", "or:"]
+        r += ["Criteria:", "or:", "", "", "", ""]
         return r
     }
 
     var designGrid: some View {
         ScrollView([.horizontal, .vertical]) {
             HStack(alignment: .top, spacing: 0) {
-                VStack(spacing: 0) { ForEach(Array(rowLabels.enumerated()), id: \.offset) { _, l in Text(l).font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(width: 70, height: 24, alignment: .trailing).padding(.trailing, 4).background(Theme.navBg).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } }
+                VStack(spacing: 0) { ForEach(Array(rowLabels.enumerated()), id: \.offset) { _, l in Text(l).font(.system(size: 11)).foregroundColor(Theme.groupLabel).frame(width: 70, height: 17, alignment: .trailing).padding(.trailing, 4).background(Theme.navBg).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } } }
                 ForEach($q.fields) { $f in
                     let i = q.fields.firstIndex { $0.id == f.id } ?? 0
                     VStack(spacing: 0) {
                         cell { TextField("", text: $f.field).textFieldStyle(.plain) }
-                        if showTableRow { cell { AccessPicker(selection: $f.table, options: [("(expression)", "")] + q.tables.map { ($0, $0) }) } }
-                        if q.useGrouping { cell { AccessPicker(selection: $f.aggregate, options: Aggregate.allCases.map { ($0.rawValue, $0) }) } }
+                        if showTableRow { cell { AccessPicker(selection: $f.table, options: [("(expression)", "")] + q.tables.map { ($0, $0) }, plain: true) } }
+                        if q.useGrouping { cell { AccessPicker(selection: $f.aggregate, options: Aggregate.allCases.map { ($0.rawValue, $0) }, plain: true) } }
                         if q.type == .update { cell { TextField("", text: $f.updateTo).textFieldStyle(.plain) } }
                         if q.type == .crosstab { cell { AccessPicker(selection: $f.crosstab, options: [("(not shown)", ""), ("Row Heading", "Row Heading"), ("Column Heading", "Column Heading"), ("Value", "Value")]) } }
                         if q.type != .update && q.type != .delete {
-                            cell { AccessPicker(selection: $f.sort, options: [("", ""), ("Ascending", "ASC"), ("Descending", "DESC")]) }
-                            cell { Image(systemName: f.show ? "checkmark.square" : "square").font(.system(size: 14)).foregroundColor(Theme.text).frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { f.show.toggle() } }
+                            cell { AccessPicker(selection: $f.sort, options: [("", ""), ("Ascending", "ASC"), ("Descending", "DESC")], plain: true) }
+                            cell { showBox(f.show).frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { f.show.toggle() } }
                         }
                         cell { TextField("", text: $f.criteria).textFieldStyle(.plain) }
                         cell { TextField("", text: Binding(get: { f.or.indices.contains(0) ? f.or[0] : "" }, set: { setOr(&f, 0, $0) })).textFieldStyle(.plain) }
-                        cell { TextField("", text: Binding(get: { f.or.indices.contains(1) ? f.or[1] : "" }, set: { setOr(&f, 1, $0) })).textFieldStyle(.plain) }
-                    }.frame(width: 150).background(selectedCol == f.id ? Theme.selectionBlue.opacity(0.4) : Color.clear)
+                        ForEach(1..<5, id: \.self) { k in cell { TextField("", text: Binding(get: { f.or.indices.contains(k) ? f.or[k] : "" }, set: { setOr(&f, k, $0) })).textFieldStyle(.plain) } }
+                    }.frame(width: 115).background(selectedCol == f.id ? Theme.selectionBlue.opacity(0.4) : Color.clear)
                     .overlay(alignment: .top) { Rectangle().fill(Color.clear).frame(height: 0) }
                     .accessContextMenu { [MenuEntry(title: "Remove Column", icon: "xmark", action: { q.fields.remove(at: i) }), MenuEntry(title: "Move Left", icon: "arrow.left", action: { if i > 0 { q.fields.swapAt(i, i - 1) } }),
                                           MenuEntry(title: "Move Right", icon: "arrow.right", action: { if i < q.fields.count - 1 { q.fields.swapAt(i, i + 1) } }), MenuEntry(title: "Alias…", action: { if let a = promptText("Column alias", initial: f.alias) { q.fields[i].alias = a } })] }
                     .onTapGesture { selectedCol = f.id }
                     Rectangle().fill(Theme.gridLine).frame(width: 1)
                 }
-                Color.clear.frame(width: 150, height: 24 * CGFloat(rowLabels.count)).contentShape(Rectangle()).onTapGesture(count: 2) { q.fields.append(QueryField(table: "", field: "")) }
+                // empty columns, as in Access: a Show box in each; click one to start a new column
+                ForEach(0..<max(1, 8 - q.fields.count), id: \.self) { _ in
+                    VStack(spacing: 0) {
+                        ForEach(Array(rowLabels.enumerated()), id: \.offset) { _, l in cell { if l == "Show:" { showBox(false).frame(maxWidth: .infinity) } else { Color.clear } } }
+                    }.frame(width: 115).contentShape(Rectangle()).onTapGesture { q.fields.append(QueryField(table: "", field: "")) }
+                    Rectangle().fill(Theme.gridLine).frame(width: 1)
+                }
             }.background(Color.white)
         }.background(Color.white).onDrop(of: [.plainText], isTargeted: nil) { prov in
             _ = prov.first?.loadObject(ofClass: NSString.self) { s, _ in
@@ -138,7 +144,11 @@ struct QueryDocView: View {
                 if p.count == 2 { DispatchQueue.main.async { addField(p[0], p[1]) } } }
             return true }
     }
-    func cell<C: View>(@ViewBuilder _ c: () -> C) -> some View { c().font(.system(size: 11)).padding(.horizontal, 3).frame(width: 150, height: 24, alignment: .leading).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } }
+    func cell<C: View>(@ViewBuilder _ c: () -> C) -> some View { c().font(.system(size: 11)).padding(.horizontal, 3).frame(width: 115, height: 17, alignment: .leading).overlay(alignment: .bottom) { Rectangle().fill(Theme.gridLine).frame(height: 1) } }
+    func showBox(_ on: Bool) -> some View {
+        ZStack { RoundedRectangle(cornerRadius: 2).fill(Color.white); RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.55), lineWidth: 1)
+            if on { Path { p in p.move(to: CGPoint(x: 2.5, y: 6)); p.addLine(to: CGPoint(x: 5, y: 8.5)); p.addLine(to: CGPoint(x: 9.5, y: 3)) }.stroke(Color(hex: 0x005FB8), lineWidth: 1.6) } }.frame(width: 12, height: 12)
+    }
     func setOr(_ f: inout QueryField, _ i: Int, _ v: String) { while f.or.count <= i { f.or.append("") }; f.or[i] = v }
 
     var addTablesPane: some View {

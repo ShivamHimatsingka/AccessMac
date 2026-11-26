@@ -174,13 +174,16 @@ struct AccessPicker<T: Hashable>: View {
     @Binding var selection: T
     let options: [(String, T)]
     var width: CGFloat? = nil
+    var plain = false          // grid-cell look: no border, arrow only while the pointer is over it
+    @State private var hover = false
     var body: some View {
         AccessMenuButton(entries: { options.map { o in var e = MenuEntry(title: o.0); e.checked = (o.1 == selection); e.action = { selection = o.1 }; return e } }, minWidth: width ?? 140) {
             HStack(spacing: 4) {
-                Text(options.first(where: { $0.1 == selection })?.0 ?? "").font(.system(size: 12)).foregroundColor(Theme.text).lineLimit(1)
+                Text(options.first(where: { $0.1 == selection })?.0 ?? "").font(.system(size: plain ? 11 : 12)).foregroundColor(Theme.text).lineLimit(1)
                 Spacer(minLength: 2)
-                AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel)
-            }.padding(.horizontal, 5).frame(height: 20).frame(maxWidth: width ?? .infinity).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+                if !plain || hover { AccessIcon(name: "chevron.down", size: 11, color: Theme.groupLabel) }
+            }.padding(.horizontal, plain ? 0 : 5).frame(height: plain ? 16 : 20).frame(maxWidth: width ?? .infinity).background(plain ? Color.clear : Color.white).overlay(plain ? nil : Rectangle().stroke(Color(white: 0.72), lineWidth: 1))
+            .onHover { hover = $0 }
         }.frame(width: width)
     }
 }
