@@ -187,6 +187,8 @@ struct FormDocView: View {
             }
             recordNavigator(rt)
         }
+        .onKeyPress(.pageDown) { rt.go(rt.idx + 1); return .handled }
+        .onKeyPress(.pageUp) { rt.go(rt.idx - 1); return .handled }
         .onDisappear { _ = rt.saveRecord(); rt.runEvent("OnClose") }
     }
     func contentHeight(_ d: FormDef) -> CGFloat { (d.controls.map { $0.y + $0.h }.max() ?? 40) + 8 }

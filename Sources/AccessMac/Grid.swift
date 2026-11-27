@@ -28,7 +28,8 @@ enum ValueFormat {
                 let o = DateFormatter(); o.dateStyle = f.format.lowercased() == "long date" ? .long : (f.format.lowercased() == "medium date" ? .medium : .short); return o.string(from: d)
             default: return s
             }
-        case .longText, .shortText, .hyperlink: return f.format == ">" ? v.description.uppercased() : (f.format == "<" ? v.description.lowercased() : v.description)
+        case .hyperlink: return Hyperlink.parse(v.description).display
+        case .longText, .shortText: return f.format == ">" ? v.description.uppercased() : (f.format == "<" ? v.description.lowercased() : v.description)
         case .blob, .attachment: if case .blob(let d) = v { return AttachmentCodec.describe(d) }; return v.description
         default: return v.description
         }
@@ -415,6 +416,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
                 let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") }
+            else if model.isLink(ci), !model.isNewRow(row), NSApp.currentEvent?.modifierFlags.contains(.command) == true, let u = Hyperlink.url(model.rawText(row, ci)) { NSWorkspace.shared.open(u) }
             else if model.editable, model.isAttachment(ci), !model.isNewRow(row), t.clickedRow == row, NSApp.currentEvent?.clickCount == 2 { attachFile(row, ci) }
             else if model.editable, let l = model.lookup(ci), l.limit || t.clickedRow == row, !l.options.isEmpty {       // Lookup field: choose from the list
                 let cur = model.rawText(row, ci)
@@ -471,6 +473,9 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             m += [MenuEntry(title: "Equals “\(v)”", icon: "equal", action: { [weak self] in self?.fEq() }), MenuEntry(title: "Does Not Equal “\(v)”", icon: "notequal", action: { [weak self] in self?.fNe() }),
                   MenuEntry(title: "Contains “\(v)”", icon: "text.magnifyingglass", action: { [weak self] in self?.fHas() }), .divider,
                   MenuEntry(title: "Sort A to Z", icon: "arrow.up", action: { [weak self] in self?.sAsc() }), MenuEntry(title: "Sort Z to A", icon: "arrow.down", action: { [weak self] in self?.sDesc() }), .divider]
+        }
+        if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]), model.isLink(ci), !model.isNewRow(row), let u = Hyperlink.url(model.rawText(row, ci)) {
+            m += [.divider, MenuEntry(title: "Open Hyperlink", icon: "link", action: { NSWorkspace.shared.open(u) }), MenuEntry(title: "Copy Hyperlink Address", icon: "doc.on.doc", action: { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }), .divider]
         }
         if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]), model.isAttachment(ci), !model.isNewRow(row) {
             m += [.divider, MenuEntry(title: "Attach File…", icon: "paperclip", enabled: model.editable, action: { [weak self] in self?.attachFile(row, ci) }),

@@ -1135,4 +1135,15 @@ final class AccessKitTests: XCTestCase {
         try td.updateBlob(rowid: 1, field: "File", data: nil); XCTAssertTrue(try p.db.scalar("SELECT File FROM T").isNull)
         XCTAssertThrowsError(try td.updateBlob(rowid: 1, field: "ID", data: blob))
     }
+
+    func testHyperlinkValues() {
+        XCTAssertEqual(Hyperlink.parse("Acme#https://acme.com/x#top#tip"), Hyperlink.Parts(display: "Acme", address: "https://acme.com/x", subAddress: "top", tip: "tip"))
+        XCTAssertEqual(Hyperlink.parse("Acme##").display, "Acme")
+        XCTAssertEqual(Hyperlink.parse("plain@x.org").display, "plain@x.org")
+        XCTAssertEqual(Hyperlink.url("ann@example.com")?.absoluteString, "mailto:ann@example.com")
+        XCTAssertEqual(Hyperlink.url("Site#www.example.com/a#")?.absoluteString, "https://www.example.com/a")
+        XCTAssertEqual(Hyperlink.url("https://example.com")?.scheme, "https")
+        XCTAssertEqual(Hyperlink.url("~/Documents/a.pdf")?.isFileURL, true)
+        XCTAssertNil(Hyperlink.url("")); XCTAssertNil(Hyperlink.url("just some words"))
+    }
 }
