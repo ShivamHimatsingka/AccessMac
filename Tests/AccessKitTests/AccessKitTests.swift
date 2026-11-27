@@ -1107,4 +1107,13 @@ final class AccessKitTests: XCTestCase {
         let lines = try ReportEngine.layout(project: p, report: r)
         XCTAssertEqual(lines.filter { $0.kind == .detail }.map { $0.cells }, [["1", "2"], ["2", "4"], ["3", "6"]])
     }
+
+    func testInsertFieldKeepsDataAndOrder() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accins-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "A", type: .shortText), FieldDef(name: "B", type: .integer)]))
+        try p.db.execute("INSERT INTO T(A,B) VALUES ('x',1),('y',2)")
+        var d = try p.loadTable("T"); d.fields.insert(FieldDef(name: "Field1", type: .shortText), at: 2); try p.alterTable("T", to: d)
+        XCTAssertEqual(try p.loadTable("T").fields.map(\.name), ["ID", "A", "Field1", "B"])
+        XCTAssertEqual(try p.db.query("SELECT A, B FROM T ORDER BY ID").rows.map { $0.map(\.description) }, [["x", "1"], ["y", "2"]])
+    }
 }

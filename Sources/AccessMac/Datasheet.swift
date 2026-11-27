@@ -113,7 +113,7 @@ struct DatasheetBody: View {
                                 c.onPasteRows = { rows in paste(rows) }
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                                 c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
-                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                               }, rowHeight: vm.rowHeight)
                 .id(vm.version)
     }
@@ -125,7 +125,7 @@ struct DatasheetBody: View {
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               hiddenColumns: Set(all.filter { !fz.contains($0) }), fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: false,
                               coordinatorHook: { c in vm.coord = c; vm.coordL = c; c.onResize = { vm.updateFrozenWidth() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
-                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordR; vm.coordR?.peer = c; c.linkScroll(); vm.coordR?.linkScroll(); vm.updateFrozenWidth() },
                               rowMarkers: true, rowHeight: vm.rowHeight, showVScroll: false, showHScroll: false)
                 .id(vm.version).frame(width: max(vm.frozenWidth, 60))
@@ -133,7 +133,7 @@ struct DatasheetBody: View {
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               hiddenColumns: fz, fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in vm.coordR = c; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
-                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordL; vm.coordL?.peer = c; c.linkScroll(); vm.coordL?.linkScroll() },
                               rowMarkers: false, rowHeight: vm.rowHeight)
                 .id(vm.version)
@@ -323,6 +323,13 @@ struct DatasheetBody: View {
         if t == .calculated { guard let e = promptText("Calculated Field", "SQL expression, e.g.  Quantity * 2 :", initial: ""), !e.isEmpty else { return }; nf.calculation = e }
         def.fields.append(nf)
         do { try app.project?.alterTable(vm.table, to: def); vm.reload() } catch { app.showError(error) }
+    }
+    /// Access's Insert Field: a new Short Text field placed before the selected one.
+    func insertField(at ci: Int) {
+        guard let p = app.project else { return }
+        var def = vm.model.td.def; var n = 1; while def.fields.contains(where: { $0.name.caseInsensitiveCompare("Field\(n)") == .orderedSame }) { n += 1 }
+        def.fields.insert(FieldDef(name: "Field\(n)", type: .shortText), at: max(0, min(ci, def.fields.count)))
+        do { try p.alterTable(vm.table, to: def); vm.reload(); vm.version += 1 } catch { app.showError(error) }
     }
     func deleteField() {
         let fields = vm.model.td.def.fields; guard fields.indices.contains(vm.selCol), fields.count > 1 else { app.info("A table needs at least one field."); return }

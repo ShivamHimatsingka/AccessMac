@@ -449,7 +449,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let hidden = t.tableColumns.filter { $0.isHidden && $0.identifier.rawValue.hasPrefix("c") }
         m.append(MenuEntry(title: "Unhide Fields…", icon: "eye", enabled: !hidden.isEmpty, action: { [weak self] in
             AccessMenuController.shared.show(hidden.map { h in MenuEntry(title: h.headerCell.stringValue, action: { h.isHidden = false; self?.table?.reloadData() }) } + [.divider, MenuEntry(title: "Unhide All", action: { hidden.forEach { $0.isHidden = false } })], topLeft: NSEvent.mouseLocation, minWidth: 170) }))
-        if model.editable { m += [.divider, MenuEntry(title: "Rename Field", icon: "pencil", action: { [weak self] in self?.onHeaderAction?("rename", ci) }), MenuEntry(title: "Delete Field", icon: "xmark", tint: Color(hex: 0xC0392B), action: { [weak self] in self?.onHeaderAction?("delete", ci) })] }
+        if model.editable { m += [.divider, MenuEntry(title: "Insert Field", icon: "plus", action: { [weak self] in self?.onHeaderAction?("insert", ci) }), MenuEntry(title: "Rename Field", icon: "pencil", action: { [weak self] in self?.onHeaderAction?("rename", ci) }), MenuEntry(title: "Delete Field", icon: "xmark", tint: Color(hex: 0xC0392B), action: { [weak self] in self?.onHeaderAction?("delete", ci) })] }
         AccessMenuController.shared.show(m, topLeft: NSEvent.mouseLocation, minWidth: 190)
     }
 
