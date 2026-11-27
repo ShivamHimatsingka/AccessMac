@@ -133,7 +133,7 @@ struct ModuleDocView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack { Image(systemName: "lock.shield").foregroundColor(.green)
-                Text("Sandboxed JavaScript. Declare capabilities in the header, e.g.  // @permissions read, write, ui  — you will be asked to approve each run.").font(.system(size: 11)).foregroundColor(.secondary); Spacer()
+                Text(VBA.looksLikeVBA(src) ? "Visual Basic (subset), sandboxed. Declare capabilities in the header, e.g.  ' @permissions read, write, ui  — you will be asked to approve each run." : "Sandboxed JavaScript. Declare capabilities in the header, e.g.  // @permissions read, write, ui  — you will be asked to approve each run.").font(.system(size: 11)).foregroundColor(.secondary); Spacer()
                 Button { run() } label: { Label("Run…", systemImage: "play.fill") } }.padding(6).background(Theme.ribbonBody)
             CodeEditor(text: $src, language: .javascript, completions: SQLToolsHelper.completions(project: app.project!))
             Divider()
