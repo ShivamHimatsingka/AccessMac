@@ -52,14 +52,33 @@ struct ReportDocView: View {
         let records = lines.filter { $0.kind == .detail }.count
         return ZStack(alignment: .topLeading) {
             Color.white
-            ForEach(def.controls.filter { $0.band == band }) { c in
+            ForEach(def.controls.indices.filter { def.controls[$0].band == band }, id: \.self) { i in
+                let c = def.controls[i]
                 let x = CGFloat(c.x) * scale + 12, y = CGFloat(c.y) * scale, w = CGFloat(c.w) * scale, ch = CGFloat(c.h) * scale
-                switch c.kind {
-                case "line": Path { p in p.move(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x + w, y: y + ch)) }.stroke(Color(hexString: c.color), lineWidth: 1)
-                case "rect": Rectangle().stroke(Color(hexString: c.color), lineWidth: 1).frame(width: w, height: ch).offset(x: x, y: y)
-                default: Text(ReportEngine.controlText(c, project: app.project!, page: 1, pages: 1, records: records)).font(.system(size: CGFloat(c.size) * scale * 0.85, weight: c.bold ? .bold : .regular)).foregroundColor(Color(hexString: c.color))
-                    .frame(width: w, alignment: c.align == "right" ? .trailing : (c.align == "center" ? .center : .leading)).offset(x: x, y: y)
+                let selected = selCtl == c.id
+                ZStack(alignment: .topLeading) {
+                    switch c.kind {
+                    case "line": Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: w, y: ch)) }.stroke(Color(hexString: c.color), lineWidth: 1).frame(width: max(w, 8), height: max(ch, 8), alignment: .topLeading)
+                    case "rect": Rectangle().stroke(Color(hexString: c.color), lineWidth: 1).frame(width: max(w, 8), height: max(ch, 8))
+                    default: Text(ReportEngine.controlText(c, project: app.project!, page: 1, pages: 1, records: records)).font(.system(size: CGFloat(c.size) * scale * 0.85, weight: c.bold ? .bold : .regular)).foregroundColor(Color(hexString: c.color))
+                        .frame(width: max(w, 8), height: max(ch, 8), alignment: c.align == "right" ? .topTrailing : (c.align == "center" ? .top : .topLeading))
+                    }
+                    if selected { Rectangle().stroke(Theme.accent, style: StrokeStyle(lineWidth: 1, dash: [3, 2])).frame(width: max(w, 8), height: max(ch, 8))
+                        Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: max(w, 8) - 4, y: max(ch, 8) - 4)
+                            .gesture(DragGesture(minimumDistance: 1).onChanged { v in
+                                if ctlStart[c.id] == nil { ctlStart[c.id] = (c.w, c.h) }
+                                let st = ctlStart[c.id]!; def.controls[i].w = max(8, (st.0 + Double(v.translation.width / scale)).rounded()); def.controls[i].h = max(c.kind == "line" ? 0 : 8, (st.1 + Double(v.translation.height / scale)).rounded())
+                            }.onEnded { _ in ctlStart[c.id] = nil }) }
                 }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 2).onChanged { v in
+                    selCtl = c.id
+                    if ctlStart[c.id] == nil { ctlStart[c.id] = (c.x, c.y) }
+                    let st = ctlStart[c.id]!; def.controls[i].x = max(0, (st.0 + Double(v.translation.width / scale)).rounded()); def.controls[i].y = max(0, (st.1 + Double(v.translation.height / scale)).rounded())
+                }.onEnded { _ in ctlStart[c.id] = nil })
+                .onTapGesture { selCtl = c.id }
+                .contextMenu { Button("Delete Control") { def.controls.remove(at: i); selCtl = nil } }
+                .offset(x: x, y: y)
             }
         }.frame(width: width, height: max(h, 1), alignment: .topLeading).clipped()
     }
@@ -103,6 +122,8 @@ struct ReportDocView: View {
     // band schematic like Access's report Design view
     // MARK: interactive band designer (Report Design view)
     @State private var resizeStart: [UUID: Double] = [:]
+    @State private var selCtl: UUID?
+    @State private var ctlStart: [UUID: (Double, Double)] = [:]
     static let orange = Color(hex: 0xF59E36)
 
     func bandBar(_ name: String, width: CGFloat) -> some View {

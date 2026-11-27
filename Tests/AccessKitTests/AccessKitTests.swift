@@ -1069,6 +1069,11 @@ final class AccessKitTests: XCTestCase {
         f.events["BeforeUpdate"] = "macro:Block"
         try p.saveObject(.form, name: "Rules Form", definition: f.json())
         p.startupForm = "Rules Form"
+        var fr = ReportDef.generate(for: try p.loadTable("Products")); fr.title = "Free Report"
+        var l1 = ReportControl(kind: "label", band: "header", text: "CONFIDENTIAL"); l1.x = 30; l1.y = 4; l1.bold = true; l1.color = "#C00000"; l1.w = 160
+        var ln = ReportControl(kind: "line", band: "header"); ln.x = 0; ln.y = 26; ln.w = 400; ln.h = 0
+        var ft = ReportControl(kind: "text", band: "footer", text: "=\"Printed page \" & [Page] & \" of \" & [Pages]"); ft.x = 0; ft.y = 2; ft.w = 220
+        fr.controls = [l1, ln, ft]; try p.saveObject(.report, name: "Free Report", definition: fr.json())
         let csv = url.deletingLastPathComponent().appendingPathComponent("people.csv"); try "Name,City\nAnn,Oslo\nBob,Lima\n".write(to: csv, atomically: true, encoding: .utf8)
         try LinkedTables.link(project: p, url: csv, kind: "csv", table: "People")
         var dr = DatasheetRule(field: "UnitPrice", expression: "[UnitPrice] > 50"); dr.backColor = "#C00000"; dr.foreColor = "#FFFFFF"; dr.bold = true

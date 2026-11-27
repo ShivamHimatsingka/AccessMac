@@ -101,3 +101,6 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 ## Round 5
 * **Query ▸ Parameters** dialog (declared types Text/Number/Date-Time/Yes-No; prompted values are validated and dates understood); **hyperlink** fields (`display#address#` format, ⌘-click or context menu opens http/mailto/file links); form **PageUp/PageDown** record navigation.
 * Hand-verified: Query Parameters sheet.
+
+## Round 6
+* Free-form report controls can be **dragged, resized (corner handle) and deleted (context menu)** directly in the report's Layout view; hand-verified by dragging a label.
