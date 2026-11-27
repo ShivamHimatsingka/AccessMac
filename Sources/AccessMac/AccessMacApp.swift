@@ -58,6 +58,10 @@ struct AccessMacApp: App {
                 Button("Design View") { state.command("view.design") }.keyboardShortcut("e", modifiers: [.command])
                 Button("Datasheet View") { state.command("view.datasheet") }.keyboardShortcut("d", modifiers: [.command, .option])
             }
+            CommandGroup(replacing: .printItem) {
+                Button("Print…") { state.printActive(preview: false) }.keyboardShortcut("p")
+                Button("Print Preview") { state.printActive(preview: true) }.keyboardShortcut("p", modifiers: [.command, .shift])
+            }
             CommandGroup(after: .appSettings) { Button("Settings…") { state.sheet = .prefs }.keyboardShortcut(",") }
         }
     }

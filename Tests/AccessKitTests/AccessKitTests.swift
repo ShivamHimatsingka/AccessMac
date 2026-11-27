@@ -1097,4 +1097,14 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(hits[1], [false, false]); XCTAssertEqual(hits[2], [true, true]); XCTAssertEqual(hits[3], [true, false])
         try p.setDatasheetRules("T", []); XCTAssertTrue(p.datasheetRules("T").isEmpty)
     }
+
+    func testReportOverTempViewForQueryPrinting() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpr-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "V", type: .integer)]))
+        try p.db.execute("INSERT INTO S(V) VALUES (1),(2),(3)")
+        try p.db.execute("CREATE TEMP VIEW \"_print_q\" AS SELECT V, V*2 AS Twice FROM S")
+        var r = ReportDef(); r.recordSource = "_print_q"; r.columns = [ReportColumn(field: "V", header: "V"), ReportColumn(field: "Twice", header: "Twice")]
+        let lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertEqual(lines.filter { $0.kind == .detail }.map { $0.cells }, [["1", "2"], ["2", "4"], ["3", "6"]])
+    }
 }

@@ -320,6 +320,13 @@ extension AppState {
             let p = a[i + 1].split(separator: ",", maxSplits: 2).map(String.init)
             if p.count == 3, let r = Int(p[0]), let c = Int(p[1]) { DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { GridCoordinator.last?.pickLookup(row: r, col: c, value: p[2]) } }
         }
+        if let i = a.firstIndex(of: "--print-pdf"), a.indices.contains(i + 1) {      // automation: write what File ▸ Print would print to a PDF, then quit
+            let dest = URL(fileURLWithPath: a[i + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                if let r = try? self.printablePDF() { try? FileManager.default.removeItem(at: dest); try? FileManager.default.copyItem(at: r.0, to: dest) }
+                exit(0)
+            }
+        }
         if a.contains("--backstage") { showBackstage = true }
         defer { if let t = ProcessInfo.processInfo.environment["ACCESSMAC_RIBBON"] { ribbonTab = t } }
         if let i = a.firstIndex(of: "--autoform"), a.indices.contains(i + 1) { createFormForTable(a[i + 1]) }

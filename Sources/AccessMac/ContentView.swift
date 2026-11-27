@@ -233,7 +233,12 @@ struct Backstage: View {
                             HStack(spacing: 12) { Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
                             Text("Databases are Microsoft Access files (.accdb / .mdb); a backup is simply another Access file.").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
                         case "print":
-                            Text("Open a report and use Print on the Report Design ribbon, or export it as PDF.").font(.system(size: 13)).foregroundColor(Theme.text)
+                            Text("Prints the object that is open: a report as designed; a table, query or form as a columnar report of its records.").font(.system(size: 13)).foregroundColor(Theme.text)
+                            HStack(spacing: 12) {
+                                Button("Print…") { app.showBackstage = false; DispatchQueue.main.async { app.printActive(preview: false) } }
+                                Button("Print Preview") { app.showBackstage = false; DispatchQueue.main.async { app.printActive(preview: true) } }
+                            }.disabled(app.activeDoc == nil)
+                            if app.activeDoc == nil { Text("Open an object first.").font(.system(size: 12)).foregroundColor(Theme.groupLabel) }
                         default: EmptyView()
                         }
                     }.padding(.horizontal, 44).padding(.bottom, 30)
