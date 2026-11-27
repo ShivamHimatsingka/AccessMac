@@ -97,3 +97,7 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 ## Round 4
 * **File ▸ Print / Print Preview** (⌘P / ⇧⌘P) for tables, queries (via a temp view), forms and reports; Backstage Print page.
 * **Insert Field** in the datasheet column menu; **Attachment fields** (Attach File…, Save Attachment As…, Remove; double-click to attach; stored as name + bytes in the Access file and round-tripped).
+
+## Round 5
+* **Query ▸ Parameters** dialog (declared types Text/Number/Date-Time/Yes-No; prompted values are validated and dates understood); **hyperlink** fields (`display#address#` format, ⌘-click or context menu opens http/mailto/file links); form **PageUp/PageDown** record navigation.
+* Hand-verified: Query Parameters sheet.
