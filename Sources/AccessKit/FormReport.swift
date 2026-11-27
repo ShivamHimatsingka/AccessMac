@@ -138,12 +138,13 @@ public struct ReportColumn: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var header: String; public var width: Double = 100
     public var align = "left"; public var aggregate = ""   // "", sum, avg, count, min, max
     public var format = ""                                   // "currency", "number", ""
-    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format }
+    public var runningSum = ""                               // "", "group" (restarts in each group) or "all": detail rows show the cumulative total
+    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format, runningSum }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
         header = try c.decodeIfPresent(String.self, forKey: .header) ?? field; width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 100
-        align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; aggregate = try c.decodeIfPresent(String.self, forKey: .aggregate) ?? ""; format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
+        align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; aggregate = try c.decodeIfPresent(String.self, forKey: .aggregate) ?? ""; runningSum = try c.decodeIfPresent(String.self, forKey: .runningSum) ?? ""; format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
     }
     public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
         self.field = field; self.header = header ?? field; self.width = width; self.align = align; self.aggregate = aggregate; self.format = format }
@@ -281,12 +282,18 @@ public enum ReportEngine {
             var f = totals(rows); if report.hideDetails, !hasAgg { f = report.columns.indices.map { $0 == 0 ? "\(rows.count) records" : "" } }
             lines.append(Line(kind: .groupFooter, cells: f, colors: [], level: level))
         }
+        var runAll: [Int: Double] = [:], runGroup: [Int: Double] = [:]
         func details(_ rows: [[DBValue]], level: Int) {
             for row in (report.hideDetails ? [] : rows) {
                 var colors: [String?] = []
-                let cells = report.columns.map { c -> String in
+                let cells = report.columns.enumerated().map { (ci, c) -> String in
                     let i = idx(c.field); let v = i.map { row[$0] } ?? .null
                     colors.append(report.conditional.first { $0.field == c.field && $0.matches(v) }?.color)
+                    if !c.runningSum.isEmpty, let d = v.doubleValue {       // running sum: show the cumulative total
+                        func shown(_ t: Double) -> DBValue { if case .int = v { return .int(Int64(t)) }; return .real(t) }     // integers stay integers
+                        if c.runningSum == "all" { runAll[ci, default: 0] += d; return fmt(shown(runAll[ci]!), c) }
+                        runGroup[ci, default: 0] += d; return fmt(shown(runGroup[ci]!), c)
+                    }
                     return fmt(v, c) }
                 lines.append(Line(kind: .detail, cells: cells, colors: colors, level: level))
             }
@@ -295,6 +302,7 @@ public enum ReportEngine {
         else {
             for (gi, g) in split(r.rows, field: report.groupBy, interval: report.groupInterval).enumerated() {
                 if gi > 0, report.pageBreakAfterGroup { lines.append(Line(kind: .pageBreak, cells: [], colors: [])) }
+                runGroup = [:]
                 lines.append(Line(kind: .groupHeader, cells: ["\(report.groupBy): \(g.key)"], colors: [], level: 0))
                 if !report.groupBy2.isEmpty, idx(report.groupBy2) != nil {
                     for g2 in split(g.rows, field: report.groupBy2, interval: "") {

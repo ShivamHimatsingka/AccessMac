@@ -214,6 +214,7 @@ struct ReportDocView: View {
                     HStack(spacing: 4) { TextField("Header", text: $c.header).textFieldStyle(.roundedBorder); TextField("W", value: $c.width, formatter: NumberFormatter()).textFieldStyle(.roundedBorder).frame(width: 46) }
                     HStack(spacing: 4) { AccessPicker(selection: $c.align, options: [("Left", "left"), ("Center", "center"), ("Right", "right")], width: 80)
                         AccessPicker(selection: $c.aggregate, options: [("No total", "")] + ["sum", "avg", "count", "min", "max"].map { ($0, $0) })
+                        AccessPicker(selection: $c.runningSum, options: [("No running sum", ""), ("Running sum over group", "group"), ("Running sum over all", "all")])
                         AccessPicker(selection: $c.format, options: [("General", ""), ("Currency", "currency")], width: 90) }
                 }.padding(5).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
             }

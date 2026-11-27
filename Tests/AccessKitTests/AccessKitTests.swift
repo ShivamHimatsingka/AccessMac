@@ -1068,4 +1068,16 @@ final class AccessKitTests: XCTestCase {
         try p.saveObject(.module, name: "Hello", definition: "' @permissions read, ui\nOption Explicit\nSub Main()\n    Dim rs As Object\n    Set rs = CurrentDb.OpenRecordset(\"SELECT COUNT(*) AS n FROM Products\")\n    MsgBox \"Products: \" & rs!n\nEnd Sub\n")
         try doc.save(); try doc.close()
     }
+
+    func testReportRunningSum() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrs-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "G", type: .shortText), FieldDef(name: "V", type: .integer)]))
+        try p.db.execute("INSERT INTO S(G,V) VALUES ('a',1),('a',2),('b',10),('b',20)")
+        var r = ReportDef(); r.recordSource = "S"; r.groupBy = "G"
+        var all = ReportColumn(field: "V", header: "All"); all.runningSum = "all"; var grp = ReportColumn(field: "V", header: "Grp"); grp.runningSum = "group"
+        r.columns = [ReportColumn(field: "G", header: "G"), all, grp]
+        let d = try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }
+        XCTAssertEqual(d.map { $0.cells[1] }, ["1", "3", "13", "33"]); XCTAssertEqual(d.map { $0.cells[2] }, ["1", "3", "10", "30"])
+        XCTAssertEqual(ReportDef.from(json: #"{"columns":[{"field":"V"}]}"#).columns.first?.runningSum, "")
+    }
 }
