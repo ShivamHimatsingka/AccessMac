@@ -1042,4 +1042,13 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).controls.count, 0)
         XCTAssertEqual(try ReportEngine.renderPDF(project: p, report: r, to: FileManager.default.temporaryDirectory.appendingPathComponent("fc-\(UUID().uuidString).pdf")), 1)
     }
+
+    func testDatabasePasswordLock() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpw-\(UUID().uuidString).sqlite"))
+        XCTAssertFalse(p.hasPassword); XCTAssertTrue(p.verifyPassword("anything"))
+        try p.setPassword("s3cret")
+        XCTAssertTrue(p.hasPassword); XCTAssertTrue(p.verifyPassword("s3cret")); XCTAssertFalse(p.verifyPassword("S3cret")); XCTAssertFalse(p.verifyPassword(""))
+        XCTAssertFalse(try p.db.scalar("SELECT json FROM _mx_layout WHERE key='security:password'").description.contains("s3cret"))     // only a salted hash is stored
+        try p.setPassword(nil); XCTAssertFalse(p.hasPassword)
+    }
 }

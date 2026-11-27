@@ -10,7 +10,23 @@ func promptText(_ title: String, _ message: String = "", initial: String = "") -
     return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
 }
 
+func promptSecret(_ title: String, _ message: String = "") -> String? {
+    let a = AccessAlert(); a.messageText = title; a.informativeText = message
+    let f = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); a.accessoryView = f
+    a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+    return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
+}
+
 extension AppState {
+    /// Asks for the database password (3 tries). Returns false when the user cancels or fails.
+    func unlockIfNeeded(_ p: Project, name: String) -> Bool {
+        guard p.hasPassword else { return true }
+        for attempt in 0..<3 {
+            guard let pw = promptSecret("Password Required", attempt == 0 ? "Enter the password for \(name)." : "Incorrect password. Try again.") else { return false }
+            if p.verifyPassword(pw) { return true }
+        }
+        return false
+    }
     func undo() { if let u = activeController?.undo { u() } else { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } }
     func redo() { if let r = activeController?.redo { r() } else { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } }
     func saveActive() { activeController?.save?(); activeController?.dirty = false; if saveDocumentNow() { statusText = "Saved" } }
@@ -76,6 +92,19 @@ extension AppState {
             guard let d = document else { return }
             runTool("Compact & Repair") { p in try DatabaseTools(project: p).compactAndOptimize(); try d.save(force: true)
                 return "The database was compacted and rewritten to \(d.url.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: DatabaseTools(project: p).fileSize(), countStyle: .file)))." }
+        case "tools.password":
+            guard let p = project else { break }
+            let note = "This password is enforced by this app only. The .accdb file is NOT encrypted: other programs, including Microsoft Access, can still open it without the password."
+            if p.hasPassword {
+                guard let cur = promptSecret("Change or Remove Password", "Enter the current password."), p.verifyPassword(cur) else { info("That password is not correct."); break }
+                guard let new = promptSecret("New Password", "Enter a new password, or leave blank to remove the password.\n\n" + note) else { break }
+                if new.isEmpty { try? p.setPassword(nil); info("The database password was removed.", title: "Database Password") }
+                else if let again = promptSecret("Confirm Password", "Enter the new password again."), again == new { try? p.setPassword(new); info("Password changed.", title: "Database Password") } else { info("The passwords did not match.") }
+            } else {
+                guard let new = promptSecret("Set Database Password", note), !new.isEmpty else { break }
+                if let again = promptSecret("Confirm Password", "Enter the password again."), again == new { try? p.setPassword(new); info("Password set. It will be requested the next time this app opens the database.", title: "Database Password") } else { info("The passwords did not match.") }
+            }
+            saveActive()
         case "tools.startup":
             guard let p = project else { break }
             let forms = ((try? p.objects(.form)) ?? []).map(\.name)

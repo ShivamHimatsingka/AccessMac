@@ -152,7 +152,7 @@ struct RibbonView: View {
             ]
         case "Database Tools":
             return [
-                RGroup(title: "Tools", cols: [.large(RItem("tools.compact", "Compact and Repair Database", "arrow.triangle.2.circlepath")), .smalls([RItem("tools.startup", "Startup Options", "gearshape")])]),
+                RGroup(title: "Tools", cols: [.large(RItem("tools.compact", "Compact and Repair Database", "arrow.triangle.2.circlepath")), .smalls([RItem("tools.startup", "Startup Options", "gearshape"), RItem("tools.password", "Encrypt with Password…", "key")])]),
                 RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
                 RGroup(title: "Analyze", cols: [.smalls([RItem("tools.documenter", "Database Documenter", "doc.text"), RItem("tools.planner", "Analyze Performance", "speedometer"), RItem("tools.stats", "Database Statistics", "chart.bar")])]),
                 RGroup(title: "Maintain", cols: [.smalls([RItem("tools.integrity", "Integrity Check", "checkmark.shield"), RItem("tools.indexes", "Indexes", "list.number"), RItem("tools.duplicates", "Find Duplicates", "square.on.square")]),

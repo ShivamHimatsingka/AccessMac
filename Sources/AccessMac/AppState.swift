@@ -123,6 +123,7 @@ final class AppState: ObservableObject, MacroHost {
     }
 
     func attach(_ doc: AccessDocument) {
+        if !unlockIfNeeded(doc.project, name: doc.url.lastPathComponent) { try? doc.close(); statusText = "The database was not opened."; return }
         tabs = []; activeTab = nil; controllers = [:]
         document = doc; project = doc.project; showBackstage = false; statusText = "Opened \(doc.url.lastPathComponent)"
         recent.removeAll { $0 == doc.url }; recent.insert(doc.url, at: 0); recent = Array(recent.prefix(10)); saveRecent(); navVersion += 1
