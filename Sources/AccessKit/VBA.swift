@@ -1,0 +1,382 @@
+import Foundation
+
+/// A practical subset of VBA, translated to JavaScript and run by `ScriptEngine` (same sandbox and permissions as JavaScript modules).
+///
+/// Supported: Sub/Function (Public/Private, ByVal/ByRef/Optional), Dim/Const/ReDim, Set, If/ElseIf/Else (block and single-line), For/Next (Step),
+/// For Each, Do/Loop (While/Until either end), While/Wend, Select Case (values, lists, `To` ranges, `Is` comparisons), With, Exit Sub/Function/For/Do,
+/// Call, `On Error Resume Next`, `&`, And/Or/Not/Mod/^, Like, `rs!Field`, MsgBox, Debug.Print, DoCmd.*, CurrentDb.Execute / OpenRecordset
+/// (EOF, MoveNext, Fields), Nz/IIf/Left/Right/Mid/InStr/Format/DateAdd/DLookup… Not supported: classes, GoTo/labels, API declares, ADO, forms' object model.
+public enum VBA {
+    public struct Result { public var js: String; public var entry: String? }
+
+    public static func looksLikeVBA(_ src: String) -> Bool {
+        let lines = src.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
+        if let first = lines.first(where: { !$0.hasPrefix("'") && !$0.hasPrefix("//") }) { if first.hasPrefix("/*") || first.hasPrefix("var ") || first.hasPrefix("let ") || first.hasPrefix("const ") || first.hasPrefix("db.") || first.hasPrefix("console.") { return false } }
+        return lines.contains { l in let u = l.lowercased(); return u.hasPrefix("end sub") || u.hasPrefix("end function") || u.hasPrefix("option explicit") || u.hasPrefix("dim ") || u.hasPrefix("attribute vb_") }
+    }
+
+    // MARK: runtime (JavaScript prelude)
+    public static let runtime = #"""
+    var vbCrLf="\r\n",vbNewLine="\n",vbTab="\t",vbCr="\r",vbLf="\n",vbOKOnly=0,vbOKCancel=1,vbYesNo=4,vbYes=6,vbNo=7,vbOK=1,vbCancel=2,vbCritical=16,vbQuestion=32,vbExclamation=48,vbInformation=64,vbNullString="";
+    function MsgBox(p,b,t){ app.message(String(p)); return 1; }
+    var Debug={Print:function(){ console.log(Array.prototype.slice.call(arguments).join(" ")); }};
+    function Nz(v,d){ return (v===null||v===undefined)?(d===undefined?"":d):v; }
+    function IIf(c,a,b){ return c?a:b; }
+    function IsNull(v){ return v===null||v===undefined; }
+    function IsNumeric(v){ return v!==null&&v!==""&&!isNaN(Number(v)); }
+    function Len(s){ return String(Nz(s,"")).length; }
+    function Left(s,n){ return String(s).substring(0,n); }
+    function Right(s,n){ s=String(s); return n>=s.length?s:s.substring(s.length-n); }
+    function Mid(s,st,n){ s=String(s); return n===undefined?s.substring(st-1):s.substring(st-1,st-1+n); }
+    function UCase(s){ return String(s).toUpperCase(); }
+    function LCase(s){ return String(s).toLowerCase(); }
+    function Trim(s){ return String(s).trim(); }
+    function LTrim(s){ return String(s).replace(/^\s+/,""); }
+    function RTrim(s){ return String(s).replace(/\s+$/,""); }
+    function InStr(a,b,c){ if(typeof a==="number"){ return String(b).toLowerCase().indexOf(String(c).toLowerCase(),a-1)+1; } return String(a).toLowerCase().indexOf(String(b).toLowerCase())+1; }
+    function Replace(s,f,r){ return String(s).split(f).join(r); }
+    function Space(n){ return new Array(n+1).join(" "); }
+    function StrReverse(s){ return String(s).split("").reverse().join(""); }
+    function Chr(n){ return String.fromCharCode(n); }
+    function Asc(s){ return String(s).charCodeAt(0); }
+    function CStr(v){ return v===null||v===undefined?"":String(v); }
+    function CInt(v){ var x=Number(v),f=Math.floor(x),d=x-f; return d===0.5?(f%2===0?f:f+1):Math.round(x); }
+    function CLng(v){ return CInt(v); }
+    function CDbl(v){ return Number(v); }
+    function CBool(v){ return !!v&&v!=="0"&&String(v).toLowerCase()!=="false"; }
+    function Val(v){ var m=String(v).trim().match(/^[-+]?\d*\.?\d+(e[-+]?\d+)?/i); return m?Number(m[0]):0; }
+    function Int(v){ return Math.floor(Number(v)); }
+    function Fix(v){ return Math.trunc(Number(v)); }
+    function Abs(v){ return Math.abs(v); }
+    function Sqr(v){ return Math.sqrt(v); }
+    function Sgn(v){ return v>0?1:(v<0?-1:0); }
+    function Round(v,n){ var m=Math.pow(10,n||0); return Math.round(v*m)/m; }
+    function Rnd(){ return Math.random(); }
+    function _q(sql,p){ var r=db.query(sql,p||[]); return r&&r.length?r[0].v:null; }
+    function Format(v,f){ return _q("SELECT Format(?,?) AS v",[v,f]); }
+    function Now(){ return _q("SELECT Now() AS v"); }
+    function Date_(){ return _q("SELECT date('now','localtime') AS v"); }
+    function Year(d){ return _q("SELECT Year(?) AS v",[d]); }
+    function Month(d){ return _q("SELECT Month(?) AS v",[d]); }
+    function Day(d){ return _q("SELECT Day(?) AS v",[d]); }
+    function DateAdd(i,n,d){ return _q("SELECT DateAdd(?,?,?) AS v",[i,n,d]); }
+    function DateDiff(i,a,b){ return _q("SELECT DateDiff(?,?,?) AS v",[i,a,b]); }
+    function DLookup(e,d,c){ return _q("SELECT DLookup(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function DCount(e,d,c){ return _q("SELECT DCount(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function DSum(e,d,c){ return _q("SELECT DSum(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function DAvg(e,d,c){ return _q("SELECT DAvg(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function DMax(e,d,c){ return _q("SELECT DMax(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function DMin(e,d,c){ return _q("SELECT DMin(?,?,?) AS v",[e,d,c===undefined?"":c]); }
+    function VBA_like(s,p){ var re="^"+String(p).replace(/[.+^${}()|\\]/g,"\\$&").replace(/\*/g,".*").replace(/\?/g,".").replace(/#/g,"\\d")+"$"; return new RegExp(re,"i").test(String(s)); }
+    function VBA_row(r){ var o={}; for(var k in r){ o[k]=r[k]; } Object.defineProperty(o,"F",{value:function(n){ for(var k in this){ if(k.toLowerCase()===String(n).toLowerCase()) return this[k]; } return null; }}); return o; }
+    function VBA_iter(c){ return Array.isArray(c)?c:(c&&c.rows?c.rows.map(VBA_row):[]); }
+    function VBA_in(v,list){ for(var i=0;i<list.length;i++){ if(list[i]===v||list[i]==v) return true; } return false; }
+    function Recordset_(rows){ this.rows=rows; this.i=0; }
+    Object.defineProperty(Recordset_.prototype,"EOF",{get:function(){ return this.i>=this.rows.length; }});
+    Object.defineProperty(Recordset_.prototype,"BOF",{get:function(){ return this.rows.length===0||this.i<0; }});
+    Object.defineProperty(Recordset_.prototype,"RecordCount",{get:function(){ return this.rows.length; }});
+    Recordset_.prototype.MoveNext=function(){ this.i++; };
+    Recordset_.prototype.MovePrevious=function(){ this.i--; };
+    Recordset_.prototype.MoveFirst=function(){ this.i=0; };
+    Recordset_.prototype.MoveLast=function(){ this.i=Math.max(this.rows.length-1,0); };
+    Recordset_.prototype.Close=function(){};
+    Recordset_.prototype.F=function(n){ var r=this.rows[this.i]; if(!r) return null; if(n in r) return r[n]; for(var k in r){ if(k.toLowerCase()===String(n).toLowerCase()) return r[k]; } return null; };
+    Recordset_.prototype.Fields=function(n){ var self=this; return {get Value(){ return self.F(n); }}; };
+    var CurrentDb={Execute:function(sql){ return db.execute(sql); }, OpenRecordset:function(sql){ return new Recordset_(db.query(sql)); }};
+    function CurrentDb_(){ return CurrentDb; }
+    var DoCmd={OpenForm:function(n){ app.openForm(String(n)); },OpenReport:function(n){ app.openReport(String(n)); },OpenTable:function(n){ app.openTable(String(n)); },
+      RunSQL:function(sql){ db.execute(String(sql)); },Close:function(t,n){ app.closeWindow(t===undefined?"":String(t),n===undefined?"":String(n)); },
+      Quit:function(){ app.quit(); },Beep:function(){ app.beep(); },Requery:function(){ app.requery(); },RunCommand:function(c){ app.runCommand(String(c)); },
+      GoToRecord:function(){},SetWarnings:function(){}};
+    """#
+
+    // MARK: transpiler
+    static let builtins = ["MsgBox", "Debug", "Nz", "IIf", "IsNull", "IsNumeric", "Len", "Left", "Right", "Mid", "UCase", "LCase", "Trim", "LTrim", "RTrim", "InStr", "Replace", "Space", "StrReverse", "Chr", "Asc", "CStr", "CInt", "CLng", "CDbl", "CBool", "Val", "Int", "Fix", "Abs", "Sqr", "Sgn", "Round", "Rnd", "Format", "Now", "Year", "Month", "Day", "DateAdd", "DateDiff", "DLookup", "DCount", "DSum", "DAvg", "DMax", "DMin", "CurrentDb", "DoCmd",
+                           "EOF", "BOF", "RecordCount", "MoveNext", "MovePrevious", "MoveFirst", "MoveLast", "Close", "Fields", "Value", "Execute", "OpenRecordset", "Print", "OpenForm", "OpenReport", "OpenTable", "RunSQL", "Quit", "Beep", "Requery", "RunCommand", "GoToRecord", "SetWarnings",
+                           "vbCrLf", "vbNewLine", "vbTab", "vbCr", "vbLf", "vbOKOnly", "vbOKCancel", "vbYesNo", "vbYes", "vbNo", "vbOK", "vbCancel", "vbCritical", "vbQuestion", "vbExclamation", "vbInformation", "vbNullString"]
+
+    struct Block { enum Kind { case ifB, forB, doB, whileB, select(Int), with(Int), proc(String, Bool) }; var kind: Kind }
+
+    public static func transpile(_ source: String) throws -> Result {
+        // 1. line continuations, comments, strings
+        var strings: [String] = []
+        var logical: [String] = []; var carry = ""
+        for raw in source.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
+            var line = String(raw)
+            // protect string literals, drop comments
+            var out = ""; var i = line.startIndex
+            while i < line.endIndex {
+                let c = line[i]
+                if c == "\"" {
+                    var lit = ""; i = line.index(after: i)
+                    while i < line.endIndex { if line[i] == "\"" { let n = line.index(after: i); if n < line.endIndex, line[n] == "\"" { lit.append("\""); i = line.index(after: n); continue }; i = n; break }; lit.append(line[i]); i = line.index(after: i) }
+                    strings.append(lit); out += "\u{1}\(strings.count - 1)\u{1}"; continue
+                }
+                if c == "'" { break }
+                out.append(c); i = line.index(after: i)
+            }
+            line = out.trimmingCharacters(in: .whitespaces)
+            if line.lowercased().hasPrefix("rem ") || line.lowercased() == "rem" { line = "" }
+            if line.hasSuffix(" _") { carry += String(line.dropLast(2)) + " "; continue }
+            logical.append(carry + line); carry = ""
+        }
+        if !carry.isEmpty { logical.append(carry) }
+
+        // 2. declared names (for case-normalisation) and arrays
+        var canon: [String: String] = [:]; var arrays = Set<String>()
+        for n in builtins { canon[n.lowercased()] = n }
+        canon["date"] = "Date_"; canon["createobject"] = "CreateObject"
+        let identRe = try NSRegularExpression(pattern: "[A-Za-z_][A-Za-z0-9_]*")
+        for l in logical {
+            let low = l.lowercased()
+            let declRe = try NSRegularExpression(pattern: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function)\\s+([A-Za-z_]\\w*)", options: .caseInsensitive)
+            if let m = declRe.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), let r = Range(m.range(at: 1), in: l) { canon[l[r].lowercased()] = String(l[r]) }
+            if low.hasPrefix("dim ") || low.hasPrefix("const ") || low.hasPrefix("redim ") || low.hasPrefix("public ") || low.hasPrefix("private ") || low.hasPrefix("static ") {
+                for part in splitTop(String(l.drop(while: { $0 != " " }).dropFirst()), ",") {
+                    let p = part.trimmingCharacters(in: .whitespaces)
+                    if let m = identRe.firstMatch(in: p, range: NSRange(p.startIndex..., in: p)), let r = Range(m.range, in: p) {
+                        let name = String(p[r]); if !["preserve", "as", "withevents"].contains(name.lowercased()) { canon[name.lowercased()] = name }
+                        if p[r.upperBound...].trimmingCharacters(in: .whitespaces).hasPrefix("(") { arrays.insert(name.lowercased()) }
+                    }
+                }
+            }
+            // procedure parameters
+            if let open = l.firstIndex(of: "("), low.contains("sub ") || low.contains("function "), let close = l.lastIndex(of: ")"), open < close {
+                for part in splitTop(String(l[l.index(after: open)..<close]), ",") {
+                    let p = part.replacingOccurrences(of: "ByVal ", with: "", options: .caseInsensitive).replacingOccurrences(of: "ByRef ", with: "", options: .caseInsensitive).replacingOccurrences(of: "Optional ", with: "", options: .caseInsensitive).trimmingCharacters(in: .whitespaces)
+                    if let m = identRe.firstMatch(in: p, range: NSRange(p.startIndex..., in: p)), let r = Range(m.range, in: p) { canon[p[r].lowercased()] = String(p[r]) }
+                }
+            }
+            // loop variables / For Each
+            for pat in ["^for\\s+each\\s+([A-Za-z_]\\w*)", "^for\\s+([A-Za-z_]\\w*)\\s*="] {
+                if let re = try? NSRegularExpression(pattern: pat, options: .caseInsensitive), let m = re.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), let r = Range(m.range(at: 1), in: l) { canon[l[r].lowercased()] = String(l[r]) }
+            }
+        }
+
+        var js: [String] = []; var blocks: [Block] = []; var counter = 0; var entry: String? = nil
+        var resumeNext = false; var currentFn: String? = nil; var declared: [String] = []
+
+        func normalise(_ s: String) -> String {
+            let ns = s as NSString; var out = ""; var last = 0
+            for m in identRe.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+                let w = ns.substring(with: m.range)
+                out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+                // identifiers preceded by '.' are members: only normalise known members
+                let prevIsDot = m.range.location > 0 && ns.character(at: m.range.location - 1) == 46
+                if let c = canon[w.lowercased()], !prevIsDot || builtins.contains(c) { out += c } else { out += w }
+                last = m.range.location + m.range.length
+            }
+            return out + ns.substring(from: last)
+        }
+        func ex(_ s0: String) -> String {
+            var s = s0.trimmingCharacters(in: .whitespaces)
+            func rep(_ p: String, _ t: String, ci: Bool = true) { if let re = try? NSRegularExpression(pattern: p, options: ci ? .caseInsensitive : []) { s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: t) } }
+            rep("(\\S+)\\s+Like\\s+(\\S+)", "VBA_like($1,$2)")
+            rep("([A-Za-z_]\\w*)!([A-Za-z_]\\w*)", "$1.F(\"$2\")")
+            rep("\\s&\\s|&", " + \"\" + ")
+            rep("\\bAnd\\b", "&&"); rep("\\bOr\\b", "||"); rep("\\bNot\\b", "!"); rep("\\bMod\\b", "%"); rep("\\bXor\\b", "!=")
+            rep("<>", "!="); rep("(?<![<>=!])=(?!=)", "=="); rep("\\bTrue\\b", "true"); rep("\\bFalse\\b", "false")
+            rep("\\bNothing\\b|\\bNull\\b", "null"); rep("\\bEmpty\\b", "\"\""); rep("\\^", "**"); rep("\\\\", "/")
+            rep("#(\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4})#", "\"$1\"")
+            s = normalise(s)
+            // array indexing name(i) -> name[i]
+            for a in arrays {
+                if let re = try? NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: canon[a] ?? a))\\(([^()]*)\\)") { s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\(canon[a] ?? a)[$1]") }
+            }
+            if let w = blocks.reversed().compactMap({ b -> Int? in if case .with(let id) = b.kind { return id }; return nil }).first {
+                rep("(?<![\\w\\)\\]\"'])\\.(?=[A-Za-z_])", "_w\(w).", ci: false)
+            }
+            // restore strings
+            while let r = s.range(of: "\u{1}") {
+                guard let e = s[s.index(after: r.lowerBound)...].firstIndex(of: "\u{1}"), let idx = Int(s[s.index(after: r.lowerBound)..<e]) else { break }
+                let lit = strings[idx].replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                s.replaceSubrange(r.lowerBound...e, with: "\"" + lit + "\"")
+            }
+            return s
+        }
+        func emit(_ s: String) { js.append(resumeNext && !s.hasPrefix("}") && !s.hasSuffix("{") && !s.hasPrefix("function ") ? "try { \(s) } catch (_e) {}" : s) }
+        func closeBlock() { if !blocks.isEmpty { blocks.removeLast() } }
+
+        func statement(_ line0: String) throws {
+            var line = line0.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { return }
+            let low = line.lowercased()
+            func starts(_ k: String) -> Bool { low == k || low.hasPrefix(k + " ") || low.hasPrefix(k + "(") }
+            func after(_ k: String) -> String { String(line.dropFirst(k.count)).trimmingCharacters(in: .whitespaces) }
+
+            if starts("option") || starts("attribute") || starts("imports") { return }
+            // procedures
+            var rest = line; var restLow = low
+            for m in ["public ", "private ", "friend ", "static "] where restLow.hasPrefix(m) { rest = String(rest.dropFirst(m.count)); restLow = rest.lowercased() }
+            if restLow.hasPrefix("sub ") || restLow.hasPrefix("function ") {
+                let isFn = restLow.hasPrefix("function ")
+                let sig = String(rest.dropFirst(isFn ? 9 : 4)); guard let open = sig.firstIndex(of: "(") else {
+                    let name = sig.trimmingCharacters(in: .whitespaces); if entry == nil || name.lowercased() == "main" { entry = name }
+                    js.append("function \(name)() {" + (isFn ? " var _r;" : "")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
+                let name = sig[..<open].trimmingCharacters(in: .whitespaces)
+                let close = sig.lastIndex(of: ")") ?? sig.endIndex
+                let params = splitTop(String(sig[sig.index(after: open)..<close]), ",").map { p -> String in
+                    var q = p.trimmingCharacters(in: .whitespaces)
+                    for m in ["ByVal ", "ByRef ", "Optional ", "ParamArray "] { q = q.replacingOccurrences(of: m, with: "", options: .caseInsensitive) }
+                    var def = ""; if let eq = q.firstIndex(of: "=") { def = ex(String(q[q.index(after: eq)...])); q = String(q[..<eq]) }
+                    if let sp = q.range(of: " as ", options: .caseInsensitive) { q = String(q[..<sp.lowerBound]) }
+                    q = q.trimmingCharacters(in: CharacterSet(charactersIn: "() "))
+                    return def.isEmpty ? q : "\(q) = \(def)"
+                }.filter { !$0.isEmpty }
+                if !isFn, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
+                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
+                resumeNext = false; return
+            }
+            if starts("end") {
+                let k = after("end").lowercased()
+                switch k {
+                case "sub": js.append("}"); closeBlock(); resumeNext = false
+                case "function": js.append("return _r; }"); closeBlock(); currentFn = nil; resumeNext = false
+                case "if": js.append("}"); closeBlock()
+                case "select": js.append("} }"); closeBlock()
+                case "with": js.append("}"); closeBlock()
+                default: js.append("return;")
+                }
+                return
+            }
+            if starts("exit") {
+                switch after("exit").lowercased() { case "sub": js.append("return;"); case "function": js.append("return _r;"); default: js.append("break;") }
+                return
+            }
+            if starts("on") { let a = after("on").lowercased(); if a.hasPrefix("error resume next") { resumeNext = true } else if a.hasPrefix("error goto 0") { resumeNext = false }; return }
+            if starts("dim") || starts("static") || starts("redim") || (starts("private") || starts("public")) && !restLow.hasPrefix("sub") {
+                let kw = line.split(separator: " ").first.map(String.init) ?? ""
+                let vars = splitTop(after(kw), ",").map { p -> String in
+                    var q = p.trimmingCharacters(in: .whitespaces); if q.lowercased().hasPrefix("preserve ") { q = String(q.dropFirst(9)) }
+                    let isArr = q.firstIndex(of: "(") != nil
+                    var initial = ""
+                    if let sp = q.range(of: " as ", options: .caseInsensitive) {
+                        let ty = q[sp.upperBound...].trimmingCharacters(in: .whitespaces).lowercased()
+                        if ["integer", "long", "single", "double", "currency", "byte", "longlong", "decimal"].contains(where: { ty.hasPrefix($0) }) { initial = "0" }
+                        else if ty.hasPrefix("string") { initial = "\"\"" } else if ty.hasPrefix("boolean") { initial = "false" }
+                        q = String(q[..<sp.lowerBound])
+                    }
+                    if let op = q.firstIndex(of: "(") { q = String(q[..<op]) }
+                    return isArr ? "\(q.trimmingCharacters(in: .whitespaces)) = []" : (initial.isEmpty ? q.trimmingCharacters(in: .whitespaces) : "\(q.trimmingCharacters(in: .whitespaces)) = \(initial)")
+                }
+                if kw.lowercased() == "redim" { js.append(vars.map { $0.contains("=") ? $0 + ";" : $0 + " = [];" }.joined(separator: " ")) } else { js.append("var " + vars.joined(separator: ", ") + ";") }
+                return
+            }
+            if starts("const") { let b = after("const"); if let eq = b.firstIndex(of: "=") { var n = String(b[..<eq]).trimmingCharacters(in: .whitespaces); if let sp = n.range(of: " as ", options: .caseInsensitive) { n = String(n[..<sp.lowerBound]) }; js.append("var \(n) = \(ex(String(b[b.index(after: eq)...])));") }; return }
+            if starts("set") || starts("let") { try statement(after(starts("set") ? "set" : "let")); return }
+            if starts("call") { try statement(after("call")); return }
+            // control flow
+            if starts("if") {
+                var body = after("if")
+                guard let thenR = body.range(of: " then", options: [.caseInsensitive, .backwards]) ?? body.range(of: " then ", options: .caseInsensitive) else { throw DBError("VBA: 'If' without 'Then': \(line0)") }
+                // single-line form: text after the first top-level " Then "
+                let t = body.range(of: " then ", options: .caseInsensitive)
+                if let t = t, body[t.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty == false {
+                    let cond = String(body[..<t.lowerBound]); var thenPart = String(body[t.upperBound...]); var elsePart: String? = nil
+                    if let e = thenPart.range(of: " else ", options: .caseInsensitive) { elsePart = String(thenPart[e.upperBound...]); thenPart = String(thenPart[..<e.lowerBound]) }
+                    js.append("if (\(ex(cond))) {"); blocks.append(Block(kind: .ifB)); for p in splitTop(thenPart, ":") { try statement(p) }
+                    if let el = elsePart { js.append("} else {"); for p in splitTop(el, ":") { try statement(p) } }
+                    js.append("}"); closeBlock(); return
+                }
+                body = String(body[..<thenR.lowerBound]); js.append("if (\(ex(body))) {"); blocks.append(Block(kind: .ifB)); return
+            }
+            if starts("elseif") { var b = after("elseif"); if let t = b.range(of: " then", options: [.caseInsensitive, .backwards]) { b = String(b[..<t.lowerBound]) }; js.append("} else if (\(ex(b))) {"); return }
+            if low == "else" { js.append("} else {"); return }
+            if starts("for") {
+                if low.hasPrefix("for each ") {
+                    let b = String(line.dropFirst(9)); guard let inR = b.range(of: " in ", options: .caseInsensitive) else { throw DBError("VBA: bad For Each") }
+                    js.append("for (var \(ex(String(b[..<inR.lowerBound]))) of VBA_iter(\(ex(String(b[inR.upperBound...]))))) {"); blocks.append(Block(kind: .forB)); return
+                }
+                let b = after("for"); guard let eq = b.firstIndex(of: "="), let toR = b.range(of: " to ", options: .caseInsensitive) else { throw DBError("VBA: bad For: \(line0)") }
+                let v = ex(String(b[..<eq])); let from = ex(String(b[b.index(after: eq)..<toR.lowerBound]))
+                var upper = String(b[toR.upperBound...]); var step = "1"
+                if let st = upper.range(of: " step ", options: .caseInsensitive) { step = ex(String(upper[st.upperBound...])); upper = String(upper[..<st.lowerBound]) }
+                counter += 1; let id = "_e\(counter)"
+                js.append("for (var \(v) = \(from), \(id) = \(ex(upper)), _s\(counter) = \(step); _s\(counter) >= 0 ? \(v) <= \(id) : \(v) >= \(id); \(v) += _s\(counter)) {"); blocks.append(Block(kind: .forB)); return
+            }
+            if starts("next") { js.append("}"); closeBlock(); return }
+            if starts("do") {
+                let b = after("do").lowercased()
+                if b.hasPrefix("while ") { js.append("while (\(ex(String(after("do").dropFirst(6))))) {"); blocks.append(Block(kind: .whileB)) }
+                else if b.hasPrefix("until ") { js.append("while (!(\(ex(String(after("do").dropFirst(6)))))) {"); blocks.append(Block(kind: .whileB)) }
+                else { js.append("do {"); blocks.append(Block(kind: .doB)) }
+                return
+            }
+            if starts("loop") {
+                let b = after("loop"); let bl = b.lowercased(); let isDo: Bool = { if let l = blocks.last, case .doB = l.kind { return true }; return false }()
+                if isDo { if bl.hasPrefix("while ") { js.append("} while (\(ex(String(b.dropFirst(6)))));") } else if bl.hasPrefix("until ") { js.append("} while (!(\(ex(String(b.dropFirst(6))))));") } else { js.append("} while (true);") } } else { js.append("}") }
+                closeBlock(); return
+            }
+            if starts("while") { js.append("while (\(ex(after("while")))) {"); blocks.append(Block(kind: .whileB)); return }
+            if starts("wend") { js.append("}"); closeBlock(); return }
+            if starts("select") {
+                counter += 1; let b = after("select").lowercased().hasPrefix("case ") ? String(after("select").dropFirst(5)) : after("select")
+                js.append("{ var _sc\(counter) = \(ex(b)); if (false) {"); blocks.append(Block(kind: .select(counter))); return
+            }
+            if starts("case") {
+                guard let sel = blocks.reversed().compactMap({ b -> Int? in if case .select(let id) = b.kind { return id }; return nil }).first else { throw DBError("VBA: 'Case' outside Select") }
+                let b = after("case")
+                if b.lowercased() == "else" { js.append("} else {"); return }
+                let conds = splitTop(b, ",").map { c -> String in
+                    let t = c.trimmingCharacters(in: .whitespaces)
+                    if t.lowercased().hasPrefix("is ") { return "(_sc\(sel) \(ex(String(t.dropFirst(3))).trimmingCharacters(in: .whitespaces)))" }
+                    if let r = t.range(of: " to ", options: .caseInsensitive) { return "(_sc\(sel) >= \(ex(String(t[..<r.lowerBound]))) && _sc\(sel) <= \(ex(String(t[r.upperBound...]))))" }
+                    return "VBA_in(_sc\(sel), [\(ex(t))])"
+                }
+                js.append("} else if (\(conds.joined(separator: " || "))) {"); return
+            }
+            if starts("with") { counter += 1; js.append("{ var _w\(counter) = \(ex(after("with")));"); blocks.append(Block(kind: .with(counter))); return }
+            if low.hasPrefix("debug.print") { emit("console.log(\(splitTop(after("debug.print"), ",").map { ex($0.trimmingCharacters(in: CharacterSet(charactersIn: ";"))) }.joined(separator: ", ")));"); return }
+
+            // assignment: target = expression
+            if let eq = topLevelEquals(line) {
+                var lhs = String(line[..<eq]).trimmingCharacters(in: .whitespaces); let rhs = String(line[line.index(after: eq)...])
+                if let op = lhs.firstIndex(of: "("), arrays.contains(lhs[..<op].lowercased()), lhs.hasSuffix(")") { lhs = lhs[..<op] + "[" + lhs[lhs.index(after: op)..<lhs.index(before: lhs.endIndex)] + "]" }
+                else if let op = lhs.firstIndex(of: "!") { lhs = String(lhs[..<op]) + ".F(\"" + String(lhs[lhs.index(after: op)...]) + "\")" }
+                let target = (currentFn != nil && lhs.lowercased() == currentFn!.lowercased()) ? "_r" : ex(lhs)
+                emit("\(target) = \(ex(rhs));"); return
+            }
+            // call without parentheses:  Name arg1, arg2
+            if let sp = line.firstIndex(of: " "), !line[..<sp].contains("("), let first = line[..<sp].first, first.isLetter || first == "_" {
+                let name = String(line[..<sp]); let args = splitTop(String(line[line.index(after: sp)...]), ",").map { ex($0) }
+                emit("\(ex(name))(\(args.joined(separator: ", ")));"); return
+            }
+            if line.range(of: "^[A-Za-z_][\\w\\.]*$", options: .regularExpression) != nil { emit("\(ex(line))();"); return }      // Name / obj.Method with no arguments
+            emit(ex(line) + ";")
+        }
+
+        for l in logical {
+            if l.lowercased().hasPrefix("if ") { try statement(l); continue }       // single-line If keeps its own ':' separators
+            for part in splitTop(l, ":") where !part.trimmingCharacters(in: .whitespaces).isEmpty { try statement(part) }
+        }
+        if !blocks.isEmpty { throw DBError("VBA: unclosed block (missing End \(blocks.last.map { b -> String in if case .proc(_, let f) = b.kind { return f ? "Function" : "Sub" }; return "If/For/Do/Select/With" } ?? "Sub"))") }
+        return Result(js: js.joined(separator: "\n"), entry: entry)
+    }
+
+    /// Index of the first `=` that is an assignment (not inside brackets/strings and not part of a comparison).
+    static func topLevelEquals(_ s: String) -> String.Index? {
+        var depth = 0; var i = s.startIndex
+        while i < s.endIndex {
+            let c = s[i]
+            if c == "(" { depth += 1 } else if c == ")" { depth -= 1 }
+            else if c == "=" && depth == 0 {
+                let prev = i > s.startIndex ? s[s.index(before: i)] : " "
+                if "<>!=".contains(prev) { i = s.index(after: i); continue }
+                let lhs = String(s[..<i]).trimmingCharacters(in: .whitespaces)
+                if lhs.isEmpty { return nil }
+                // the left side must look like an lvalue: name, a.b, name(args), a!b
+                let okChars = lhs.allSatisfy { $0.isLetter || $0.isNumber || "_.!() ,\u{1}".contains($0) }
+                if okChars, !lhs.contains(" ") || lhs.contains("(") { return i }
+                return nil
+            }
+            i = s.index(after: i)
+        }
+        return nil
+    }
+    static func splitTop(_ s: String, _ sep: Character) -> [String] {
+        var out: [String] = []; var cur = ""; var depth = 0
+        for c in s { if c == "(" { depth += 1 } else if c == ")" { depth -= 1 }
+            if c == sep && depth == 0 { out.append(cur); cur = "" } else { cur.append(c) } }
+        out.append(cur); return out
+    }
+}

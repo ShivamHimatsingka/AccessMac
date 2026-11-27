@@ -135,7 +135,7 @@ struct RibbonView: View {
                 RGroup(title: "Queries", cols: [.large(RItem("new.querywizard", "Query Wizard", "wand.and.stars")), .large(RItem("new.query", "Query Design", "rectangle.and.text.magnifyingglass")), .large(RItem("new.sql", "SQL Query", "chevron.left.forwardslash.chevron.right"))]),
                 RGroup(title: "Forms", cols: [.large(RItem("new.form", "Form", "rectangle.and.pencil.and.ellipsis")), .large(RItem("new.formdesign", "Form Design", "ruler")), .large(RItem("new.blankform", "Blank Form", "rectangle")), .smalls([RItem("new.formwizard", "Form Wizard", "wand.and.stars")])]),
                 RGroup(title: "Reports", cols: [.large(RItem("new.report", "Report", "doc.text.below.ecg")), .large(RItem("new.reportdesign", "Report Design", "ruler")), .large(RItem("new.blankreport", "Blank Report", "doc")), .smalls([RItem("new.reportwizard", "Report Wizard", "wand.and.stars")])]),
-                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .large(RItem("new.module", "Script", "curlybraces"))]),
+                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .large(RItem("new.module", "Script", "curlybraces")), .large(RItem("new.vba", "Visual Basic", "chevron.left.forwardslash.chevron.right"))]),
             ]
         case "External Data":
             return [

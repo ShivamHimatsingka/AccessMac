@@ -66,6 +66,11 @@ extension AppState {
         case "new.querywizard": sheet = .wizard("query")
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)
+        case "new.vba":
+            guard let p = project else { break }
+            var n = "Module1"; var i = 1; let have = Set(((try? p.objects(.module)) ?? []).map(\.name)); while have.contains(n) { i += 1; n = "Module\(i)" }
+            try? p.saveObject(.module, name: n, definition: "' @permissions read, write, ui\nOption Explicit\n\n' VBA subset: Sub/Function, Dim, If/For/Do/Select Case, DoCmd.*, CurrentDb.OpenRecordset, MsgBox, Debug.Print\nSub Main()\n    Dim t As Variant\n    For Each t In CurrentDb.OpenRecordset(\"SELECT name FROM sqlite_master WHERE type='table'\")\n        Debug.Print t!name\n    Next t\nEnd Sub\n")
+            navVersion += 1; openDoc(.module(n))
         case "tools.relationships": openDoc(.relationships)
         case "tools.compact":
             guard let d = document else { return }

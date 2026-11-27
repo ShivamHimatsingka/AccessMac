@@ -94,7 +94,23 @@ public final class ScriptEngine {
         app.setObject(openReport, forKeyedSubscript: "openReport" as NSString)
         ctx.setObject(app, forKeyedSubscript: "app" as NSString)
 
-        let result = ctx.evaluateScript(source)
+        func uiBlock(_ what: String, _ f: @escaping (MacroHost) -> Void) -> @convention(block) () -> Void {
+            { [weak self] in guard req.contains(.ui) else { fail("Permission denied: app.\(what) requires 'ui' permission."); return }; if let h = self?.host { f(h) } }
+        }
+        let openTable: @convention(block) (String) -> Void = { [weak self] t in guard req.contains(.ui) else { fail("Permission denied: app.openTable requires 'ui' permission."); return }; self?.host?.openTable(t) }
+        let runCommand: @convention(block) (String) -> Void = { [weak self] t in guard req.contains(.ui) else { fail("Permission denied: app.runCommand requires 'ui' permission."); return }; self?.host?.runMenuCommand(t) }
+        let closeWin: @convention(block) (String, String) -> Void = { [weak self] t, n in guard req.contains(.ui) else { fail("Permission denied: app.closeWindow requires 'ui' permission."); return }; self?.host?.closeWindow(type: t, name: n) }
+        app.setObject(openTable, forKeyedSubscript: "openTable" as NSString); app.setObject(runCommand, forKeyedSubscript: "runCommand" as NSString); app.setObject(closeWin, forKeyedSubscript: "closeWindow" as NSString)
+        app.setObject(uiBlock("beep") { $0.beep() }, forKeyedSubscript: "beep" as NSString)
+        app.setObject(uiBlock("requery") { $0.requery() }, forKeyedSubscript: "requery" as NSString)
+        app.setObject(uiBlock("quit") { $0.quitApplication() }, forKeyedSubscript: "quit" as NSString)
+
+        var program = source
+        if VBA.looksLikeVBA(source) {
+            let t = try VBA.transpile(source)
+            program = VBA.runtime + "\n" + t.js + "\n" + (t.entry.map { "\($0)();" } ?? "")
+        }
+        let result = ctx.evaluateScript(program)
         if let f = failure { throw DBError(f) }
         if let r = result, !r.isUndefined, !r.isNull { output.append(r.toString() ?? "") }
         return output.joined(separator: "\n")

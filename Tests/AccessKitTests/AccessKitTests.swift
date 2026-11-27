@@ -932,4 +932,99 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(lines.filter { $0.kind == .groupFooter }.map { "\($0.level):\($0.cells[1])" }, ["1:5.00", "1:2.00", "0:7.00", "1:8.00", "0:8.00"])
         XCTAssertEqual(lines.last?.kind, .grandTotal)
     }
+
+    func vba(_ src: String, project: Project? = nil, host: MacroHost? = nil) throws -> String {
+        let p = try project ?? Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accvba-\(UUID().uuidString).sqlite"))
+        let e = ScriptEngine(project: p, host: host); e.consent = { _, _ in true }
+        return try e.run(name: "T", source: src)
+    }
+    func testVBABasics() throws {
+        XCTAssertTrue(VBA.looksLikeVBA("Sub Main()\nEnd Sub")); XCTAssertFalse(VBA.looksLikeVBA("// js\nvar x = 1"))
+        let out = try vba("""
+        ' @permissions read, write, ui
+        Option Explicit
+        Function Fact(n As Long) As Long
+            If n <= 1 Then
+                Fact = 1
+            Else
+                Fact = n * Fact(n - 1)
+            End If
+        End Function
+        Sub Main()
+            Dim i As Integer, total As Long, s As String
+            For i = 1 To 5
+                total = total + i
+            Next i
+            Debug.Print "sum=" & total
+            Debug.Print "fact=" & Fact(5)
+            For i = 10 To 1 Step -3: s = s & i & ",": Next i
+            Debug.Print s
+            Dim k As Integer
+            k = 0
+            Do While k < 3
+                k = k + 1
+            Loop
+            Debug.Print "k=" & k
+            Select Case k
+                Case 1, 2: Debug.Print "low"
+                Case 3 To 5
+                    Debug.Print "mid"
+                Case Else
+                    Debug.Print "high"
+            End Select
+            If k = 3 And Not (k > 5) Then Debug.Print "ok" Else Debug.Print "no"
+            Debug.Print UCase(Left("hello world", 5)) & "|" & Mid("abcdef", 2, 3) & "|" & InStr("hello", "ll") & "|" & Len("abc")
+            Debug.Print IIf(k > 2, "big", "small") & " " & Nz(Null, "dflt")
+            Debug.Print "a" Like "A*"
+        End Sub
+        """)
+        XCTAssertEqual(out.components(separatedBy: "\n"), ["sum=15", "fact=120", "10,7,4,1,", "k=3", "mid", "ok", "HELLO|bcd|3|3", "big dflt", "true"])
+    }
+    func testVBADatabaseAndDoCmd() throws {
+        final class H: MacroHost {
+            var calls: [String] = []
+            func openForm(_ n: String, filter: String) { calls.append("form:" + n) }; func closeForm(_ n: String) {}; func openReport(_ n: String, filter: String) { calls.append("report:" + n) }; func openQuery(_ n: String) {}
+            func applyFilter(_ f: String) {}; func goToRecord(_ w: String) {}; func message(_ t: String, title: String) { calls.append("msg:" + t) }; func controlValue(_ n: String) -> String? { nil }
+            func setControlValue(_ n: String, _ v: String) {}; func runScript(_ n: String) throws {}
+            func openTable(_ name: String) { calls.append("table:" + name) }
+        }
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accvba2-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        let h = H()
+        let out = try vba("""
+        ' @permissions read, write, ui
+        Sub Main()
+            Dim db As Object, rs As Object, total As Long
+            Set db = CurrentDb
+            db.Execute "INSERT INTO T(Name, Qty) VALUES ('a', 2)"
+            DoCmd.RunSQL "INSERT INTO T(Name, Qty) VALUES ('b', 5)"
+            Set rs = db.OpenRecordset("SELECT Name, Qty FROM T ORDER BY ID")
+            Do While Not rs.EOF
+                total = total + rs!Qty
+                Debug.Print rs!Name & ":" & rs.Fields("Qty").Value
+                rs.MoveNext
+            Loop
+            rs.Close
+            Debug.Print "total=" & total & " n=" & DCount("*", "T") & " max=" & DMax("Qty", "T")
+            With rs
+            End With
+            Dim row As Variant, names As String
+            For Each row In CurrentDb.OpenRecordset("SELECT Name FROM T ORDER BY ID")
+                names = names & row!Name
+            Next row
+            Debug.Print "names=" & names
+            DoCmd.OpenForm "Orders"
+            DoCmd.OpenTable "T"
+            MsgBox "Done " & total
+        End Sub
+        """, project: p, host: h)
+        XCTAssertEqual(out.components(separatedBy: "\n"), ["a:2", "b:5", "total=7 n=2 max=5", "names=ab"])
+        XCTAssertEqual(h.calls, ["form:Orders", "table:T", "msg:Done 7"])
+        // permissions still apply to VBA
+        XCTAssertThrowsError(try vba("Sub Main()\n    CurrentDb.Execute \"DELETE FROM T\"\nEnd Sub", project: p))
+        XCTAssertThrowsError(try vba("Sub Main()\n  If True Then\nEnd Sub"))       // unclosed If is reported
+        // On Error Resume Next swallows the failure of a statement
+        XCTAssertEqual(try vba("' @permissions read\nSub Main()\n On Error Resume Next\n CurrentDb.Execute \"DELETE FROM T\"\n Debug.Print \"after\"\nEnd Sub", project: p), "after")
+    }
+
 }
