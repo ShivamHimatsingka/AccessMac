@@ -1065,6 +1065,8 @@ final class AccessKitTests: XCTestCase {
         f.events["BeforeUpdate"] = "macro:Block"
         try p.saveObject(.form, name: "Rules Form", definition: f.json())
         p.startupForm = "Rules Form"
+        var dr = DatasheetRule(field: "UnitPrice", expression: "[UnitPrice] > 50"); dr.backColor = "#C00000"; dr.foreColor = "#FFFFFF"; dr.bold = true
+        try p.setDatasheetRules("Products", [dr, DatasheetRule(field: "", expression: "[Category] = 'Dairy'")])
         try p.saveObject(.module, name: "Hello", definition: "' @permissions read, ui\nOption Explicit\nSub Main()\n    Dim rs As Object\n    Set rs = CurrentDb.OpenRecordset(\"SELECT COUNT(*) AS n FROM Products\")\n    MsgBox \"Products: \" & rs!n\nEnd Sub\n")
         try doc.save(); try doc.close()
     }
@@ -1079,5 +1081,18 @@ final class AccessKitTests: XCTestCase {
         let d = try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }
         XCTAssertEqual(d.map { $0.cells[1] }, ["1", "3", "13", "33"]); XCTAssertEqual(d.map { $0.cells[2] }, ["1", "3", "10", "30"])
         XCTAssertEqual(ReportDef.from(json: #"{"columns":[{"field":"V"}]}"#).columns.first?.runningSum, "")
+    }
+
+    func testDatasheetConditionalFormattingRules() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdr-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Price", type: .double), FieldDef(name: "Email", type: .shortText)]))
+        try p.db.execute("INSERT INTO T(Price,Email) VALUES (10,'a@x'),(60,NULL),(80,'c@x')")
+        var r1 = DatasheetRule(field: "Price", expression: "[Price] > 50"); r1.backColor = "#FF0000"
+        let r2 = DatasheetRule(field: "", expression: "IsNull([Email])")
+        try p.setDatasheetRules("T", [r1, r2, DatasheetRule(expression: "   ")])
+        let rules = p.datasheetRules("T"); XCTAssertEqual(rules.count, 2)
+        let hits = p.evaluateDatasheetRules("T", rules: rules, rowids: [1, 2, 3])
+        XCTAssertEqual(hits[1], [false, false]); XCTAssertEqual(hits[2], [true, true]); XCTAssertEqual(hits[3], [true, false])
+        try p.setDatasheetRules("T", []); XCTAssertTrue(p.datasheetRules("T").isEmpty)
     }
 }

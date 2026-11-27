@@ -125,7 +125,7 @@ struct RibbonView: View {
                     RItem("goto.menu", "Go To", "arrow.right", menu: [RItem("goto:First", "First", "backward.end"), RItem("goto:Previous", "Previous", "arrowtriangle.left"), RItem("goto:Next", "Next", "arrowtriangle.right"), RItem("goto:Last", "Last", "forward.end"), RItem("goto:New", "New", "plus.rectangle")]),
                     RItem("select.all", "Select All", "checkmark.rectangle")])]),
                 RGroup(title: "Text Formatting", cols: [.smalls([RItem("fmt.bold", "Bold", "bold"), RItem("fmt.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 20].map { RItem("fmt.size:\($0)", "\($0)", "textformat") })]),
-                                                      .smalls([RItem("fmt.alt", "Alternate Row Color", "rectangle.grid.1x2"), RItem("fmt.grid", "Gridlines", "grid")])]),
+                                                      .smalls([RItem("fmt.alt", "Alternate Row Color", "rectangle.grid.1x2"), RItem("fmt.grid", "Gridlines", "grid"), RItem("ds.condfmt", "Conditional Formatting", "paintpalette")])]),
                 RGroup(title: "Zoom", cols: [.large(RItem("zoom.menu", "Zoom", "magnifyingglass", menu: [50, 75, 100, 125, 150, 200].map { RItem("zoom:\($0)", "\($0)%", "magnifyingglass") }))]),
             ]
         case "Create":

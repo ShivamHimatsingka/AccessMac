@@ -50,8 +50,10 @@ protocol GridModel: AnyObject {
     var hasSubdatasheet: Bool { get }
     /// Lookup fields: the list to choose from (and whether typing is limited to it).
     func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)?
+    /// Conditional formatting for a cell (Home ▸ Conditional Formatting).
+    func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule?
 }
-extension GridModel { var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
+extension GridModel { func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? { nil };  var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
 
 /// Lazy, chunk-cached model over a table (handles 100k+ rows).
 final class TableGridModel: GridModel {
@@ -62,9 +64,17 @@ final class TableGridModel: GridModel {
     var onEdit: ((Int64, String, String) -> Void)?   // for undo (rowid, field, old text)
 
     init(td: TableData) { self.td = td; reload() }
+    var rules: [DatasheetRule] = []
+    private var ruleHits: [Int64: [Bool]] = [:]
+    func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? {
+        guard !rules.isEmpty, let id = rowid(row), let hits = ruleHits[id] else { return nil }
+        let name = td.def.fields[col].name
+        for (i, r) in rules.enumerated() where hits.indices.contains(i) && hits[i] && (r.field.isEmpty || r.field.caseInsensitiveCompare(name) == .orderedSame) { return r }
+        return nil
+    }
     private var lookups: [Int: (options: [LookupOption], limit: Bool, map: [String: String])] = [:]
     func reload() {
-        cache = [:]; count = (try? td.count()) ?? 0
+        cache = [:]; count = (try? td.count()) ?? 0; ruleHits = [:]; rules = td.project.datasheetRules(td.table)
         lookups = [:]
         for (i, f) in td.def.fields.enumerated() where !f.lookupSource.isEmpty && f.type != .calculated {
             let o = td.project.lookupOptions(f); if o.isEmpty { continue }
@@ -81,7 +91,9 @@ final class TableGridModel: GridModel {
     func chunk(_ i: Int) -> (ids: [Int64], rows: [[DBValue]]) {
         if let c = cache[i] { return c }
         let c = (try? td.fetch(offset: i * chunkSize, limit: chunkSize)) ?? ([], [])
-        cache[i] = c; if cache.count > 40 { cache = cache.filter { abs($0.key - i) < 6 } }; return c
+        cache[i] = c; if cache.count > 40 { cache = cache.filter { abs($0.key - i) < 6 } }
+        if !rules.isEmpty { for (k, v) in td.project.evaluateDatasheetRules(td.table, rules: rules, rowids: c.0) { ruleHits[k] = v } }
+        return c
     }
     func rowid(_ row: Int) -> Int64? { guard row < count else { return nil }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.ids.indices.contains(i) ? c.ids[i] : nil }
     func value(_ row: Int, _ col: Int) -> DBValue { guard row < count else { return .null }; let c = chunk(row / chunkSize); let i = row % chunkSize; return c.rows.indices.contains(i) ? c.rows[i][col] : .null }
@@ -368,6 +380,12 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         } else { f.stringValue = text }
         f.alignment = model.isBool(ci) ? .center : (model.isNumeric(ci) ? .right : .left)
         f.textColor = model.isNewRow(row) ? .tertiaryLabelColor : NSColor(srgbRed: 0x24/255, green: 0x24/255, blue: 0x24/255, alpha: 1)
+        f.drawsBackground = false
+        if let r = model.cellStyle(row, ci) {
+            func ns(_ h: String) -> NSColor { var v: UInt64 = 0; Scanner(string: h.replacingOccurrences(of: "#", with: "")).scanHexInt64(&v); return NSColor(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
+            f.textColor = ns(r.foreColor); if !r.backColor.isEmpty { f.drawsBackground = true; f.backgroundColor = ns(r.backColor) }
+            if r.bold { f.font = NSFont.boldSystemFont(ofSize: cellFont.pointSize) }
+        }
         return f
     }
     func tableViewSelectionDidChange(_ n: Notification) {

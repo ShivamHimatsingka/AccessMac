@@ -95,3 +95,40 @@ public enum LinkedTables {
         i.rows = n; i.refreshed = Date().timeIntervalSince1970; try save(p, table, i); return n
     }
 }
+
+/// Datasheet conditional formatting (Home ▸ Text Formatting ▸ Conditional Formatting): per-table rules saved in the database file.
+public struct DatasheetRule: Codable, Equatable, Identifiable {
+    public var id = UUID()
+    public var field = ""                // empty = the whole row
+    public var expression = ""           // Access expression over the table's fields, e.g. [UnitPrice] > 50 or IsNull([Email])
+    public var foreColor = "#C00000", backColor = ""
+    public var bold = false
+    public init(field: String = "", expression: String = "") { self.field = field; self.expression = expression }
+    enum CodingKeys: String, CodingKey { case id, field, expression, foreColor, backColor, bold }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""; expression = try c.decodeIfPresent(String.self, forKey: .expression) ?? ""
+        foreColor = try c.decodeIfPresent(String.self, forKey: .foreColor) ?? "#C00000"; backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? ""; bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+    }
+}
+public extension Project {
+    func datasheetRules(_ table: String) -> [DatasheetRule] {
+        guard let j = try? db.scalar("SELECT json FROM _mx_layout WHERE key=?", [.text("dsrules:\(table)")]), !j.isNull else { return [] }
+        return (try? JSONDecoder().decode([DatasheetRule].self, from: Data(j.description.utf8))) ?? []
+    }
+    func setDatasheetRules(_ table: String, _ rules: [DatasheetRule]) throws {
+        let key = "dsrules:\(table)"; let r = rules.filter { !$0.expression.trimmingCharacters(in: .whitespaces).isEmpty }
+        if r.isEmpty { try db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(key)]) }
+        else { try db.execute("INSERT OR REPLACE INTO _mx_layout(key,json) VALUES(?,?)", [.text(key), .text(String(data: try JSONEncoder().encode(r), encoding: .utf8) ?? "[]")]) }
+    }
+    /// For each rowid: which of `rules` hold (evaluated by SQLite with the table's own columns, Access dialect).
+    func evaluateDatasheetRules(_ table: String, rules: [DatasheetRule], rowids: [Int64]) -> [Int64: [Bool]] {
+        guard !rules.isEmpty, !rowids.isEmpty else { return [:] }
+        let exprs = rules.map { "COALESCE((" + AccessSQL.translate($0.expression, bracketsAreColumns: true).sql + "), 0) != 0" }
+        let sql = "SELECT rowid, " + exprs.joined(separator: ", ") + " FROM \(quoteIdent(table)) WHERE rowid IN (" + rowids.map(String.init).joined(separator: ",") + ")"
+        guard let r = try? db.query(sql) else { return [:] }
+        var out: [Int64: [Bool]] = [:]
+        for row in r.rows { if let id = row[0].intValue { out[id] = (1..<row.count).map { (row[$0].intValue ?? 0) != 0 } } }
+        return out
+    }
+}

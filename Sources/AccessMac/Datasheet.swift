@@ -86,6 +86,7 @@ struct DatasheetBody: View {
     let controller: DocController
     @State private var showFilter = false
     @State private var showFilterForm = false
+    @State private var showRules = false
     @State private var findText = ""
     @State private var showFind = false
 
@@ -100,6 +101,7 @@ struct DatasheetBody: View {
         .onAppear { wire(); syncSelectedField() }
         .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
         .sheet(isPresented: $showFilterForm) { FilterByFormSheet(vm: vm, isPresented: $showFilterForm) }
+        .sheet(isPresented: $showRules) { DatasheetRulesSheet(vm: vm, isPresented: $showRules) }
     }
 
     var mainGrid: some View {
@@ -276,6 +278,7 @@ struct DatasheetBody: View {
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
                 case let f where f.hasPrefix("ds.freeze:"): vm.freeze(upTo: Int(f.dropFirst(10)) ?? 0)
                 case "ds.unfreeze": vm.unfreeze()
+                case "ds.condfmt": showRules = true
                 case "ds.rowheight":
                     if let t = promptText("Row Height", "Row height in points (blank = standard):", initial: vm.rowHeight.map { String(Int($0)) } ?? ""), true { vm.rowHeight = Double(t).map { CGFloat(min(max($0, 14), 120)) }; vm.tick += 1 }
                 case "spell": spellCheck()
@@ -388,5 +391,41 @@ struct FilterByFormSheet: View {
                     if (try? vm.model.td.count()) == nil { error = "That criteria is not valid for these fields."; vm.applyFilter("") } else { isPresented = false }
                 }.keyboardShortcut(.defaultAction) }
         }.padding(14)
+    }
+}
+
+
+/// Home ▸ Conditional Formatting for a datasheet: rules are saved in the database and evaluated by SQLite with the table's own fields.
+struct DatasheetRulesSheet: View {
+    @ObservedObject var vm: DatasheetVM
+    @Binding var isPresented: Bool
+    @EnvironmentObject var app: AppState
+    @State private var rules: [DatasheetRule] = []
+    @State private var error = ""
+    var table: String { vm.model.td.table }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Conditional Formatting Rules — \(table)").font(.headline)
+            Text("The first rule that is true for a record applies. Expressions use field names, e.g.  [UnitPrice] > 50   or   IsNull([Email])   or   [Country] = \"UK\".").font(.caption).foregroundColor(.secondary)
+            ScrollView { VStack(spacing: 6) {
+                ForEach($rules) { $r in
+                    HStack(spacing: 6) {
+                        AccessPicker(selection: $r.field, options: [("(whole row)", "")] + vm.model.td.def.fields.map { ($0.name, $0.name) }, width: 130)
+                        TextField("Expression", text: $r.expression).textFieldStyle(.roundedBorder).frame(width: 210)
+                        ColorPicker("Text", selection: Binding(get: { Color(hexString: r.foreColor) }, set: { r.foreColor = $0.hexString() })).labelsHidden()
+                        Toggle("Fill", isOn: Binding(get: { !r.backColor.isEmpty }, set: { r.backColor = $0 ? "#FFF2CC" : "" })).toggleStyle(.checkbox)
+                        if !r.backColor.isEmpty { ColorPicker("Fill", selection: Binding(get: { Color(hexString: r.backColor) }, set: { r.backColor = $0.hexString() })).labelsHidden() }
+                        Toggle("Bold", isOn: $r.bold).toggleStyle(.checkbox)
+                        Button { rules.removeAll { $0.id == r.id } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.plain)
+                    }
+                }
+            } }.frame(width: 640, height: 200)
+            if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
+            HStack { Button("Add Rule") { rules.append(DatasheetRule()) }; Spacer(); Button("Cancel") { isPresented = false }
+                Button("OK") {
+                    do { try app.project?.setDatasheetRules(table, rules)
+                        vm.model.reload(); vm.tick += 1; vm.version += 1; isPresented = false } catch { self.error = "\(error)" }
+                }.keyboardShortcut(.defaultAction) }
+        }.padding(14).onAppear { rules = app.project?.datasheetRules(table) ?? [] }
     }
 }
