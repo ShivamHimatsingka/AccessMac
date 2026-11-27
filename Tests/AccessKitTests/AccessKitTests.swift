@@ -1146,4 +1146,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(Hyperlink.url("~/Documents/a.pdf")?.isFileURL, true)
         XCTAssertNil(Hyperlink.url("")); XCTAssertNil(Hyperlink.url("just some words"))
     }
+
+    func testTypedQueryParameters() throws {
+        XCTAssertEqual(try QueryDef.typedParameter("007", type: "Text", name: "a"), .text("007"))
+        XCTAssertEqual(try QueryDef.typedParameter("1,250", type: "Number", name: "a"), .int(1250))
+        XCTAssertEqual(try QueryDef.typedParameter("3/5/2026", type: "Date/Time", name: "a"), .text("2026-03-05"))
+        XCTAssertEqual(try QueryDef.typedParameter("Yes", type: "Yes/No", name: "a"), .int(1))
+        XCTAssertThrowsError(try QueryDef.typedParameter("abc", type: "Number", name: "a")); XCTAssertThrowsError(try QueryDef.typedParameter("nope", type: "Date/Time", name: "d"))
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accqp-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Code", type: .shortText), FieldDef(name: "Day", type: .dateTime)]))
+        try p.db.execute("INSERT INTO S(Code,Day) VALUES ('007','2026-03-05'),('7','2026-04-01')")
+        var q = QueryDef(); q.rawSQL = "SELECT ID FROM S WHERE Code = [Enter code] AND Day >= [From date]"; q.parameterTypes = ["Enter code": "Text", "From date": "Date/Time"]
+        XCTAssertEqual(try QueryRunner(project: p).run(q, parameters: ["Enter code": "007", "From date": "3/1/2026"]).rows.map { $0[0].description }, ["1"])
+        let back = try JSONDecoder().decode(QueryDef.self, from: JSONEncoder().encode(q)); XCTAssertEqual(back.parameterTypes["From date"], "Date/Time")
+    }
 }

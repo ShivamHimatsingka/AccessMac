@@ -18,6 +18,7 @@ struct QueryDocView: View {
     @State private var selectedCol: UUID?
     @State private var positions: [String: CGPoint] = [:]
     @State private var showAddPane = true
+    @State private var showParams = false
     @State private var showTableRow = true
     @State private var paneSearch = ""
     @State private var paneSel: Set<String> = []
@@ -37,6 +38,7 @@ struct QueryDocView: View {
             if mode == 0 && !sqlOnly && showAddPane { addTablesPane.frame(width: 250) }
         }
         .onAppear { load() }.undoTracking($q, controller)
+        .sheet(isPresented: $showParams) { QueryParametersSheet(q: $q, names: currentParameterNames(), isPresented: $showParams) }
     }
 
     // MARK: design view
@@ -225,7 +227,7 @@ struct QueryDocView: View {
         case "query.union": sql = "SELECT * FROM \(quoteIdent(q.tables.first ?? ((try? project.tableNames())?.first ?? "Table1")))\nUNION\nSELECT * FROM \(quoteIdent((try? project.tableNames())?.dropFirst().first ?? ((try? project.tableNames())?.first ?? "Table1")));"; q.rawSQL = sql; mode = 1; validate()
         case "query.ddl": sql = "CREATE TABLE NewTable (\n  ID INTEGER PRIMARY KEY AUTOINCREMENT,\n  Name TEXT NOT NULL\n);"; q.rawSQL = sql; mode = 1; validate()
         case "query.distinct": q.distinct.toggle(); app.statusText = "Unique Values: \(q.distinct ? "Yes" : "No")"
-        case "query.params": app.info(q.parameters.isEmpty ? "No parameters. Put a name in square brackets in the Criteria row, e.g. [Enter country]." : "Parameters: " + q.parameters.joined(separator: ", "), title: "Query Parameters")
+        case "query.params": showParams = true
         case let s where s.hasPrefix("query.type:"):
             if let t = QueryType(rawValue: String(s.dropFirst(11))) {
                 q.type = t; controller.queryType = t.rawValue; app.objectWillChange.send()
@@ -265,6 +267,10 @@ struct QueryDocView: View {
         do { try project.saveObject(.query, name: name, definition: QueryDefBox(def: d).json()); q = d; app.statusText = "Query '\(name)' saved."; app.navVersion += 1 } catch { app.showError(error) }
     }
 
+    func currentParameterNames() -> [String] {
+        if let raw = (mode == 1 ? sql : q.rawSQL) { return AccessSQL.translate(raw, knownColumns: project.knownColumnNames()).parameters.filter { !$0.hasPrefix("Forms!") } }
+        return q.parameters
+    }
     func run(forceSelect: Bool = false) {
         var def = q
         if mode == 1 { def.rawSQL = sql; if sqlOnly == false { /* editing SQL turns it into an SQL query when changed */ if sql != ((try? q.generateSQL().sql) ?? "") { q.rawSQL = sql } else { def.rawSQL = nil } } }
@@ -285,5 +291,27 @@ struct QueryDocView: View {
             let kind = def.rawSQL == nil ? def.type.rawValue.lowercased() : "action"
             app.confirm("Microsoft Access Alternative", "You are about to run a \(kind) query that will modify data in your table(s).\n\nOnce you click Yes, you can't use the Undo command to reverse the changes. Are you sure you want to run this \(kind) query?") { exec() }
         } else { exec() }
+    }
+}
+
+
+/// Query ▸ Parameters: declare the data type of each [parameter] so prompted values are validated (and dates are understood).
+struct QueryParametersSheet: View {
+    @Binding var q: QueryDef
+    let names: [String]
+    @Binding var isPresented: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Query Parameters").font(.headline)
+            if names.isEmpty { Text("This query has no parameters. Put a name in square brackets in the Criteria row, e.g.  [Enter country].").font(.caption).foregroundColor(.secondary).frame(width: 420, alignment: .leading) }
+            else {
+                Text("Choose the data type of each parameter. Prompted values are checked against it.").font(.caption).foregroundColor(.secondary)
+                ForEach(names, id: \.self) { n in
+                    HStack { Text("[\(n)]").font(.system(size: 12, design: .monospaced)).frame(width: 220, alignment: .leading)
+                        AccessPicker(selection: Binding(get: { q.parameterTypes[n] ?? "" }, set: { q.parameterTypes[n] = $0.isEmpty ? nil : $0 }), options: [("Any", ""), ("Text", "Text"), ("Number", "Number"), ("Date/Time", "Date/Time"), ("Yes/No", "Yes/No")], width: 140) }
+                }
+            }
+            HStack { Spacer(); Button("Done") { isPresented = false }.keyboardShortcut(.defaultAction) }
+        }.padding(16).frame(minWidth: 440)
     }
 }

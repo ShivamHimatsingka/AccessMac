@@ -44,14 +44,27 @@ public struct QueryDef: Codable, Equatable {
     public var useGrouping = false     // "Totals" row visible
     public var targetTable = ""        // for Append / Make Table
     public var rawSQL: String? = nil   // SQL view override
+    public var parameterTypes: [String: String] = [:]   // Query ▸ Parameters: name → Text / Number / Date/Time / Yes/No
     public init() {}
-    enum CodingKeys: String, CodingKey { case type, tables, joins, fields, distinct, top, useGrouping, targetTable, rawSQL }
+    enum CodingKeys: String, CodingKey { case type, tables, joins, fields, distinct, top, useGrouping, targetTable, rawSQL, parameterTypes }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         type = try c.decodeIfPresent(QueryType.self, forKey: .type) ?? .select; tables = try c.decodeIfPresent([String].self, forKey: .tables) ?? []
         joins = try c.decodeIfPresent([QueryJoin].self, forKey: .joins) ?? []; fields = try c.decodeIfPresent([QueryField].self, forKey: .fields) ?? []
         distinct = try c.decodeIfPresent(Bool.self, forKey: .distinct) ?? false; top = try c.decodeIfPresent(Int.self, forKey: .top) ?? 0
-        useGrouping = try c.decodeIfPresent(Bool.self, forKey: .useGrouping) ?? false; targetTable = try c.decodeIfPresent(String.self, forKey: .targetTable) ?? ""; rawSQL = try c.decodeIfPresent(String.self, forKey: .rawSQL)
+        useGrouping = try c.decodeIfPresent(Bool.self, forKey: .useGrouping) ?? false; targetTable = try c.decodeIfPresent(String.self, forKey: .targetTable) ?? ""; rawSQL = try c.decodeIfPresent(String.self, forKey: .rawSQL); parameterTypes = try c.decodeIfPresent([String: String].self, forKey: .parameterTypes) ?? [:]
+    }
+
+    /// Converts a prompted value using the declared parameter type (no declared type keeps the old behaviour: numbers are numbers, the rest text).
+    public static func typedParameter(_ v: String, type: String, name: String) throws -> DBValue {
+        let t = v.trimmingCharacters(in: .whitespaces)
+        switch type {
+        case "Text": return .text(v)
+        case "Number": guard let d = Double(t.replacingOccurrences(of: ",", with: "")) else { throw DBError("'\(v)' is not a valid number for parameter [\(name)].") }; return d == d.rounded() && abs(d) < 9e15 ? .int(Int64(d)) : .real(d)
+        case "Date/Time": guard let d = AccessDates.parse(t) else { throw DBError("'\(v)' is not a valid date for parameter [\(name)].") }; return .text(AccessDates.iso(d, includeTime: t.contains(":")))
+        case "Yes/No": switch t.lowercased() { case "yes", "true", "1", "-1", "on": return .int(1); case "no", "false", "0", "off": return .int(0); default: throw DBError("Parameter [\(name)] must be Yes or No.") }
+        default: return Double(v) != nil ? .real(Double(v)!) : .text(v)
+        }
     }
 
     public var parameters: [String] {
@@ -237,7 +250,7 @@ public final class QueryRunner {
         let (sql, names) = try q.generateSQL(knownColumns: project.knownColumnNames())
         let params = try names.map { n -> DBValue in
             guard let v = parameters[n] ?? (n.hasPrefix("Forms!") ? AccessSQL.formValueResolver?(n) : nil) else { throw DBError(n.hasPrefix("Forms!") ? "The form in \(n) is not open." : "Parameter value required: [\(n)]") }
-            return Double(v) != nil ? .real(Double(v)!) : .text(v)
+            return try QueryDef.typedParameter(v, type: q.parameterTypes[n] ?? "", name: n)
         }
         return try execute(sql: sql, params: params)
     }
