@@ -29,7 +29,7 @@ enum ValueFormat {
             default: return s
             }
         case .longText, .shortText, .hyperlink: return f.format == ">" ? v.description.uppercased() : (f.format == "<" ? v.description.lowercased() : v.description)
-        case .blob, .attachment: if case .blob(let d) = v { return "📎 \(d.count) bytes" }; return v.description
+        case .blob, .attachment: if case .blob(let d) = v { return AttachmentCodec.describe(d) }; return v.description
         default: return v.description
         }
     }
@@ -52,8 +52,12 @@ protocol GridModel: AnyObject {
     func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)?
     /// Conditional formatting for a cell (Home ▸ Conditional Formatting).
     func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule?
+    /// Attachment/OLE cells: current bytes and a way to replace them.
+    func blobValue(_ row: Int, _ col: Int) -> Data?
+    func setBlob(row: Int, col: Int, data: Data?) throws
+    func isAttachment(_ col: Int) -> Bool
 }
-extension GridModel { func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? { nil };  var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
+extension GridModel { func blobValue(_ row: Int, _ col: Int) -> Data? { nil }; func setBlob(row: Int, col: Int, data: Data?) throws {}; func isAttachment(_ col: Int) -> Bool { false }; func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? { nil };  var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
 
 /// Lazy, chunk-cached model over a table (handles 100k+ rows).
 final class TableGridModel: GridModel {
@@ -64,6 +68,12 @@ final class TableGridModel: GridModel {
     var onEdit: ((Int64, String, String) -> Void)?   // for undo (rowid, field, old text)
 
     init(td: TableData) { self.td = td; reload() }
+    func isAttachment(_ col: Int) -> Bool { [.attachment, .blob].contains(td.def.fields[col].type) }
+    func blobValue(_ row: Int, _ col: Int) -> Data? { if case .blob(let d) = value(row, col) { return d }; return nil }
+    func setBlob(row: Int, col: Int, data: Data?) throws {
+        guard let id = rowid(row) else { return }
+        try td.updateBlob(rowid: id, field: td.def.fields[col].name, data: data); cache[row / chunkSize] = nil
+    }
     var rules: [DatasheetRule] = []
     private var ruleHits: [Int64: [Bool]] = [:]
     func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? {
@@ -405,6 +415,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
                 let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") }
+            else if model.editable, model.isAttachment(ci), !model.isNewRow(row), t.clickedRow == row, NSApp.currentEvent?.clickCount == 2 { attachFile(row, ci) }
             else if model.editable, let l = model.lookup(ci), l.limit || t.clickedRow == row, !l.options.isEmpty {       // Lookup field: choose from the list
                 let cur = model.rawText(row, ci)
                 let items = l.options.prefix(300).map { o in var e = MenuEntry(title: o.display); e.checked = (o.value == cur); e.action = { [weak self] in self?.commit(row: row, col: ci, text: o.value) }; return e }
@@ -461,6 +472,11 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
                   MenuEntry(title: "Contains “\(v)”", icon: "text.magnifyingglass", action: { [weak self] in self?.fHas() }), .divider,
                   MenuEntry(title: "Sort A to Z", icon: "arrow.up", action: { [weak self] in self?.sAsc() }), MenuEntry(title: "Sort Z to A", icon: "arrow.down", action: { [weak self] in self?.sDesc() }), .divider]
         }
+        if row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]), model.isAttachment(ci), !model.isNewRow(row) {
+            m += [.divider, MenuEntry(title: "Attach File…", icon: "paperclip", enabled: model.editable, action: { [weak self] in self?.attachFile(row, ci) }),
+                  MenuEntry(title: "Save Attachment As…", icon: "square.and.arrow.down", enabled: model.blobValue(row, ci) != nil, action: { [weak self] in self?.saveAttachment(row, ci) }),
+                  MenuEntry(title: "Remove Attachment", icon: "xmark", enabled: model.editable && model.blobValue(row, ci) != nil, action: { [weak self] in self?.removeAttachment(row, ci) }), .divider]
+        }
         if model.editable {
             m += [MenuEntry(title: "Cut", icon: "scissors", shortcut: "⌘X", action: { [weak self] in self?.doCut() }), MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.doCopy() }),
                   MenuEntry(title: "Paste", icon: "doc.on.clipboard", shortcut: "⌘V", action: { [weak self] in self?.doPaste() }), .divider,
@@ -469,6 +485,18 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         return m
     }
     var ctxRow = 0, ctxCol = 0
+    func attachFile(_ row: Int, _ ci: Int) {
+        let o = NSOpenPanel(); o.title = "Attach File"; o.canChooseFiles = true; o.canChooseDirectories = false
+        guard o.runModal() == .OK, let u = o.url, let d = try? Data(contentsOf: u) else { return }
+        if d.count > 64 * 1024 * 1024 { parent.onError(DBError("That file is larger than 64 MB.")); return }
+        do { try model.setBlob(row: row, col: ci, data: AttachmentCodec.encode(name: u.lastPathComponent, data: d)); table?.reloadData() } catch { parent.onError(error) }
+    }
+    func saveAttachment(_ row: Int, _ ci: Int) {
+        guard let blob = model.blobValue(row, ci) else { return }
+        let a = AttachmentCodec.decode(blob); let sp = NSSavePanel(); sp.nameFieldStringValue = a?.name ?? "attachment"
+        if sp.runModal() == .OK, let u = sp.url { try? (a?.data ?? blob).write(to: u) }
+    }
+    func removeAttachment(_ row: Int, _ ci: Int) { do { try model.setBlob(row: row, col: ci, data: nil); table?.reloadData() } catch { parent.onError(error) } }
     @objc func fEq() { onFilterSelection?(ctxCol, ctxRow, "=") }
     @objc func fNe() { onFilterSelection?(ctxCol, ctxRow, "<>") }
     @objc func fHas() { onFilterSelection?(ctxCol, ctxRow, "contains") }

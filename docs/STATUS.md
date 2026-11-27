@@ -93,3 +93,7 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 ## Round 3
 * Datasheet **conditional formatting** (Home ▸ Text Formatting ▸ Conditional Formatting): per-table rules saved in the database, evaluated by SQLite; **Linked Table Manager** dialog; report **running sums**; VBA banner in the module editor.
 * Hand-verified: VBA module run (consent prompt, execution), datasheet conditional formatting render, Linked Table Manager (Refresh All), link indicator in the Navigation Pane.
+
+## Round 4
+* **File ▸ Print / Print Preview** (⌘P / ⇧⌘P) for tables, queries (via a temp view), forms and reports; Backstage Print page.
+* **Insert Field** in the datasheet column menu; **Attachment fields** (Attach File…, Save Attachment As…, Remove; double-click to attach; stored as name + bytes in the Access file and round-tripped).

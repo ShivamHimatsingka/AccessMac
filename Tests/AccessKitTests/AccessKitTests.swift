@@ -407,6 +407,8 @@ final class AccessKitTests: XCTestCase {
         let formJSON = try doc.project.object(.form, "Customer Details")!.definition
         let macroJSON = try doc.project.object(.macro, "Open Customers")!.definition
         try doc.project.setFolder(.table, "Products", folder: "Catalog")
+        try doc.project.createTable(TableDef(name: "Docs", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "File", type: .attachment)]))
+        try doc.project.db.execute("INSERT INTO Docs DEFAULT VALUES"); try TableData(project: doc.project, table: "Docs").updateBlob(rowid: 1, field: "File", data: AttachmentCodec.encode(name: "a.bin", data: Data([0, 1, 2, 255])))
         try doc.project.setDataMacro(table: "Customers", event: "AfterInsert", MacroDef(steps: [MacroStep(.comment, ["text": "audit"])]))
         try doc.project.db.execute("INSERT INTO Customers(Company,Contact,Email) VALUES('Zed Co','Zed Z','z@z.z')")
         XCTAssertTrue(doc.isDirty)
@@ -426,6 +428,8 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try re.project.object(.form, "Customer Details")!.definition, formJSON)       // forms live inside the accdb
         XCTAssertEqual(try re.project.object(.macro, "Open Customers")!.definition, macroJSON)
         XCTAssertEqual(try re.project.objects(.table).first { $0.name == "Products" }?.folder, "Catalog")
+        guard case .blob(let att) = try re.project.db.scalar("SELECT File FROM Docs") else { return XCTFail("attachment lost in the accdb round trip") }
+        XCTAssertEqual(AttachmentCodec.decode(att)?.name, "a.bin"); XCTAssertEqual(AttachmentCodec.decode(att)?.data, Data([0, 1, 2, 255]))
         XCTAssertEqual(re.project.dataMacro(table: "Customers", event: "AfterInsert")?.steps.first?.args["text"], "audit")     // data macros live in the accdb
         let cu = try re.project.loadTable("Customers")
         XCTAssertEqual(cu.fields.first { $0.name == "Company" }!.description, "Legal name")
@@ -1115,5 +1119,20 @@ final class AccessKitTests: XCTestCase {
         var d = try p.loadTable("T"); d.fields.insert(FieldDef(name: "Field1", type: .shortText), at: 2); try p.alterTable("T", to: d)
         XCTAssertEqual(try p.loadTable("T").fields.map(\.name), ["ID", "A", "Field1", "B"])
         XCTAssertEqual(try p.db.query("SELECT A, B FROM T ORDER BY ID").rows.map { $0.map(\.description) }, [["x", "1"], ["y", "2"]])
+    }
+
+    func testAttachmentFields() throws {
+        let blob = AttachmentCodec.encode(name: "notes.txt", data: Data("hello\nworld".utf8))
+        let back = AttachmentCodec.decode(blob); XCTAssertEqual(back?.name, "notes.txt"); XCTAssertEqual(String(data: back!.data, encoding: .utf8), "hello\nworld")
+        XCTAssertTrue(AttachmentCodec.describe(blob).contains("notes.txt")); XCTAssertNil(AttachmentCodec.decode(Data("plain".utf8)))
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accatt-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "File", type: .attachment)]))
+        try p.db.execute("INSERT INTO T DEFAULT VALUES")
+        let td = try TableData(project: p, table: "T")
+        try td.updateBlob(rowid: 1, field: "File", data: blob)
+        guard case .blob(let stored) = try p.db.scalar("SELECT File FROM T") else { return XCTFail("not a blob") }
+        XCTAssertEqual(AttachmentCodec.decode(stored)?.name, "notes.txt")
+        try td.updateBlob(rowid: 1, field: "File", data: nil); XCTAssertTrue(try p.db.scalar("SELECT File FROM T").isNull)
+        XCTAssertThrowsError(try td.updateBlob(rowid: 1, field: "ID", data: blob))
     }
 }
