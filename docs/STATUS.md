@@ -85,3 +85,5 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * **Reports:** Group On intervals, Sort Descending, Hide Details, page break after group.
 * **Application:** startup form + AutoExec macro (⇧ bypasses), Startup Options, Filter by Form, Access syntax in datasheet filters, XML/HTML export, XML import, datasheet shortcuts (⌘; date, ⇧⌘; time, ⌘' copy above, ⌘+ new, ⌘− delete, F2 edit).
 * **Still missing:** database password/encryption, frozen datasheet columns, row height, multi-level report grouping, running sum, SetProperty on every control property, Report Themes, free-form report designer, VBA (JavaScript scripting instead).
+* Verified by hand in the installed app: Filter by Form, data-macro editor, Split Form (selecting a datasheet row moves the form to that record).
+* Policy: icons are drawn in-house (`AccessIcons.swift`); Microsoft's icon artwork is not copied or extracted.
