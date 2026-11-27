@@ -174,10 +174,30 @@ public struct ConditionalFormat: Codable, Equatable, Identifiable {
         switch op { case "=": return v.description == value; case "<>": return v.description != value; case "contains": return v.description.localizedCaseInsensitiveContains(value); default: return false }
     }
 }
+/// A free-form control placed in a report's page header or page footer (positions in points from the band's top-left corner).
+public struct ReportControl: Codable, Equatable, Identifiable {
+    public var id = UUID()
+    public var kind = "label"            // label, text, line, rect
+    public var band = "header"           // header, footer
+    public var x: Double = 0, y: Double = 0, w: Double = 120, h: Double = 18
+    public var text = ""                 // label text, or for "text" an expression: =[Page] & " of " & [Pages], =DSum("Amt","Sales")
+    public var size: Double = 10, bold = false, align = "left", color = "#000000"
+    public init(kind: String = "label", band: String = "header", text: String = "") { self.kind = kind; self.band = band; self.text = text }
+    enum CodingKeys: String, CodingKey { case id, kind, band, x, y, w, h, text, size, bold, align, color }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "label"; band = try c.decodeIfPresent(String.self, forKey: .band) ?? "header"
+        x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0; y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0; w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 120; h = try c.decodeIfPresent(Double.self, forKey: .h) ?? 18
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""; size = try c.decodeIfPresent(Double.self, forKey: .size) ?? 10; bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#000000"
+    }
+}
+
 public struct ReportDef: Codable, Equatable {
     public var recordSource = ""; public var title = ""
     public var columns: [ReportColumn] = []
     public var groupBy = ""; public var sortBy = ""
+    public var controls: [ReportControl] = []   // free-form header/footer controls
     public var groupBy2 = ""                    // second grouping level (inside the first)
     public var landscape = false
     public var pageWidth: Double = 612, pageHeight: Double = 792, margin: Double = 40
@@ -190,7 +210,7 @@ public struct ReportDef: Codable, Equatable {
     public var pageBreakAfterGroup = false       // force a new page after each group
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, chartField }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, chartField }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -198,7 +218,7 @@ public struct ReportDef: Codable, Equatable {
         landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
-        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""
+        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""; controls = try c.decodeIfPresent([ReportControl].self, forKey: .controls) ?? []
     }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }
@@ -289,6 +309,16 @@ public enum ReportEngine {
         return lines
     }
 
+    /// Text of a free-form control: plain text, or `=expression` (Access dialect) with [Page], [Pages], [RecordCount] substituted.
+    public static func controlText(_ c: ReportControl, project: Project, page: Int, pages: Int, records: Int) -> String {
+        guard c.kind == "text" || c.text.hasPrefix("=") else { return c.text }
+        var e = c.text; if e.hasPrefix("=") { e.removeFirst() }
+        e = e.replacingOccurrences(of: "[Page]", with: String(page)).replacingOccurrences(of: "[Pages]", with: String(pages)).replacingOccurrences(of: "[RecordCount]", with: String(records))
+        let sql = AccessSQL.translate(e, bracketsAreColumns: true).sql
+        return (try? project.db.scalar("SELECT \(sql)").description) ?? "#Error"
+    }
+    public static func bandHeight(_ report: ReportDef, band: String) -> Double { report.controls.filter { $0.band == band }.map { $0.y + $0.h }.max() ?? 0 }
+
     #if canImport(AppKit)
     /// Renders a paginated PDF. Returns the number of pages.
     @discardableResult
@@ -297,7 +327,8 @@ public enum ReportEngine {
         let pw = report.landscape ? report.pageHeight : report.pageWidth, ph = report.landscape ? report.pageWidth : report.pageHeight
         var box = CGRect(x: 0, y: 0, width: pw, height: ph)
         guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { throw DBError("Could not create PDF at \(url.path)") }
-        let m = report.margin, rowH = 16.0, headH = 56.0, footH = 30.0
+        let m = report.margin, rowH = 16.0, headH = 56.0 + bandHeight(report, band: "header"), footH = 30.0 + bandHeight(report, band: "footer")
+        let records = lines.filter { $0.kind == .detail }.count
         let usableH = ph - m * 2 - headH - footH
         let perPage = max(Int(usableH / rowH), 1)
         // paginate: a page ends when it is full or at a page break
@@ -338,6 +369,24 @@ public enum ReportEngine {
                     for (i, c) in report.columns.enumerated() { draw(l.cells[i], x: x + 2, y: y, w: c.width - 4, bold: true, align: c.align); x += c.width }
                 }
                 y -= rowH
+            }
+            for c in report.controls {
+                let color = hex(c.color)
+                if c.band == "header" {
+                    let top = ph - m - 56.0 - c.y
+                    switch c.kind {
+                    case "line": ctx.setStrokeColor(color.cgColor); ctx.move(to: CGPoint(x: m + c.x, y: top)); ctx.addLine(to: CGPoint(x: m + c.x + c.w, y: top - c.h)); ctx.strokePath()
+                    case "rect": ctx.setStrokeColor(color.cgColor); ctx.stroke(CGRect(x: m + c.x, y: top - c.h, width: c.w, height: c.h))
+                    default: draw(controlText(c, project: project, page: p + 1, pages: pages, records: records), x: m + c.x, y: top - c.h + 3, w: c.w, size: c.size, bold: c.bold, align: c.align, color: color)
+                    }
+                } else {
+                    let top = m + 22.0 + bandHeight(report, band: "footer") - c.y
+                    switch c.kind {
+                    case "line": ctx.setStrokeColor(color.cgColor); ctx.move(to: CGPoint(x: m + c.x, y: top)); ctx.addLine(to: CGPoint(x: m + c.x + c.w, y: top - c.h)); ctx.strokePath()
+                    case "rect": ctx.setStrokeColor(color.cgColor); ctx.stroke(CGRect(x: m + c.x, y: top - c.h, width: c.w, height: c.h))
+                    default: draw(controlText(c, project: project, page: p + 1, pages: pages, records: records), x: m + c.x, y: top - c.h + 3, w: c.w, size: c.size, bold: c.bold, align: c.align, color: color)
+                    }
+                }
             }
             if report.showPageNumbers { draw("Page \(p + 1) of \(pages)", x: m, y: m - 10, w: pw - m * 2, size: 9, align: "center") }
             ctx.endPDFPage()

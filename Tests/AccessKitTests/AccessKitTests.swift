@@ -1027,4 +1027,19 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try vba("' @permissions read\nSub Main()\n On Error Resume Next\n CurrentDb.Execute \"DELETE FROM T\"\n Debug.Print \"after\"\nEnd Sub", project: p), "after")
     }
 
+
+    func testFreeFormReportControls() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accfc-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "V", type: .integer)]))
+        try p.db.execute("INSERT INTO S(V) VALUES (3),(4),(5)")
+        var r = ReportDef(); r.recordSource = "S"; r.columns = [ReportColumn(field: "V", header: "V")]
+        var t = ReportControl(kind: "text", band: "footer", text: "=\"Page \" & [Page] & \" of \" & [Pages] & \" - \" & DSum('V','S') & \" total, \" & [RecordCount] & \" rows\""); t.y = 2
+        var l = ReportControl(kind: "line", band: "header"); l.w = 300; l.h = 0; l.y = 4
+        r.controls = [t, ReportControl(kind: "label", band: "header", text: "Confidential"), l]
+        XCTAssertEqual(ReportEngine.controlText(t, project: p, page: 2, pages: 5, records: 3), "Page 2 of 5 - 12 total, 3 rows")
+        XCTAssertEqual(ReportEngine.bandHeight(r, band: "header"), 18); XCTAssertEqual(ReportEngine.bandHeight(r, band: "footer"), 20)
+        let back = ReportDef.from(json: r.json()); XCTAssertEqual(back.controls.count, 3); XCTAssertEqual(back.controls[1].text, "Confidential")
+        XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).controls.count, 0)
+        XCTAssertEqual(try ReportEngine.renderPDF(project: p, report: r, to: FileManager.default.temporaryDirectory.appendingPathComponent("fc-\(UUID().uuidString).pdf")), 1)
+    }
 }

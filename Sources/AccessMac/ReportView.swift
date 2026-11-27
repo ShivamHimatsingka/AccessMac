@@ -43,6 +43,27 @@ struct ReportDocView: View {
     }
 
     /// Access-style Report Layout view: grey-blue header band (icon, title, date/time), plain column headers, bordered detail cells.
+    func numField(_ label: String, _ b: Binding<Double>) -> some View {
+        HStack(spacing: 2) { Text(label).font(.system(size: 10)); TextField("", value: b, formatter: NumberFormatter()).textFieldStyle(.roundedBorder).frame(width: 46) }
+    }
+    /// Free-form header/footer controls as they will print (page 1 values).
+    func freeBand(_ band: String, width: CGFloat, scale: CGFloat, lines: [ReportEngine.Line]) -> some View {
+        let h = CGFloat(ReportEngine.bandHeight(def, band: band)) * scale
+        let records = lines.filter { $0.kind == .detail }.count
+        return ZStack(alignment: .topLeading) {
+            Color.white
+            ForEach(def.controls.filter { $0.band == band }) { c in
+                let x = CGFloat(c.x) * scale + 12, y = CGFloat(c.y) * scale, w = CGFloat(c.w) * scale, ch = CGFloat(c.h) * scale
+                switch c.kind {
+                case "line": Path { p in p.move(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x + w, y: y + ch)) }.stroke(Color(hexString: c.color), lineWidth: 1)
+                case "rect": Rectangle().stroke(Color(hexString: c.color), lineWidth: 1).frame(width: w, height: ch).offset(x: x, y: y)
+                default: Text(ReportEngine.controlText(c, project: app.project!, page: 1, pages: 1, records: records)).font(.system(size: CGFloat(c.size) * scale * 0.85, weight: c.bold ? .bold : .regular)).foregroundColor(Color(hexString: c.color))
+                    .frame(width: w, alignment: c.align == "right" ? .trailing : (c.align == "center" ? .center : .leading)).offset(x: x, y: y)
+                }
+            }
+        }.frame(width: width, height: max(h, 1), alignment: .topLeading).clipped()
+    }
+
     var layoutView: some View {
         let scale: CGFloat = 1.7
         let lines = (try? ReportEngine.layout(project: app.project!, report: def)) ?? []
@@ -58,6 +79,7 @@ struct ReportDocView: View {
                 }.padding(.horizontal, 16).frame(width: totalW, height: 56).background(Color(hex: 0xD5DBE6))
                 HStack(spacing: 0) { ForEach(def.columns) { c in Text(c.header).font(.system(size: 12)).foregroundColor(Color(hex: 0x595959)).padding(.horizontal, 5).frame(width: CGFloat(c.width) * scale, alignment: c.align == "right" ? .trailing : .leading) } }
                     .padding(.horizontal, 12).frame(height: 28)
+                if def.controls.contains(where: { $0.band == "header" }) { freeBand("header", width: totalW, scale: scale, lines: lines) }
                 Rectangle().fill(Color(white: 0.75)).frame(width: totalW, height: 1)
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                     switch l.kind {
@@ -73,6 +95,7 @@ struct ReportDocView: View {
                             .padding(.horizontal, 12).overlay(alignment: .top) { Rectangle().fill(Color(white: 0.6)).frame(height: 1).padding(.horizontal, 12) }
                     }
                 }
+                if def.controls.contains(where: { $0.band == "footer" }) { freeBand("footer", width: totalW, scale: scale, lines: lines) }
             }.padding(.bottom, 20).scaleEffect(CGFloat(app.zoom), anchor: .topLeading)
         }.defaultScrollAnchor(.topLeading).background(Color.white)
     }
@@ -164,6 +187,25 @@ struct ReportDocView: View {
             row("Paper") { AccessPicker(selection: Binding(get: { def.pageWidth == 595 ? "A4" : (def.pageHeight == 1008 ? "Legal" : "Letter") }, set: { switch $0 { case "A4": def.pageWidth = 595; def.pageHeight = 842; case "Legal": def.pageWidth = 612; def.pageHeight = 1008; default: def.pageWidth = 612; def.pageHeight = 792 } }), options: [("Letter", "Letter"), ("A4", "A4"), ("Legal", "Legal")]) }
             row("Margin") { TextField("", value: $def.margin, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
             Toggle("Page numbers", isOn: $def.showPageNumbers); Toggle("Date and time", isOn: $def.showDate); Toggle("Grand totals", isOn: $def.grandTotals)
+            Divider(); Text("Free-form controls").font(.system(size: 12, weight: .semibold))
+            Text("Labels, text boxes (=expressions, [Page], [Pages]), lines and rectangles in the page header or footer. Positions are points from the band's top-left.").font(.system(size: 10)).foregroundColor(Theme.groupLabel)
+            ForEach($def.controls) { $c in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        AccessPicker(selection: $c.kind, options: [("Label", "label"), ("Text Box", "text"), ("Line", "line"), ("Rectangle", "rect")], width: 92)
+                        AccessPicker(selection: $c.band, options: [("Header", "header"), ("Footer", "footer")], width: 78)
+                        Spacer(minLength: 0); Button { def.controls.removeAll { $0.id == c.id } } label: { AccessIcon(name: "xmark", size: 12) }.buttonStyle(.plain)
+                    }
+                    if c.kind == "label" || c.kind == "text" { TextField(c.kind == "text" ? "=expression, e.g. =\"Page \" & [Page] & \" of \" & [Pages]" : "Text", text: $c.text).textFieldStyle(.roundedBorder) }
+                    HStack(spacing: 3) {
+                        numField("X", $c.x); numField("Y", $c.y); numField("W", $c.w); numField("H", $c.h)
+                        if c.kind == "label" || c.kind == "text" { Toggle("B", isOn: $c.bold).toggleStyle(.checkbox); TextField("", value: $c.size, formatter: NumberFormatter()).textFieldStyle(.roundedBorder).frame(width: 34) }
+                        ColorPicker("", selection: Binding(get: { Color(hexString: c.color) }, set: { c.color = $0.hexString() })).labelsHidden()
+                    }
+                }.padding(4).background(Color(white: 0.97)).overlay(Rectangle().stroke(Color(white: 0.85)))
+            }
+            HStack { Menu("Add Control") { Button("Label") { def.controls.append(ReportControl(kind: "label", text: "Label")) }; Button("Text Box") { def.controls.append(ReportControl(kind: "text", text: "=[Page]")) }
+                Button("Line") { var c = ReportControl(kind: "line"); c.h = 0; c.w = 200; def.controls.append(c) }; Button("Rectangle") { var c = ReportControl(kind: "rect"); c.h = 24; def.controls.append(c) } }.frame(width: 120); Spacer() }
             Divider(); Text("Columns").font(.system(size: 12, weight: .semibold))
             ForEach($def.columns) { $c in
                 VStack(alignment: .leading, spacing: 2) {
