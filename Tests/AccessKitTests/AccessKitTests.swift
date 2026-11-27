@@ -1051,4 +1051,21 @@ final class AccessKitTests: XCTestCase {
         XCTAssertFalse(try p.db.scalar("SELECT json FROM _mx_layout WHERE key='security:password'").description.contains("s3cret"))     // only a salted hash is stored
         try p.setPassword(nil); XCTAssertFalse(p.hasPassword)
     }
+
+    /// Not a real test: with ACCESSMAC_SEED_OUT=<path.accdb> it writes a database used for hand-testing the UI (startup, conditional formatting, events, VBA).
+    func testSeedManualTestDatabase() throws {
+        guard let out = ProcessInfo.processInfo.environment["ACCESSMAC_SEED_OUT"] else { throw XCTSkip("seed only") }
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let url = URL(fileURLWithPath: out); try? FileManager.default.removeItem(at: url)
+        let doc = try SampleDatabase.createDocument(at: url, customers: 10, orders: 20); let p = doc.project
+        try p.saveObject(.macro, name: "AutoExec", definition: MacroDef(steps: [MacroStep(.messageBox, ["message": "AutoExec ran", "title": "Startup"])]).json())
+        try p.saveObject(.macro, name: "Block", definition: MacroDef(steps: [MacroStep(.cancelEvent)]).json())
+        var f = FormDef.generate(for: try p.loadTable("Products")); f.title = "Rules Form"
+        for i in f.controls.indices where f.controls[i].field == "UnitPrice" { f.controls[i].rules = [ControlRule(expression: "[UnitPrice] > 50", foreColor: "#FFFFFF", backColor: "#C00000", bold: true)]; f.controls[i].format = "Currency" }
+        f.events["BeforeUpdate"] = "macro:Block"
+        try p.saveObject(.form, name: "Rules Form", definition: f.json())
+        p.startupForm = "Rules Form"
+        try p.saveObject(.module, name: "Hello", definition: "' @permissions read, ui\nOption Explicit\nSub Main()\n    Dim rs As Object\n    Set rs = CurrentDb.OpenRecordset(\"SELECT COUNT(*) AS n FROM Products\")\n    MsgBox \"Products: \" & rs!n\nEnd Sub\n")
+        try doc.save(); try doc.close()
+    }
 }

@@ -25,6 +25,7 @@ final class FormRuntime: ObservableObject {
     @Published var filter = ""
     @Published var tabPage: [UUID: String] = [:]
     @Published var overrides: [String: [String: String]] = [:]      // SetProperty: control name → property → value
+    @Published var revision = 0                                   // bumps when an edit is rejected so text boxes show the stored value again
     @Published var splitVersion = 0                               // bumps when records change (Split Form datasheet reload)
     @Published var focusControl: String?                           // GoToControl
     private var inCurrent = false
@@ -126,12 +127,12 @@ final class FormRuntime: ObservableObject {
             // Access-style rule: the field name may be omitted (">=0 And <=100", Like "A*") or written as [Field]
             let rule = AccessSQL.fieldRule(field: "__v", rule: c.validationRule.replacingOccurrences(of: "[\(field)]", with: "[__v]"))
             let ok = try? project.db.scalar("WITH t(__v) AS (SELECT ?) SELECT (\(rule)) FROM t", [Double(text) != nil ? DBValue.real(Double(text)!) : .text(text)])
-            if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); objectWillChange.send(); return }
+            if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); revision += 1; return }
         }
-        if runEvent("BeforeUpdate") { objectWillChange.send(); return }       // the macro cancelled the update
+        if runEvent("BeforeUpdate") { revision += 1; return }       // the macro cancelled the update
         if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); return }
         do { try td?.update(rowid: ids[idx], field: field, text: text); splitVersion += 1; loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
-        catch { onError(error); objectWillChange.send() }
+        catch { onError(error); revision += 1 }
     }
     /// Inserts a pending new record.
     @discardableResult func saveRecord() -> Bool {

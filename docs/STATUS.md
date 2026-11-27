@@ -84,6 +84,8 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * **Tables:** data macros (BeforeChange, BeforeDelete, AfterInsert, AfterUpdate, AfterDelete; SetField/RaiseError; transactional), Lookup fields, Input Mask + Caption, linked tables (CSV/TSV/Excel/XML/JSON/SQLite: read-only, refreshable, convertible).
 * **Reports:** Group On intervals, Sort Descending, Hide Details, page break after group.
 * **Application:** startup form + AutoExec macro (⇧ bypasses), Startup Options, Filter by Form, Access syntax in datasheet filters, XML/HTML export, XML import, datasheet shortcuts (⌘; date, ⇧⌘; time, ⌘' copy above, ⌘+ new, ⌘− delete, F2 edit).
-* **Still missing:** database password/encryption, frozen datasheet columns, row height, multi-level report grouping, running sum, SetProperty on every control property, Report Themes, free-form report designer, VBA (JavaScript scripting instead).
+* **Added after that:** VBA subset (transpiled to the sandboxed script engine, Create ▸ Visual Basic), free-form report controls (labels, text boxes with expressions, lines, rectangles in header/footer), Freeze Fields in the datasheet, app-level database password (labelled: not encryption), two-level report grouping, Row Height.
+* **Verified by hand:** startup form + AutoExec macro, conditional formatting (red fill on UnitPrice > 50), BeforeUpdate + CancelEvent (edit reverts), Filter by Form, Split Form, data-macro editor, frozen columns (layout).
+* **Still missing:** true file encryption (not possible without breaking .accdb compatibility), running sums, report themes, a drag-and-drop free-form report designer, VBA classes/ADO/forms object model, SetProperty on every control property.
 * Verified by hand in the installed app: Filter by Form, data-macro editor, Split Form (selecting a datasheet row moves the form to that record).
 * Policy: icons are drawn in-house (`AccessIcons.swift`); Microsoft's icon artwork is not copied or extracted.
