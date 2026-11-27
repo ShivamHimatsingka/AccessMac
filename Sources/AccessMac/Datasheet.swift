@@ -19,6 +19,12 @@ final class DatasheetVM: ObservableObject {
     @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
     @Published var search = ""
     var coord: GridCoordinator?
+    @Published var frozen: [String] = []          // Freeze Fields: names of the columns that stay put while the rest scroll
+    @Published var frozenWidth: CGFloat = 0
+    weak var coordL: GridCoordinator?, coordR: GridCoordinator?
+    func freeze(upTo ci: Int) { let t = model.columnTitles; guard ci >= 0, ci < t.count else { return }; frozen = Array(t[0...ci]); frozenWidth = CGFloat(22) + frozen.reduce(0) { $0 + max(96, CGFloat($1.count) * 6.6 + 26) + 1 }; version += 1 }
+    func unfreeze() { frozen = []; version += 1 }
+    func updateFrozenWidth() { if let t = coordL?.table { let w = t.tableColumns.filter { !$0.isHidden }.reduce(CGFloat(0)) { $0 + $1.width + 1 }; if abs(w - frozenWidth) > 0.5 { DispatchQueue.main.async { self.frozenWidth = w } } } }
     var undoStack: [(Int64, String, String)] = []
     var redoStack: [(Int64, String, String)] = []
 
@@ -86,6 +92,17 @@ struct DatasheetBody: View {
     var body: some View {
         VStack(spacing: 0) {
             if showFind { findBar }
+            if vm.frozen.isEmpty { mainGrid } else { frozenGrid }
+            if vm.totalsOn { totalsRow }
+            navigator
+        }
+        .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
+        .onAppear { wire(); syncSelectedField() }
+        .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
+        .sheet(isPresented: $showFilterForm) { FilterByFormSheet(vm: vm, isPresented: $showFilterForm) }
+    }
+
+    var mainGrid: some View {
             GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
@@ -94,16 +111,31 @@ struct DatasheetBody: View {
                                 c.onPasteRows = { rows in paste(rows) }
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                                 c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
-                                c.onHeaderAction = { act, ci in vm.selCol = ci; if act == "rename" { renameField() } else { deleteField() } }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                               }, rowHeight: vm.rowHeight)
                 .id(vm.version)
-            if vm.totalsOn { totalsRow }
-            navigator
+    }
+
+    /// Freeze Fields: the frozen columns sit in their own table on the left; the rest scroll horizontally beside it. Rows and selection stay in step.
+    var frozenGrid: some View {
+        let all = vm.model.columnTitles; let fz = Set(vm.frozen)
+        return HStack(spacing: 0) {
+            GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
+                              hiddenColumns: Set(all.filter { !fz.contains($0) }), fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: false,
+                              coordinatorHook: { c in vm.coord = c; vm.coordL = c; c.onResize = { vm.updateFrozenWidth() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
+                                c.peer = vm.coordR; vm.coordR?.peer = c; c.linkScroll(); vm.coordR?.linkScroll(); vm.updateFrozenWidth() },
+                              rowMarkers: true, rowHeight: vm.rowHeight, showVScroll: false, showHScroll: false)
+                .id(vm.version).frame(width: max(vm.frozenWidth, 60))
+            Rectangle().fill(Color(white: 0.55)).frame(width: 2)
+            GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
+                              hiddenColumns: fz, fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
+                              coordinatorHook: { c in vm.coordR = c; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
+                                c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
+                                c.peer = vm.coordL; vm.coordL?.peer = c; c.linkScroll(); vm.coordL?.linkScroll() },
+                              rowMarkers: false, rowHeight: vm.rowHeight)
+                .id(vm.version)
         }
-        .onChange(of: vm.tick) { _ in vm.coord?.table?.reloadData() }
-        .onAppear { wire(); syncSelectedField() }
-        .sheet(isPresented: $showFilter) { FilterSheet(vm: vm, isPresented: $showFilter) }
-        .sheet(isPresented: $showFilterForm) { FilterByFormSheet(vm: vm, isPresented: $showFilterForm) }
     }
 
     /// Access's Totals row: one cell per column; click a cell to pick Sum / Average / Count / Minimum / Maximum.
@@ -242,6 +274,8 @@ struct DatasheetBody: View {
                 case "record.delete": vm.coord?.deleteSelected()
                 case "record.refresh": vm.reload()
                 case "record.totals": vm.totalsOn.toggle(); vm.tick += 1
+                case let f where f.hasPrefix("ds.freeze:"): vm.freeze(upTo: Int(f.dropFirst(10)) ?? 0)
+                case "ds.unfreeze": vm.unfreeze()
                 case "ds.rowheight":
                     if let t = promptText("Row Height", "Row height in points (blank = standard):", initial: vm.rowHeight.map { String(Int($0)) } ?? ""), true { vm.rowHeight = Double(t).map { CGFloat(min(max($0, 14), 120)) }; vm.tick += 1 }
                 case "spell": spellCheck()

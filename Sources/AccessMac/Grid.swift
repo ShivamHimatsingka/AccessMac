@@ -221,10 +221,11 @@ struct GridRepresentable: NSViewRepresentable {
     var coordinatorHook: ((GridCoordinator) -> Void)? = nil
     var rowMarkers = true
     var rowHeight: CGFloat? = nil          // Records ▸ More ▸ Row Height
+    var showVScroll = true, showHScroll = true      // frozen-columns split uses two tables
 
     func makeCoordinator() -> GridCoordinator { GridCoordinator() }
     func makeNSView(context: Context) -> NSScrollView {
-        let sv = NSScrollView(); sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true; sv.borderType = .noBorder
+        let sv = NSScrollView(); sv.hasVerticalScroller = showVScroll; sv.hasHorizontalScroller = showHScroll; sv.borderType = .noBorder
         let tv = GridTableView(); tv.allowsMultipleSelection = true; tv.allowsColumnReordering = true; tv.allowsColumnResizing = true
         tv.rowHeight = 18; tv.intercellSpacing = NSSize(width: 1, height: 1); tv.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
         tv.gridColor = Theme.ns(0xDADADA); tv.usesAlternatingRowBackgroundColors = false; tv.backgroundColor = .white
@@ -248,6 +249,22 @@ struct GridRepresentable: NSViewRepresentable {
 
 final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     nonisolated(unsafe) static weak var last: GridCoordinator?      // automation hook target (--lookup-pick)
+    /// Frozen columns: the two tables of a split datasheet stay aligned (vertical scroll and row selection).
+    weak var peer: GridCoordinator?
+    var syncing = false
+    var onResize: (() -> Void)?
+    private var scrollObserver: NSObjectProtocol?
+    func linkScroll() {
+        guard let clip = table?.enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        if let o = scrollObserver { NotificationCenter.default.removeObserver(o) }
+        scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+            guard let self = self, !self.syncing, let pc = self.peer?.table?.enclosingScrollView?.contentView else { return }
+            let y = clip.bounds.origin.y; if abs(pc.bounds.origin.y - y) > 0.5 {
+                self.peer?.syncing = true; pc.scroll(to: NSPoint(x: pc.bounds.origin.x, y: y)); pc.enclosingScrollView?.reflectScrolledClipView(pc); self.peer?.syncing = false }
+        }
+    }
+    func tableViewColumnDidResize(_ n: Notification) { onResize?() }
     /// Automation: choose a Lookup list item for a cell exactly as the dropdown would.
     /// Datasheet keyboard shortcuts; returns true when handled.
     func shortcut(_ tag: String) -> Bool {
@@ -355,6 +372,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
     func tableViewSelectionDidChange(_ n: Notification) {
         guard let t = table else { return }
+        if !syncing, let p = peer, let pt = p.table, pt.selectedRowIndexes != t.selectedRowIndexes { p.syncing = true; pt.selectRowIndexes(t.selectedRowIndexes, byExtendingSelection: false); p.syncing = false }
         parent.onSelect(t.selectedRow, currentCol)
         t.reloadData(forRowIndexes: IndexSet(integersIn: 0..<t.numberOfRows), columnIndexes: IndexSet(integer: 0)); t.headerView?.needsDisplay = true
     }
@@ -407,6 +425,8 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.copySelection() }), .divider,
             MenuEntry(title: "Field Width…", icon: "arrow.left.and.right", action: { if let v = promptText("Column Width", "Width in pixels:", initial: String(Int(tc.width))), let w = Double(v), w >= 10 { tc.width = CGFloat(w) } }),
             MenuEntry(title: "Hide Fields", icon: "eye.slash", action: { tc.isHidden = true }),
+            MenuEntry(title: "Freeze Fields", icon: "pin", action: { [weak self] in self?.onHeaderAction?("freeze", ci) }),
+            MenuEntry(title: "Unfreeze All Fields", icon: "pin.slash", action: { [weak self] in self?.onHeaderAction?("unfreeze", ci) }),
         ]
         let hidden = t.tableColumns.filter { $0.isHidden && $0.identifier.rawValue.hasPrefix("c") }
         m.append(MenuEntry(title: "Unhide Fields…", icon: "eye", enabled: !hidden.isEmpty, action: { [weak self] in
