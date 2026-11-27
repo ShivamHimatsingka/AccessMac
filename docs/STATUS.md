@@ -89,3 +89,7 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * **Still missing:** true file encryption (not possible without breaking .accdb compatibility), running sums, report themes, a drag-and-drop free-form report designer, VBA classes/ADO/forms object model, SetProperty on every control property.
 * Verified by hand in the installed app: Filter by Form, data-macro editor, Split Form (selecting a datasheet row moves the form to that record).
 * Policy: icons are drawn in-house (`AccessIcons.swift`); Microsoft's icon artwork is not copied or extracted.
+
+## Round 3
+* Datasheet **conditional formatting** (Home ▸ Text Formatting ▸ Conditional Formatting): per-table rules saved in the database, evaluated by SQLite; **Linked Table Manager** dialog; report **running sums**; VBA banner in the module editor.
+* Hand-verified: VBA module run (consent prompt, execution), datasheet conditional formatting render, Linked Table Manager (Refresh All), link indicator in the Navigation Pane.

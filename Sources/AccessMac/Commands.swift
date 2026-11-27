@@ -120,6 +120,7 @@ extension AppState {
         case "tools.duplicates": if let t = tableForTools("Find duplicates in which table?") { sheet = .duplicates(t) }
         case "import.csv", "import.tsv", "import.xlsx", "import.json": importFile(id)
         case "link.csv", "link.xlsx", "link.xml", "link.json", "link.sqlite": linkDataSource(String(id.dropFirst(5)))
+        case "link.manager": sheet = .linkManager
         case "link.refreshall":
             guard let p = project else { break }
             let links = LinkedTables.all(p); if links.isEmpty { info("There are no linked tables. Use External Data ▸ Link to Data Source."); break }

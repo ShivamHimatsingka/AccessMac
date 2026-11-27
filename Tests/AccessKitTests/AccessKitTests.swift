@@ -1065,6 +1065,8 @@ final class AccessKitTests: XCTestCase {
         f.events["BeforeUpdate"] = "macro:Block"
         try p.saveObject(.form, name: "Rules Form", definition: f.json())
         p.startupForm = "Rules Form"
+        let csv = url.deletingLastPathComponent().appendingPathComponent("people.csv"); try "Name,City\nAnn,Oslo\nBob,Lima\n".write(to: csv, atomically: true, encoding: .utf8)
+        try LinkedTables.link(project: p, url: csv, kind: "csv", table: "People")
         var dr = DatasheetRule(field: "UnitPrice", expression: "[UnitPrice] > 50"); dr.backColor = "#C00000"; dr.foreColor = "#FFFFFF"; dr.bold = true
         try p.setDatasheetRules("Products", [dr, DatasheetRule(field: "", expression: "[Category] = 'Dairy'")])
         try p.saveObject(.module, name: "Hello", definition: "' @permissions read, ui\nOption Explicit\nSub Main()\n    Dim rs As Object\n    Set rs = CurrentDb.OpenRecordset(\"SELECT COUNT(*) AS n FROM Products\")\n    MsgBox \"Products: \" & rs!n\nEnd Sub\n")

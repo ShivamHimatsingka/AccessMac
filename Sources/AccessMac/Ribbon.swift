@@ -145,7 +145,7 @@ struct RibbonView: View {
                 RGroup(title: "Linked Tables", cols: [.large(RItem("link.menu", "Link to Data Source", "link", menu: [
                     RItem("link.csv", "Text / CSV File", "doc.plaintext"), RItem("link.xlsx", "Excel Workbook", "tablecells"), RItem("link.xml", "XML File", "chevron.left.forwardslash.chevron.right"),
                     RItem("link.json", "JSON File", "curlybraces"), RItem("link.sqlite", "SQLite Table", "cylinder")])),
-                    .smalls([RItem("link.refreshall", "Refresh All Links", "arrow.clockwise"), RItem("link.refresh", "Refresh Link…", "arrow.triangle.2.circlepath"), RItem("link.unlink", "Convert to Local Table…", "xmark")])]),
+                    .smalls([RItem("link.manager", "Linked Table Manager", "link"), RItem("link.refreshall", "Refresh All Links", "arrow.clockwise"), RItem("link.refresh", "Refresh Link…", "arrow.triangle.2.circlepath"), RItem("link.unlink", "Convert to Local Table…", "xmark")])]),
                 RGroup(title: "Export", cols: [.large(RItem("export.xlsx", "Excel", "tablecells")), .large(RItem("export.csv", "Text File", "doc.plaintext")), .large(RItem("export.pdf", "PDF or XPS", "doc.richtext")),
                     .smalls([RItem("export.accdb", "Access", "externaldrive"), RItem("export.json", "JSON", "curlybraces"),
                              RItem("export.more", "More", "ellipsis", menu: [RItem("export.tsv", "Tab-Separated File", "doc.plaintext"), RItem("export.html", "HTML Document", "doc.richtext"), RItem("export.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("export.mdb", "Access 2000 (.mdb)", "externaldrive"), RItem("export.sqlite", "SQLite Database", "cylinder")])])]),

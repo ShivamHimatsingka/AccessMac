@@ -9,6 +9,7 @@ struct SheetHost: View {
     var body: some View {
         Group {
             switch kind {
+            case .linkManager: LinkedTableManagerSheet()
             case .importWizard(let u): ImportWizard(url: u)
             case .exportDialog(let t): ExportDialog(table: t)
             case .findReplace(let t): FindReplaceSheet(table: t)
@@ -291,5 +292,52 @@ struct WizardSheet: View {
                 let n = unique(.query, name); try p.saveObject(.query, name: n, definition: QueryDefBox(def: q).json()); app.navVersion += 1; dismiss(); app.openDoc(.query(n))
             }
         } catch { app.showError(error) }
+    }
+}
+
+
+/// External Data ▸ Linked Table Manager: every linked table with its source, row count and last refresh; refresh, relink to a new file, or convert to a local table.
+struct LinkedTableManagerSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+    @State private var links: [(String, LinkInfo)] = []
+    @State private var selected: Set<String> = []
+    @State private var status = ""
+    func reload() { links = (app.project.map { LinkedTables.all($0) } ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
+    func fmt(_ t: Double) -> String { let d = DateFormatter(); d.dateStyle = .short; d.timeStyle = .short; return d.string(from: Date(timeIntervalSince1970: t)) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Linked Table Manager").font(.headline)
+            if links.isEmpty { Text("There are no linked tables. Use External Data ▸ Link to Data Source.").foregroundColor(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity) }
+            else {
+                List(selection: $selected) {
+                    ForEach(links, id: \.0) { name, i in
+                        HStack(spacing: 10) {
+                            AccessIcon(name: "link", size: 14)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(name).font(.system(size: 12, weight: .semibold))
+                                Text((i.path as NSString).abbreviatingWithTildeInPath + (i.source.isEmpty ? "" : "  ▸  \(i.source)")).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer()
+                            if !FileManager.default.fileExists(atPath: i.path) { Text("source missing").font(.system(size: 11)).foregroundColor(.red) }
+                            else if LinkedTables.sourceChanged(i) { Text("changed").font(.system(size: 11)).foregroundColor(.orange) }
+                            Text("\(i.rows) rows · \(fmt(i.refreshed))").font(.system(size: 11)).foregroundColor(.secondary)
+                        }.tag(name)
+                    }
+                }.frame(width: 640, height: 220)
+            }
+            if !status.isEmpty { Text(status).font(.caption).foregroundColor(.secondary) }
+            HStack {
+                Button("Refresh Selected") { run { p, t in "\(t): \(try LinkedTables.refresh(project: p, table: t)) rows" } }.disabled(selected.isEmpty)
+                Button("Refresh All") { selected = Set(links.map(\.0)); run { p, t in "\(t): \(try LinkedTables.refresh(project: p, table: t)) rows" } }.disabled(links.isEmpty)
+                Button("Convert to Local") { run { p, t in try LinkedTables.unlink(p, t); return "\(t): now a local table" } }.disabled(selected.isEmpty)
+                Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(16).onAppear { reload() }
+    }
+    func run(_ f: (Project, String) throws -> String) {
+        guard let p = app.project else { return }
+        status = selected.sorted().map { t in (try? f(p, t)) ?? "\(t): failed" }.joined(separator: "   ")
+        app.navVersion += 1; reload()
     }
 }
