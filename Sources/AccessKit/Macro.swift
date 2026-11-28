@@ -9,9 +9,9 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case setProperty = "SetProperty", goToControl = "GoToControl"
     case setField = "SetField", raiseError = "RaiseError"       // data macros (table events)
     case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
-    case createRecord = "CreateRecord", editRecords = "EditRecords", lookUpRecord = "LookUpRecord"
+    case forEachRecord = "ForEachRecord", createRecord = "CreateRecord", editRecords = "EditRecords", lookUpRecord = "LookUpRecord"
     case copyObject = "CopyObject", deleteObject = "DeleteObject", renameObject = "Rename", delay = "Delay", setWarnings = "SetWarnings", hourglass = "Hourglass", echo = "Echo"
-    public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
+    public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError || self == .forEachRecord }
 }
 
 public struct MacroStep: Codable, Equatable, Identifiable {
@@ -229,6 +229,13 @@ public final class MacroEngine {
                 try exec(MacroDef.from(json: o.definition).steps)
             case .ifBlock:
                 if try evalCondition(s.args["condition"] ?? "0") { try exec(s.children) } else { try exec(s.elseChildren) }
+            case .forEachRecord:      // runs the nested steps once per matching record; each field is available as [Field]
+                guard let t = s.args["table"], !t.isEmpty else { throw DBError("ForEachRecord needs a table.") }
+                let w = AccessSQL.translate(expand(s.args["where"] ?? ""), bracketsAreColumns: true).sql
+                let order = (s.args["order"] ?? "").isEmpty ? "" : " ORDER BY " + quoteIdent(s.args["order"]!)
+                let r = try project.db.query("SELECT * FROM \(quoteIdent(expand(t)))" + (w.isEmpty ? "" : " WHERE \(w)") + order)
+                if r.rows.count > 100_000 { throw DBError("ForEachRecord is limited to 100000 records.") }
+                for row in r.rows { for (i, c) in r.columns.enumerated() { variables[c] = row[i].isNull ? "" : row[i].description }; try exec(s.children); if stopped { break } }
             case .loop:
                 if let cond = s.args["while"], !cond.isEmpty {
                     var guardN = 0

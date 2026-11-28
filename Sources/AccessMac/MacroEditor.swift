@@ -65,6 +65,7 @@ struct StepList: View {
         .ifBlock: [("condition", "Condition")], .loop: [("count", "Repeat Count"), ("var", "Counter variable"), ("while", "While condition (optional)")], .onError: [],
         .comment: [("text", "Comment")], .setVariable: [("name", "Name"), ("value", "Value")], .stop: [], .runMacro: [("macro", "Macro Name")],
         .setProperty: [("item", "Control Name"), ("property", "Property (Visible, Enabled, Caption, ForeColor, BackColor)"), ("value", "Value")], .goToControl: [("control", "Control Name")],
+        .forEachRecord: [("table", "Table"), ("where", "Where condition"), ("order", "Order by field")],
         .createRecord: [("table", "Table"), ("values", "Values (Field=expr; Field2=expr)")], .editRecords: [("table", "Table"), ("where", "Where condition"), ("values", "Values (Field=expr; ...)")],
         .lookUpRecord: [("table", "Table"), ("where", "Where condition"), ("field", "Field to read"), ("into", "Store in variable")],
         .copyObject: [("type", "Object Type (Table, Query, Form, Report, Macro, Module)"), ("source", "Source Name"), ("destination", "New Name")], .deleteObject: [("type", "Object Type"), ("name", "Object Name")],

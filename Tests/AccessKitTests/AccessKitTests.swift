@@ -2130,4 +2130,14 @@ final class AccessKitTests: XCTestCase {
         let ci = try XCTUnwrap(r.columns.firstIndex { $0.field == "Amt" }); r.columns[ci].percentOfTotal = true
         XCTAssertEqual(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }.map { $0.cells[ci] }, ["10.0%", "30.0%", "60.0%"])
     }
+
+    func testMacroForEachRecord() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accfe-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Src", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        try p.createTable(TableDef(name: "Dst", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Label", type: .shortText)]))
+        try p.db.execute("INSERT INTO Src(N,Qty) VALUES ('a',1),('b',5),('c',9)")
+        let m = MacroEngine(project: p)
+        try m.run(MacroDef(steps: [MacroStep(.forEachRecord, ["table": "Src", "where": "Qty > 2", "order": "Qty"], children: [MacroStep(.createRecord, ["table": "Dst", "values": "Label=[N]-[Qty]"])])]))
+        XCTAssertEqual(try p.db.query("SELECT Label FROM Dst ORDER BY ID").rows.map { $0[0].description }, ["b-5", "c-9"])
+    }
 }
