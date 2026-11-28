@@ -113,17 +113,34 @@ struct FindReplaceSheet: View {
     @EnvironmentObject var app: AppState; @Environment(\.dismiss) var dismiss
     let table: String
     @State private var find = ""; @State private var rep = ""; @State private var field = ""; @State private var matchCase = false
-    var fields: [String] { (try? app.project?.loadTable(table).fields.filter { [.shortText, .longText, .hyperlink].contains($0.type) }.map(\.name)) ?? [] }
+    @State private var match = FindSpec.Match.anyPart; @State private var forward = true; @State private var status = ""
+    var fieldNames: [String] { (try? app.project?.loadTable(table).fields.map(\.name)) ?? [] }
+    var spec: FindSpec { FindSpec(find: find, match: match, matchCase: matchCase, field: field.isEmpty ? nil : fieldNames.firstIndex(of: field)) }
+    func next(_ fwd: Bool) {
+        guard !find.isEmpty else { status = "Enter the text to find."; return }
+        status = app.activeController?.findNext?(spec, fwd) ?? "Search key not found."
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) { Text("Find and Replace").font(.headline)
-            Grid(alignment: .leading) { GridRow { Text("Find What:"); TextField("", text: $find).frame(width: 240) }; GridRow { Text("Replace With:"); TextField("", text: $rep).frame(width: 240) }
-                GridRow { Text("Look In:"); Picker("", selection: $field) { Text("All text fields").tag(""); ForEach(fields, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 240) } }
+            Grid(alignment: .leading) {
+                GridRow { Text("Find What:"); TextField("", text: $find).frame(width: 260) }
+                GridRow { Text("Replace With:"); TextField("", text: $rep).frame(width: 260) }
+                GridRow { Text("Look In:"); Picker("", selection: $field) { Text("All fields").tag(""); ForEach(fieldNames, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 260) }
+                GridRow { Text("Match:"); Picker("", selection: $match) { ForEach(FindSpec.Match.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 260) }
+                GridRow { Text("Search:"); Picker("", selection: $forward) { Text("Down").tag(true); Text("Up").tag(false) }.pickerStyle(.segmented).labelsHidden().frame(width: 260) }
+            }
             Toggle("Match Case", isOn: $matchCase)
-            HStack { Spacer(); Button("Replace All") {
-                app.confirm("Replace All", "Replace all occurrences of “\(find)” with “\(rep)” in \(table)? This can't be undone.", ok: "Replace") {
-                    do { let n = try TableData(project: app.project!, table: table).findReplace(find: find, replace: rep, field: field.isEmpty ? nil : field, matchCase: matchCase); app.openDocRefresh(table); app.info("Replaced in \(n) record(s).") } catch { app.showError(error) } } }.disabled(find.isEmpty) }
-            Spacer().frame(height: 30)
-        }.padding(16).frame(width: 440, height: 250)
+            Text(status).font(.system(size: 11)).foregroundColor(.secondary).frame(height: 16)
+            HStack { Button("Find Next") { next(forward) }.keyboardShortcut(.defaultAction)
+                Button("Replace") {
+                    if app.activeController?.replaceCurrent?(spec, rep) == true { next(forward) } else { next(forward); if status.hasPrefix("Found") { status += " (click Replace again to replace it)" } }
+                }
+                Button("Replace All") {
+                    app.confirm("Replace All", "Replace all occurrences of “\(find)” with “\(rep)” in \(table)? This can't be undone.", ok: "Replace") {
+                        do { let n = try TableData(project: app.project!, table: table).replaceAll(spec: spec, with: rep); app.openDocRefresh(table); status = "Replaced \(n) value\(n == 1 ? "" : "s")." } catch { app.showError(error) }
+                    } }
+                Spacer(); Button("Close") { dismiss() } }
+        }.padding(16).frame(width: 470, height: 330)
     }
 }
 

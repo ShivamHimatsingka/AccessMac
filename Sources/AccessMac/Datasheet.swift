@@ -7,6 +7,7 @@ final class DatasheetVM: ObservableObject {
     var model: TableGridModel
     @Published var version = 0
     @Published var tick = 0
+    var lastFound: (row: Int, col: Int)? = nil
     @Published var selRow = -1
     @Published var selCol = 0
     @Published var filterText = ""
@@ -293,6 +294,20 @@ struct DatasheetBody: View {
 
     func wire() {
         if let t = vm.coord?.table { NotificationCenter.default.addObserver(forName: NSTableView.columnDidResizeNotification, object: t, queue: .main) { _ in if vm.totalsOn { vm.tick += 1 } } }
+        controller.findNext = { spec, fwd in
+            let m = vm.model; guard m.count > 0 else { return nil }
+            var from = vm.lastFound
+            if from == nil, let r = vm.coord?.table?.selectedRow, r >= 0, r < m.count { from = (r, fwd ? -1 : m.td.def.fields.count) }
+            guard let hit = FindEngine.next(rows: m.count, cols: m.td.def.fields.count, text: { r, c in let v = m.value(r, c); return v.isNull ? "" : v.description }, from: from, forward: fwd, spec: spec) else { return nil }
+            vm.lastFound = hit; goto(hit.row); controller.selectedField = m.td.def.fields[hit.col]; app.objectWillChange.send()
+            return "Found in record \(hit.row + 1), field \(m.td.def.fields[hit.col].name)."
+        }
+        controller.replaceCurrent = { spec, with in
+            let m = vm.model; guard let f = vm.lastFound, f.row < m.count, let id = m.rowid(f.row) else { return false }
+            let field = m.td.def.fields[f.col]; let v = m.value(f.row, f.col); let old = v.isNull ? "" : v.description
+            guard spec.matches(old) else { return false }
+            do { try m.td.update(rowid: id, field: field.name, text: spec.replaced(old, with: with)); m.reload(); vm.tick += 1; return true } catch { app.showError(error); return false }
+        }
         controller.perform = { cmd in
             DispatchQueue.main.async {
                 switch cmd {

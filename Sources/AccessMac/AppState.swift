@@ -32,6 +32,8 @@ final class DocController: ObservableObject {
     var selectedField: FieldDef?     // datasheet: the field of the current column (drives the Table Fields ribbon)
     @Published var viewMode = 0     // meaning depends on doc type
     var perform: ((String) -> Void)? // generic ribbon command dispatch
+    var findNext: ((FindSpec, Bool) -> String?)?     // datasheet Find dialog: spec, forward -> status message (nil = no match)
+    var replaceCurrent: ((FindSpec, String) -> Bool)?
 }
 
 final class AppState: ObservableObject, MacroHost {

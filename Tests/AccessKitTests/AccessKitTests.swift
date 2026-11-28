@@ -1789,4 +1789,31 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(out.split(separator: "\n").map(String.init), ["32\tctr=32", "other=10\tctr=32", "3", "washer:9", "bolt:105", "2"])
     }
 
+
+    func testFindEngineModesAndDirection() {
+        let g = [["Ann Lee", "lee"], ["Bob", "Leeds"], ["Cy lee", "x"]]
+        func t(_ r: Int, _ c: Int) -> String { g[r][c] }
+        let any = FindSpec(find: "lee")
+        var pos = FindEngine.next(rows: 3, cols: 2, text: t, from: nil, forward: true, spec: any)
+        XCTAssertEqual([pos?.row, pos?.col].compactMap { $0 }, [0, 0])
+        pos = FindEngine.next(rows: 3, cols: 2, text: t, from: pos, forward: true, spec: any); XCTAssertEqual([pos!.row, pos!.col], [0, 1])
+        pos = FindEngine.next(rows: 3, cols: 2, text: t, from: pos, forward: true, spec: any); XCTAssertEqual([pos!.row, pos!.col], [1, 1])
+        pos = FindEngine.next(rows: 3, cols: 2, text: t, from: pos, forward: false, spec: any); XCTAssertEqual([pos!.row, pos!.col], [0, 1])
+        XCTAssertEqual(FindEngine.next(rows: 3, cols: 2, text: t, from: (2, 0), forward: true, spec: any)?.row, 0)                       // nothing after (2,0): wraps around
+        XCTAssertEqual(FindEngine.next(rows: 3, cols: 2, text: t, from: nil, forward: true, spec: FindSpec(find: "lee", match: .whole))?.row, 0)
+        XCTAssertEqual(FindEngine.next(rows: 3, cols: 2, text: t, from: nil, forward: true, spec: FindSpec(find: "lee", match: .start, field: 1))?.row, 0)
+        XCTAssertNil(FindEngine.next(rows: 3, cols: 2, text: t, from: nil, forward: true, spec: FindSpec(find: "LEE", matchCase: true)))
+        XCTAssertEqual(FindSpec(find: "lee", match: .start).replaced("Leeds", with: "X"), "Xds"); XCTAssertEqual(FindSpec(find: "e").replaced("eEe", with: "-"), "---"); XCTAssertEqual(FindSpec(find: "x", match: .whole).replaced("X", with: "yy"), "yy")
+    }
+
+    func testReplaceAllHonorsMatchAndValidation() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accra-\(UUID().uuidString).sqlite"))
+        var code = FieldDef(name: "Code", type: .shortText); code.validationRule = "length(Code) < 6"; code.validationText = "too long"
+        try p.createTable(TableDef(name: "R", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), code]))
+        try p.db.execute("INSERT INTO R(Name,Code) VALUES ('Lee Lee','ab'),('Leeds','lee')")
+        let td = try TableData(project: p, table: "R")
+        XCTAssertEqual(try td.replaceAll(spec: FindSpec(find: "lee", match: .start, field: 1), with: "X"), 2)
+        XCTAssertEqual(try p.db.query("SELECT Name FROM R ORDER BY ID").rows.map { $0[0].description }, ["X Lee", "Xds"])
+        XCTAssertThrowsError(try td.replaceAll(spec: FindSpec(find: "ab", match: .whole), with: "toolongvalue"))
+    }
 }
