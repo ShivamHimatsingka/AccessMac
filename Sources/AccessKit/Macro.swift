@@ -61,8 +61,11 @@ public protocol MacroHost: AnyObject {
     func closeWindow(type: String, name: String)
     func setProperty(item: String, property: String, value: String)
     func goToControl(_ name: String)
+    func formControl(form: String, control: String) -> String?
+    func setFormControl(form: String, control: String, value: String)
 }
 public extension MacroHost {
+    func formControl(form: String, control: String) -> String? { nil }; func setFormControl(form: String, control: String, value: String) {}      // open-form control access (Forms!Form!Control)
     func setProperty(item: String, property: String, value: String) {}; func goToControl(_ name: String) {}       // optional hooks: hosts that don't care (tests) can ignore them
     func openTable(_ name: String) {}; func requery() {}; func saveRecord() {}; func deleteRecord() {}
     func runMenuCommand(_ name: String) {}; func beep() {}; func quitApplication() {}; func closeWindow(type: String, name: String) {}

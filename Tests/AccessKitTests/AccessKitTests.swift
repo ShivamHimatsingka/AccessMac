@@ -1831,4 +1831,26 @@ final class AccessKitTests: XCTestCase {
         """, project: p)
         XCTAssertEqual(out, "32\t4")
     }
+
+    func testVBAFormsObjectModel() throws {
+        final class H: MacroHost {
+            var values = ["Orders!Qty": "5"]; var sets: [String] = []
+            func openForm(_ n: String, filter: String) {}; func closeForm(_ n: String) {}; func openReport(_ n: String, filter: String) {}; func openQuery(_ n: String) {}
+            func applyFilter(_ f: String) {}; func goToRecord(_ w: String) {}; func message(_ t: String, title: String) {}; func controlValue(_ n: String) -> String? { nil }
+            func setControlValue(_ n: String, _ v: String) {}; func runScript(_ n: String) throws {}
+            func formControl(form: String, control: String) -> String? { values["\(form)!\(control)"] }
+            func setFormControl(form: String, control: String, value: String) { sets.append("\(form).\(control)=\(value)"); values["\(form)!\(control)"] = value }
+        }
+        let h = H()
+        let out = try vba("""
+        ' @permissions ui
+        Sub Main()
+            Debug.Print Forms!Orders!Qty + 1
+            Forms!Orders!Qty = Forms!Orders!Qty * 3
+            Forms!Orders!Note.Value = "hi"
+            Debug.Print Forms!Orders!Qty.Value
+        End Sub
+        """, host: h)
+        XCTAssertEqual(out, "6\n15"); XCTAssertEqual(h.sets, ["Orders.Qty=15", "Orders.Note=hi"])
+    }
 }

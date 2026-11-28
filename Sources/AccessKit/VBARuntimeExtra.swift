@@ -4,6 +4,8 @@ extension VBA {
     /// Additional VBA library functions and objects (arrays, strings, dates, Collection, Dictionary, Err, financial helpers).
     static let runtimeExtra = #"""
     var VBA_refs=[];
+    function Forms_get(f,c){ return app.getForm(f,c); }
+    function Forms_set(f,c,v){ app.setForm(f,c,String(v)); }
     function VBA_div(a,b){ if(Number(b)===0){ var e=new Error("Division by zero"); e.vbNumber=11; throw e; } return a/b; }
     function VBA_dim(d,e){ var n=d[0]+1; var a=new Array(n); for(var i=0;i<n;i++){ a[i]=d.length>1?VBA_dim(d.slice(1),e):e; } return a; }
     function VBA_redim(old,d,e){ var a=VBA_dim(d,e); if(Array.isArray(old)){ for(var i=0;i<Math.min(old.length,a.length);i++) a[i]=old[i]; } return a; }

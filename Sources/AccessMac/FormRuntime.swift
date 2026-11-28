@@ -56,6 +56,13 @@ final class FormRuntime: ObservableObject {
         }
         return all[p[2]]
     }
+    /// Forms!Form!Control = value from code: edits the bound field (or the unbound control) of the open form.
+    static func assign(form: String, control: String, value: String) {
+        live.removeAll { $0.rt == nil }
+        guard let rt = live.compactMap(\.rt).last(where: { $0.name.caseInsensitiveCompare(form) == .orderedSame }),
+              let c = rt.def.controls.first(where: { $0.name.caseInsensitiveCompare(control) == .orderedSame }) else { return }
+        DispatchQueue.main.async { rt.commit(c.field.hasPrefix("=") ? c.name : c.field, value, control: c) }
+    }
     init(project: Project, name: String, def: FormDef, app: AppState?) {
         self.project = project; self.def = def; self.name = name; self.app = app
         bindSource()

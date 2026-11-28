@@ -218,6 +218,7 @@ public enum VBA {
         func ex(_ s0: String) -> String {
             var s = s0.trimmingCharacters(in: .whitespaces)
             func rep(_ p: String, _ t: String, ci: Bool = true) { if let re = try? NSRegularExpression(pattern: p, options: ci ? .caseInsensitive : []) { s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: t) } }
+            rep("\\bForms!(\\w+)!(\\w+)(?:\\.Value)?", "Forms_get(\"$1\",\"$2\")")
             rep("(\\S+)\\s+Like\\s+(\\S+)", "VBA_like($1,$2)")
             rep("([A-Za-z_]\\w*)!([A-Za-z_]\\w*)", "$1.F(\"$2\")")
             rep("\\s&\\s|&", " + \"\" + ")
@@ -327,6 +328,10 @@ public enum VBA {
             if starts("exit") {
                 switch after("exit").lowercased() { case "sub": js.append("return;"); case "function", "property": js.append(currentFn != nil ? "return _r;" : "return;"); default: js.append("break;") }
                 return
+            }
+            if let fm = try? NSRegularExpression(pattern: "^Forms!(\\w+)!(\\w+)(?:\\.Value)?\\s*=\\s*(.+)$", options: .caseInsensitive).firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let f1 = Range(fm.range(at: 1), in: line), let f2 = Range(fm.range(at: 2), in: line), let f3 = Range(fm.range(at: 3), in: line) {      // Forms!Form!Control = value
+                emit("Forms_set(\"\(line[f1])\", \"\(line[f2])\", \(ex(String(line[f3]))));"); return
             }
             if let am = try? NSRegularExpression(pattern: "^([A-Za-z_][\\w\\.]*)!([A-Za-z_]\\w*)\\s*=\\s*(.+)$").firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let o = Range(am.range(at: 1), in: line), let f = Range(am.range(at: 2), in: line), let v = Range(am.range(at: 3), in: line) {      // rs!Field = value

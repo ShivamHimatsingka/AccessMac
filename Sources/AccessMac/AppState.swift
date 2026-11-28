@@ -362,6 +362,8 @@ final class AppState: ObservableObject, MacroHost {
     func message(_ text: String, title: String) { DispatchQueue.main.async { self.info(text, title: title) } }
     var formValues: [String: String] = [:]
     func controlValue(_ name: String) -> String? { formValues[name] }
+    func formControl(form: String, control: String) -> String? { FormRuntime.lookup("Forms!\(form)!\(control)") }
+    func setFormControl(form: String, control: String, value: String) { FormRuntime.assign(form: form, control: control, value: value) }
     func setControlValue(_ name: String, _ value: String) { formValues[name] = value; activeController?.perform?("set:\(name)=\(value)") }
     func runScript(_ name: String) throws {
         guard let p = project, let o = try p.object(.module, name) else { throw DBError("Script '\(name)' not found.") }

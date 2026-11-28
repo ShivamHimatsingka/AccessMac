@@ -129,3 +129,10 @@ Datasheet formatting persisted per table (stripes + colour, gridlines, bold, fon
 Link to another Access database · styled Excel export (header, widths, frozen row, filter, real dates, currency).
 Known limits: division by zero in VBA yields Infinity (no runtime error), `GoTo` other than `On Error GoTo`, VBA classes/ADO, true file encryption, Database Splitter (linked tables here are read-only snapshots).
 98 tests (97 run + 1 seed test skipped by default).
+
+## Rounds 37–46
+- **Database Splitter** (Database Tools ▸ Move Data, Database menu): tables and data move to a new back-end .accdb with relationships; this file keeps forms/reports/queries/macros plus writable linked tables. Edits are written through to the back end on save/close; Refresh pulls changes. "Link to Access Database" links are writable too.
+- **VBA**: division by zero raises error 11; general `GoTo`/labels; `Class…End Class` (properties, Class_Initialize, Me, New); Class Module objects and public procedures shared across modules; DAO/ADODB recordsets with AddNew/Edit/Update/Delete; `Forms!Form!Control` read/write; script SQL now uses Access syntax.
+- **Find and Replace** dialog: Find Next, Replace, Replace All, Match (any part/whole/start), search direction, Look in field.
+- **Hand-testing** found and fixed: tab pages in forms (e.g. Navigation Form) did not switch content; prompt text fields truncated long values; duplicate Close button.
+- Still not supported: API declares, GoSub, real file encryption.
