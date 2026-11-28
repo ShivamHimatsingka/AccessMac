@@ -230,7 +230,7 @@ struct Backstage: View {
                         case "open": HomeSections(page: "open", pills: true)
                         case "info": infoPage
                         case "saveas":
-                            HStack(spacing: 12) { Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
+                            HStack(spacing: 12) { Button("Save Object As…") { app.showBackstage = false; app.command("file.saveobjectas") }.disabled(app.activeDoc == nil); Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }
                             Text("Databases are Microsoft Access files (.accdb / .mdb); a backup is simply another Access file.").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
                         case "print":
                             Text("Prints the object that is open: a report as designed; a table, query or form as a columnar report of its records.").font(.system(size: 13)).foregroundColor(Theme.text)

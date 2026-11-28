@@ -72,15 +72,7 @@ public final class MacroEngine {
     static func objectKind(_ s: String) -> ObjectKind? {
         switch s.lowercased() { case "table": return .table; case "query": return .query; case "form": return .form; case "report": return .report; case "macro": return .macro; case "module": return .module; default: return nil }
     }
-    static func copy(_ p: Project, _ k: ObjectKind, _ src: String, _ dst: String) throws {
-        if k == .table {
-            var def = try p.loadTable(src); def.name = dst; try p.createTable(def)
-            let cols = def.fields.filter { $0.type != .calculated }.map { quoteIdent($0.name) }.joined(separator: ",")
-            try p.db.execute("INSERT INTO \(quoteIdent(dst))(\(cols)) SELECT \(cols) FROM \(quoteIdent(src))"); return
-        }
-        guard let o = try p.object(k, src) else { throw DBError("\(k.singular) '\(src)' was not found.") }
-        try p.saveObject(k, name: dst, definition: o.definition, folder: o.folder)
-    }
+    static func copy(_ p: Project, _ k: ObjectKind, _ src: String, _ dst: String) throws { try p.copyObject(k, src, dst) }
     public let project: Project
     public weak var host: MacroHost?
     public var variables: [String: String] = [:]
@@ -252,3 +244,20 @@ public extension Project {
     }
 }
 extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
+
+public extension Project {
+    /// Copies an object (table with its data, query, form, report, macro or module) under a new name.
+    func copyObject(_ k: ObjectKind, _ src: String, _ dst: String) throws {
+        let name = dst.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { throw DBError("Enter a name for the new object.") }
+        if k == .table {
+            guard try !tableNames().contains(where: { $0.lowercased() == name.lowercased() }) else { throw DBError("A table named '\(name)' already exists.") }
+            var def = try loadTable(src); def.name = name; try createTable(def)
+            let cols = def.fields.filter { $0.type != .calculated }.map { quoteIdent($0.name) }.joined(separator: ",")
+            try db.execute("INSERT INTO \(quoteIdent(name))(\(cols)) SELECT \(cols) FROM \(quoteIdent(src))"); return
+        }
+        guard let o = try object(k, src) else { throw DBError("\(k.singular) '\(src)' was not found.") }
+        guard try object(k, name) == nil else { throw DBError("A \(k.singular.lowercased()) named '\(name)' already exists.") }
+        try saveObject(k, name: name, definition: o.definition, folder: o.folder)
+    }
+}

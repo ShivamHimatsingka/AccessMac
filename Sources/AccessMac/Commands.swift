@@ -113,6 +113,11 @@ extension AppState {
             guard let p = project, let t = currentTableName() ?? pickTable((try? p.tableNames()) ?? [], "Paste the clipboard rows as new records in which table?") else { break }
             guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { info("The clipboard has no rows to paste."); break }
             do { let n = try TableData(project: p, table: t).pasteAppend(text: text); navVersion += 1; openDocRefresh(t); statusText = "Pasted \(n) record\(n == 1 ? "" : "s") into \(t)." } catch { showError(error) }
+        case "file.saveobjectas":
+            guard let p = project, let k = activeDoc?.kind, let (label, name) = kindLabel(k) ?? { if case .datasheet(let n) = k { return ("table", n) }; if case .form(let n) = k { return ("form", n) }; return nil }() else { info("Open a table, query, form, report, macro or module first.", title: "Save Object As"); break }
+            let kind: ObjectKind = ["table": .table, "query": .query, "form": .form, "report": .report, "macro": .macro, "module": .module][label] ?? .query
+            guard let n = promptText("Save As", "Save \(label) '\(name)' to:", initial: "Copy of \(name)") else { break }
+            do { try p.copyObject(kind, name, n); navVersion += 1; statusText = "Saved \(label) '\(name)' as '\(n)'." } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }

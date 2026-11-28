@@ -1473,4 +1473,11 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try td.pasteAppend(text: "Dee\tnotanumber"))
         XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM P").description, "3")
     }
+
+    func testCopyObjectGuardsDuplicates() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acccp-\(UUID().uuidString).sqlite"))
+        try p.saveObject(.report, name: "R", definition: ReportDef().json())
+        try p.copyObject(.report, "R", "R2"); XCTAssertEqual(try p.objects(.report).map(\.name).sorted(), ["R", "R2"])
+        XCTAssertThrowsError(try p.copyObject(.report, "R", "R2")); XCTAssertThrowsError(try p.copyObject(.report, "Nope", "X")); XCTAssertThrowsError(try p.copyObject(.report, "R", "  "))
+    }
 }
