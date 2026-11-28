@@ -2226,4 +2226,23 @@ final class AccessKitTests: XCTestCase {
             XCTAssertEqual(got.replacingOccurrences(of: "\r", with: ""), want, "\(fmt) round trip")
         }
     }
+
+    func testReportGroupingTotalsBattery() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrg-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Region", type: .shortText), FieldDef(name: "Item", type: .shortText), FieldDef(name: "Amt", type: .currency), FieldDef(name: "On", type: .dateTime)]))
+        try p.db.execute("INSERT INTO S(Region,Item,Amt,\"On\") VALUES ('N','a',10,'2024-01-05'),('N','b',20,'2024-02-10'),('S','c',5,'2024-01-20'),('S','d',15,'2024-03-01'),('S','e',30,'2024-03-15')")
+        var r = ReportDef.generate(for: try p.loadTable("S")); r.groupBy = "Region"; r.sortBy = "ID"; r.grandTotals = true
+        let ai = try XCTUnwrap(r.columns.firstIndex { $0.field == "Amt" }); r.columns[ai].aggregate = "sum"
+        let lines = try ReportEngine.layout(project: p, report: r)
+        let kinds = lines.map { $0.kind }
+        XCTAssertEqual(kinds.filter { $0 == .groupHeader }.count, 2); XCTAssertEqual(kinds.filter { $0 == .groupFooter }.count, 2); XCTAssertEqual(kinds.filter { $0 == .grandTotal }.count, 1)
+        let foot = lines.filter { $0.kind == .groupFooter }.map { $0.cells[ai] }; XCTAssertEqual(foot.count, 2)
+        XCTAssertTrue(foot[0].contains("30")); XCTAssertTrue(foot[1].contains("50"))
+        XCTAssertTrue(try XCTUnwrap(lines.last { $0.kind == .grandTotal }).cells[ai].contains("80"))
+        r.groupBy = "On"; r.groupInterval = "month"
+        let months = try ReportEngine.layout(project: p, report: r).filter { $0.kind == .groupHeader }.count; XCTAssertEqual(months, 3)
+        r.hideDetails = true; XCTAssertTrue(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }.isEmpty)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("rg-\(UUID().uuidString).pdf"); try ReportEngine.renderPDF(project: p, report: r, to: u)
+        XCTAssertGreaterThan(PDFDocument(url: u)?.pageCount ?? 0, 0)
+    }
 }
