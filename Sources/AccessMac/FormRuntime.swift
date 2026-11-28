@@ -86,6 +86,7 @@ final class FormRuntime: ObservableObject {
             ids = (try? td.fetch(offset: 0, limit: 5000).ids) ?? []
         } else if let r = readOnlyRows { ids = Array(0..<Int64(r.rows.count)) }
         if let k = keep, let i = ids.firstIndex(of: k) { idx = i } else { idx = min(idx, max(ids.count - 1, 0)) }
+        if def.dataEntry, td != nil { ids = []; idx = 0; if !isNew { isNew = true; pending = [:]; values = [:]; syncHost() }; return }       // Data Entry: only a blank new record
         if !isNew { loadCurrent() }
     }
 

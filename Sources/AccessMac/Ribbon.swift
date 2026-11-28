@@ -228,7 +228,8 @@ struct RibbonView: View {
                 return [
                     RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("report.layout", "Layout View", "square.grid.2x2"), RItem("report.preview", "Print Preview", "doc.text.magnifyingglass"), RItem("report.design", "Design View", "ruler")]))]),
                     RGroup(title: "Grouping & Totals", cols: [.large(RItem("report.group", "Group & Sort", "list.bullet.indent")), .large(RItem("report.hidedetails", "Hide Details", "eye.slash"))]),
-                    RGroup(title: "Header / Footer", cols: [.large(RItem("report.pagenum", "Page Numbers", "number")), .smalls([RItem("report.date", "Date and Time", "clock")])]),
+                    RGroup(title: "Themes", cols: [.large(RItem("theme.menu", "Themes", "paintpalette", menu: DesignTheme.all.map { RItem("theme:" + $0.name, $0.name, "paintpalette") }))]),
+                RGroup(title: "Header / Footer", cols: [.large(RItem("report.pagenum", "Page Numbers", "number")), .smalls([RItem("report.date", "Date and Time", "clock")])]),
                     RGroup(title: "Tools", cols: [.large(RItem("report.addcol", "Add Existing Fields", "plus.rectangle")), .smalls([RItem("report.delcol", "Remove Column", "minus.rectangle"), RItem("report.cond", "Conditional Format", "paintpalette")])]),
                 ]
             }
@@ -240,6 +241,7 @@ struct RibbonView: View {
             }
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: [RItem("view.form", "Form View", "rectangle.and.pencil.and.ellipsis"), RItem("view.layout", "Layout View", "square.grid.2x2"), RItem("view.design", "Design View", "ruler")]))]),
+                RGroup(title: "Themes", cols: [.large(RItem("theme.menu", "Themes", "paintpalette", menu: DesignTheme.all.map { RItem("theme:" + $0.name, $0.name, "paintpalette") }))]),
                 RGroup(title: "Controls", cols: [.gallery(controls.map { RItem("ctl.add:" + $0.0, $0.0, $0.1) })]),
                 RGroup(title: "Header / Footer", cols: [.smalls([RItem("form.title", "Title", "doc.text"), RItem("form.datetime", "Date and Time", "calendar.badge.clock")])]),
                 RGroup(title: "Tools", cols: [.large(RItem("form.fieldlist", "Add Existing Fields", "list.bullet.rectangle")), .large(RItem("form.props", "Property Sheet", "slider.horizontal.below.rectangle")), .large(RItem("form.taborder", "Tab Order", "arrow.right.to.line")), .smalls([RItem("save", "Save", "square.and.arrow.down")])]),

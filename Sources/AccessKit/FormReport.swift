@@ -69,6 +69,8 @@ public struct FormDef: Codable, Equatable {
     public var allowEdits = true, allowAdditions = true, allowDeletions = true
     public var defaultView = "Single Form"    // Single Form / Continuous Forms / Datasheet
     public var backColor = "#FFFFFF"
+    public var theme = "", bandColor = "#D5DBE6", titleColor = "#3E5A80"      // Themes
+    public var dataEntry = false               // open on a blank new record; existing records are not shown
     public var filter = "", orderBy = ""
     public var events: [String: String] = [:] // OnOpen, OnLoad, OnClose, BeforeUpdate, AfterUpdate, OnChange -> "macro:X" / "script:X"
     /// Form Header section (Access's auto-generated forms have a titled header band).
@@ -77,7 +79,7 @@ public struct FormDef: Codable, Equatable {
     public var recordSelectors = true
     public var navigationButtons = true
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, width, height, controls, allowEdits, allowAdditions, allowDeletions, defaultView, backColor, filter, orderBy, events, showHeader, headerHeight, recordSelectors, navigationButtons }
+    enum CodingKeys: String, CodingKey { case theme, bandColor, titleColor, dataEntry, recordSource, title, width, height, controls, allowEdits, allowAdditions, allowDeletions, defaultView, backColor, filter, orderBy, events, showHeader, headerHeight, recordSelectors, navigationButtons }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""
@@ -93,6 +95,7 @@ public struct FormDef: Codable, Equatable {
         filter = try c.decodeIfPresent(String.self, forKey: .filter) ?? ""
         orderBy = try c.decodeIfPresent(String.self, forKey: .orderBy) ?? ""
         events = try c.decodeIfPresent([String: String].self, forKey: .events) ?? [:]
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""; bandColor = try c.decodeIfPresent(String.self, forKey: .bandColor) ?? "#D5DBE6"; titleColor = try c.decodeIfPresent(String.self, forKey: .titleColor) ?? "#3E5A80"; dataEntry = try c.decodeIfPresent(Bool.self, forKey: .dataEntry) ?? false
         showHeader = try c.decodeIfPresent(Bool.self, forKey: .showHeader) ?? false
         headerHeight = try c.decodeIfPresent(Double.self, forKey: .headerHeight) ?? 44
         recordSelectors = try c.decodeIfPresent(Bool.self, forKey: .recordSelectors) ?? true
@@ -199,6 +202,7 @@ public struct ReportDef: Codable, Equatable {
     public var columns: [ReportColumn] = []
     public var groupBy = ""; public var sortBy = ""
     public var controls: [ReportControl] = []   // free-form header/footer controls
+    public var theme = "", bandColor = "#D5DBE6", titleColor = "#3E5A80"
     public var groupBy2 = ""                    // second grouping level (inside the first)
     public var landscape = false
     public var pageWidth: Double = 612, pageHeight: Double = 792, margin: Double = 40
@@ -211,7 +215,7 @@ public struct ReportDef: Codable, Equatable {
     public var pageBreakAfterGroup = false       // force a new page after each group
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, chartField }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, theme, bandColor, titleColor, chartField }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -219,7 +223,7 @@ public struct ReportDef: Codable, Equatable {
         landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
-        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""; controls = try c.decodeIfPresent([ReportControl].self, forKey: .controls) ?? []
+        hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""; controls = try c.decodeIfPresent([ReportControl].self, forKey: .controls) ?? []; theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""; bandColor = try c.decodeIfPresent(String.self, forKey: .bandColor) ?? "#D5DBE6"; titleColor = try c.decodeIfPresent(String.self, forKey: .titleColor) ?? "#3E5A80"
     }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
     public static func from(json: String) -> ReportDef { (try? JSONDecoder().decode(ReportDef.self, from: Data(json.utf8))) ?? ReportDef() }

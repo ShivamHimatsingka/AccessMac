@@ -1198,4 +1198,14 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try LinkedTables.link(project: p, url: book, kind: "xlsx", source: "People", table: "Ppl"), 1)
         XCTAssertEqual(try p.loadTable("Ppl").fields.map(\.name), ["Name", "City"])
     }
+
+    func testThemesAndDataEntryProperties() throws {
+        var f = FormDef(); f.controls = [ControlDef(type: .label, name: "L", caption: "x"), ControlDef(type: .textBox, name: "T", field: "A")]
+        f.apply(theme: DesignTheme.named("ion")!)
+        XCTAssertEqual(f.theme, "Ion"); XCTAssertEqual(f.bandColor, "#F2D4D6"); XCTAssertEqual(f.controls[0].foreColor, "#8E1B25"); XCTAssertEqual(f.controls[1].borderColor, "#C9858B")
+        var r = ReportDef(); r.apply(theme: DesignTheme.named("Facet")!); XCTAssertEqual(r.titleColor, "#3B6B34")
+        f.dataEntry = true; let back = try JSONDecoder().decode(FormDef.self, from: JSONEncoder().encode(f)); XCTAssertTrue(back.dataEntry); XCTAssertEqual(back.theme, "Ion")
+        let old = FormDef.from(json: #"{"recordSource":"S"}"#); XCTAssertFalse(old.dataEntry); XCTAssertEqual(old.bandColor, "#D5DBE6")
+        XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).bandColor, "#D5DBE6"); XCTAssertEqual(DesignTheme.all.count, 6)
+    }
 }

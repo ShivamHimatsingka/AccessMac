@@ -92,10 +92,10 @@ struct ReportDocView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 14) {
                     AccessIcon(name: "chart.bar.doc.horizontal", size: 16).foregroundColor(Color(hex: 0x3A8F4F)).frame(width: 36, height: 26).background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75)))
-                    Text(def.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80))
+                    Text(def.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hexString: def.titleColor))
                     Spacer()
-                    if def.showDate { VStack(alignment: .trailing, spacing: 2) { Text(df.string(from: Date())).font(.system(size: 12)); Text(tf.string(from: Date())).font(.system(size: 12)) }.foregroundColor(Color(hex: 0x3E5A80)) }
-                }.padding(.horizontal, 16).frame(width: totalW, height: 56).background(Color(hex: 0xD5DBE6))
+                    if def.showDate { VStack(alignment: .trailing, spacing: 2) { Text(df.string(from: Date())).font(.system(size: 12)); Text(tf.string(from: Date())).font(.system(size: 12)) }.foregroundColor(Color(hexString: def.titleColor)) }
+                }.padding(.horizontal, 16).frame(width: totalW, height: 56).background(Color(hexString: def.bandColor))
                 HStack(spacing: 0) { ForEach(def.columns) { c in Text(c.header).font(.system(size: 12)).foregroundColor(Color(hex: 0x595959)).padding(.horizontal, 5).frame(width: CGFloat(c.width) * scale, alignment: c.align == "right" ? .trailing : .leading) } }
                     .padding(.horizontal, 12).frame(height: 28)
                 if def.controls.contains(where: { $0.band == "header" }) { freeBand("header", width: totalW, scale: scale, lines: lines) }
@@ -264,6 +264,7 @@ struct ReportDocView: View {
             switch cmd {
             case "report.preview": render(); mode = 1
             case "report.layout": mode = 0
+            case let t where t.hasPrefix("theme:"): if let th = DesignTheme.named(String(t.dropFirst(6))) { def.apply(theme: th); if mode == 1 { render() } }
             case "report.hidedetails": def.hideDetails.toggle(); if mode == 1 { render() }
             case "report.design": mode = 2
             case "report.group": mode = 2

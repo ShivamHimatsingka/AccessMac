@@ -199,9 +199,9 @@ struct FormDocView: View {
         HStack(spacing: 14) {
             AccessIcon(name: "rectangle.and.pencil.and.ellipsis", size: 16, color: Theme.accent).frame(width: 40, height: 26)
                 .background(RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.75))).overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(white: 0.8), lineWidth: 1))
-            Text(d.title.isEmpty ? "Form" : d.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3E5A80)).lineLimit(1)
+            Text(d.title.isEmpty ? "Form" : d.title).font(.system(size: 22, weight: .light)).foregroundColor(Color(hexString: d.titleColor)).lineLimit(1)
             Spacer()
-        }.padding(.leading, 48).frame(width: width, height: CGFloat(d.headerHeight)).background(Color(hex: 0xD5DBE6))
+        }.padding(.leading, 48).frame(width: width, height: CGFloat(d.headerHeight)).background(Color(hexString: d.bandColor))
     }
 
     /// Single-form canvas as seen in Form View / Layout View: header band, record selector gutter, controls.
@@ -353,6 +353,7 @@ struct FormDocView: View {
         case "form.fieldlist": showFields.toggle()
         case "form.props": showProps.toggle()
         case "form.taborder": showTabOrder = true
+        case let t where t.hasPrefix("theme:"): if let th = DesignTheme.named(String(t.dropFirst(6))) { def.apply(theme: th) }
         case "form.condfmt": if sel.isEmpty { app.info("Select a control first.") } else { showCondFmt = true }
         case "ctl.delete": def.controls.removeAll { sel.contains($0.id) }; sel = []
         case let s where s.hasPrefix("ctl.add:"):
@@ -509,6 +510,7 @@ struct PropertySheet: View {
         row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
         row("Width") { num($def.width) }; row("Height") { num($def.height) }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }
+        row("Data Entry") { Toggle("", isOn: $def.dataEntry).labelsHidden() }
         row("Allow Edits") { Toggle("", isOn: $def.allowEdits).labelsHidden() }; row("Allow Additions") { Toggle("", isOn: $def.allowAdditions).labelsHidden() }; row("Allow Deletions") { Toggle("", isOn: $def.allowDeletions).labelsHidden() }
         Divider(); Text("Event Procedures").font(.system(size: 10.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
         ForEach(["OnOpen", "OnLoad", "OnClose", "OnCurrent", "BeforeInsert", "AfterInsert", "BeforeUpdate", "AfterUpdate", "OnChange", "OnDelete", "AfterDelete"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
