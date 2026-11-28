@@ -68,3 +68,48 @@ public extension Project {
         }
     }
 }
+
+
+public extension Project {
+    /// Name AutoCorrect for fields: renamed fields are updated in forms, reports and queries that use the table.
+    internal func autoCorrectFieldNames(table: String, renames: [String: String]) throws {
+        let ren = Dictionary(uniqueKeysWithValues: renames.map { ($0.key.lowercased(), $0.value) })
+        func fix(_ n: String) -> String { ren[n.lowercased()] ?? n }
+        for o in try objects(.form) {
+            var f = FormDef.from(json: o.definition); guard f.recordSource.lowercased() == table.lowercased() else { continue }
+            var changed = false
+            for i in f.controls.indices {
+                let c = f.controls[i]
+                if !c.field.isEmpty, !c.field.hasPrefix("="), fix(c.field) != c.field { f.controls[i].field = fix(c.field); changed = true }
+                else if c.field.hasPrefix("=") { var e = c.field; for (a, b) in renames { e = e.replacingOccurrences(of: "[\(a)]", with: "[\(b)]", options: .caseInsensitive) }; if e != c.field { f.controls[i].field = e; changed = true } }
+            }
+            if !f.orderBy.isEmpty, fix(f.orderBy) != f.orderBy { f.orderBy = fix(f.orderBy); changed = true }
+            if changed { try saveObject(.form, name: o.name, definition: f.json()) }
+        }
+        for o in try objects(.report) {
+            var r = ReportDef.from(json: o.definition); guard r.recordSource.lowercased() == table.lowercased() else { continue }
+            var changed = false
+            for i in r.columns.indices where fix(r.columns[i].field) != r.columns[i].field { if r.columns[i].header == r.columns[i].field { r.columns[i].header = fix(r.columns[i].field) }; r.columns[i].field = fix(r.columns[i].field); changed = true }
+            for kp in [\ReportDef.groupBy, \ReportDef.groupBy2, \ReportDef.sortBy] where fix(r[keyPath: kp]) != r[keyPath: kp] { r[keyPath: kp] = fix(r[keyPath: kp]); changed = true }
+            if changed { try saveObject(.report, name: o.name, definition: r.json()) }
+        }
+        let enc = JSONEncoder(), dec = JSONDecoder()
+        for o in try objects(.query) {
+            guard var q = try? dec.decode(QueryDef.self, from: Data(o.definition.utf8)) else { continue }
+            var changed = false
+            for i in q.fields.indices where q.fields[i].table.lowercased() == table.lowercased() && fix(q.fields[i].field) != q.fields[i].field { q.fields[i].field = fix(q.fields[i].field); changed = true }
+            for i in q.joins.indices {
+                if q.joins[i].leftTable.lowercased() == table.lowercased(), fix(q.joins[i].leftField) != q.joins[i].leftField { q.joins[i].leftField = fix(q.joins[i].leftField); changed = true }
+                if q.joins[i].rightTable.lowercased() == table.lowercased(), fix(q.joins[i].rightField) != q.joins[i].rightField { q.joins[i].rightField = fix(q.joins[i].rightField); changed = true }
+            }
+            if var raw = q.rawSQL, !raw.isEmpty {
+                for (a, b) in renames {
+                    let t = NSRegularExpression.escapedPattern(for: table), f = NSRegularExpression.escapedPattern(for: a)
+                    raw = raw.replacingOccurrences(of: "(\\[?\(t)\\]?)\\.\\[?\(f)\\]?(?![A-Za-z0-9_])", with: "$1.\(NSRegularExpression.escapedTemplate(for: b))", options: [.regularExpression, .caseInsensitive])
+                }
+                if raw != q.rawSQL { q.rawSQL = raw; changed = true }
+            }
+            if changed, let d = try? enc.encode(q) { try saveObject(.query, name: o.name, definition: String(data: d, encoding: .utf8) ?? o.definition) }
+        }
+    }
+}

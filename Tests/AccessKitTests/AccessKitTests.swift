@@ -1989,4 +1989,18 @@ final class AccessKitTests: XCTestCase {
         let m = MacroDef.from(json: try XCTUnwrap(try p.object(.macro, "M")).definition); XCTAssertEqual(m.steps[0].args["table"], "Customer"); XCTAssertEqual(m.steps[1].args["sql"], "DELETE FROM Customer")
         XCTAssertEqual(p.datasheetLayout("Customer")?.bold, true); XCTAssertNil(p.datasheetLayout("Cust"))
     }
+
+    func testRenamingAFieldAutoCorrectsReferences() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accnf-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Nme", type: .shortText)]))
+        var f = FormDef(); f.recordSource = "T"; f.controls = [ControlDef(type: .textBox, name: "t", field: "Nme"), ControlDef(type: .calculated, name: "c", field: "=Upper([Nme])")]; try p.saveObject(.form, name: "F", definition: f.json())
+        var r = ReportDef.generate(for: try p.loadTable("T")); r.sortBy = "Nme"; try p.saveObject(.report, name: "R", definition: r.json())
+        var q = QueryDef(); q.tables = ["T"]; q.fields = [QueryField(table: "T", field: "Nme")]; try p.saveObject(.query, name: "Q", definition: String(data: try JSONEncoder().encode(q), encoding: .utf8)!)
+        var q2 = QueryDef(); q2.rawSQL = "SELECT T.Nme, T.NmeX FROM T"; try p.saveObject(.query, name: "Q2", definition: String(data: try JSONEncoder().encode(q2), encoding: .utf8)!)
+        var d = try p.loadTable("T"); d.fields[1].name = "Name"; try p.alterTable("T", to: d, renames: ["Nme": "Name"])
+        let ff = FormDef.from(json: try XCTUnwrap(try p.object(.form, "F")).definition); XCTAssertEqual(ff.controls.map(\.field), ["Name", "=Upper([Name])"])
+        let rr = ReportDef.from(json: try XCTUnwrap(try p.object(.report, "R")).definition); XCTAssertEqual(rr.sortBy, "Name"); XCTAssertTrue(rr.columns.contains { $0.field == "Name" })
+        XCTAssertEqual(try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q")).definition.utf8)).fields[0].field, "Name")
+        XCTAssertEqual(try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q2")).definition.utf8)).rawSQL, "SELECT T.Name, T.NmeX FROM T")
+    }
 }

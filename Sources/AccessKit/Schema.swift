@@ -240,6 +240,10 @@ public final class Project {
 
     /// Rebuilds a table to apply a new design. `renames` maps old field name -> new field name.
     public func alterTable(_ oldName: String, to def: TableDef, renames: [String: String] = [:]) throws {
+        try alterTableCore(oldName, to: def, renames: renames)
+        if !renames.isEmpty { try autoCorrectFieldNames(table: def.name, renames: renames) }
+    }
+    private func alterTableCore(_ oldName: String, to def: TableDef, renames: [String: String] = [:]) throws {
         let old = try loadTable(oldName)
         try db.execute("PRAGMA foreign_keys = OFF")
         defer { _ = try? db.execute("PRAGMA foreign_keys = ON") }
