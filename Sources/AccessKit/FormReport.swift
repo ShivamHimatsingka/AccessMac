@@ -149,14 +149,15 @@ public struct ReportColumn: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var header: String; public var width: Double = 100
     public var align = "left"; public var aggregate = ""   // "", sum, avg, count, min, max
     public var format = ""                                   // "currency", "number", ""
+    public var percentOfTotal = false                       // detail rows show each value as a share of the column total
     public var hideDuplicates = false                       // Hide Duplicates: a value equal to the one above is not repeated
     public var runningSum = ""                               // "", "group" (restarts in each group) or "all": detail rows show the cumulative total
-    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format, runningSum, hideDuplicates }
+    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format, runningSum, hideDuplicates, percentOfTotal }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
         header = try c.decodeIfPresent(String.self, forKey: .header) ?? field; width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 100
-        hideDuplicates = try c.decodeIfPresent(Bool.self, forKey: .hideDuplicates) ?? false
+        hideDuplicates = try c.decodeIfPresent(Bool.self, forKey: .hideDuplicates) ?? false; percentOfTotal = try c.decodeIfPresent(Bool.self, forKey: .percentOfTotal) ?? false
         align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; aggregate = try c.decodeIfPresent(String.self, forKey: .aggregate) ?? ""; runningSum = try c.decodeIfPresent(String.self, forKey: .runningSum) ?? ""; format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
     }
     public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
@@ -307,6 +308,8 @@ public enum ReportEngine {
             lines.append(Line(kind: .groupFooter, cells: f, colors: [], level: level))
         }
         var runAll: [Int: Double] = [:], runGroup: [Int: Double] = [:]
+        var colTotals: [Int: Double] = [:]
+        for (ci, c) in report.columns.enumerated() where c.percentOfTotal { if let i = idx(c.field) { colTotals[ci] = r.rows.reduce(0) { $0 + ($1[i].doubleValue ?? 0) } } }
         var lastShown: [Int: String] = [:]
         func details(_ rows: [[DBValue]], level: Int) {
             lastShown = [:]
@@ -315,6 +318,7 @@ public enum ReportEngine {
                 let cells = report.columns.enumerated().map { (ci, c) -> String in
                     let i = idx(c.field); let v = i.map { row[$0] } ?? .null
                     colors.append(report.conditional.first { $0.field == c.field && $0.matches(v) }?.color)
+                    if c.percentOfTotal, let d = v.doubleValue, let t = colTotals[ci], t != 0 { return String(format: "%.1f%%", d / t * 100) }
                     if !c.runningSum.isEmpty, let d = v.doubleValue {       // running sum: show the cumulative total
                         func shown(_ t: Double) -> DBValue { if case .int = v { return .int(Int64(t)) }; return .real(t) }     // integers stay integers
                         if c.runningSum == "all" { runAll[ci, default: 0] += d; return fmt(shown(runAll[ci]!), c) }

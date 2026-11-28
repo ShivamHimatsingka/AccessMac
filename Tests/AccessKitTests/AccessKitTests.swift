@@ -2121,4 +2121,13 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try ImportExport.importDelimited(project: p, url: f, delimiter: "\t", table: "FW"), 3)
         XCTAssertEqual(try p.db.query("SELECT Name FROM FW ORDER BY ID").rows.map { $0[0].description }, ["Ann Lee", "Bob", "Cy Dee"])
     }
+
+    func testReportPercentOfTotal() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpt-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Amt", type: .integer)]))
+        try p.db.execute("INSERT INTO S(Amt) VALUES (10),(30),(60)")
+        var r = ReportDef.generate(for: try p.loadTable("S")); r.sortBy = "ID"
+        let ci = try XCTUnwrap(r.columns.firstIndex { $0.field == "Amt" }); r.columns[ci].percentOfTotal = true
+        XCTAssertEqual(try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }.map { $0.cells[ci] }, ["10.0%", "30.0%", "60.0%"])
+    }
 }

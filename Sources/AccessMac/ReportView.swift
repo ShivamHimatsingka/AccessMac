@@ -241,7 +241,8 @@ struct ReportDocView: View {
                         AccessPicker(selection: $c.aggregate, options: [("No total", "")] + ["sum", "avg", "count", "min", "max"].map { ($0, $0) })
                         AccessPicker(selection: $c.runningSum, options: [("No running sum", ""), ("Running sum over group", "group"), ("Running sum over all", "all")])
                         AccessPicker(selection: $c.format, options: [("General", ""), ("Currency", "currency")], width: 90)
-                        Toggle("Hide dup.", isOn: $c.hideDuplicates).toggleStyle(.checkbox).font(.system(size: 11)) }
+                        Toggle("Hide dup.", isOn: $c.hideDuplicates).toggleStyle(.checkbox).font(.system(size: 11))
+                        Toggle("% of total", isOn: $c.percentOfTotal).toggleStyle(.checkbox).font(.system(size: 11)) }
                 }.padding(5).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
             }
             Button { addColumn() } label: { Label("Add Column", systemImage: "plus") }
