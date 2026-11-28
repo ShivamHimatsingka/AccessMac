@@ -100,6 +100,15 @@ extension AppState {
         case "new.reportwizard": sheet = .wizard("report")
         case "new.labels": sheet = .labels
         case "new.querywizard": sheet = .wizard("query")
+        case "new.navform":
+            guard let p = project else { break }
+            let forms = ((try? p.objects(.form)) ?? []).map(\.name)
+            guard !forms.isEmpty else { info("Create at least one form first; a navigation form shows your forms as tabs.", title: "Navigation Form"); break }
+            guard let v = promptText("Navigation Form", "Forms to show as navigation tabs (comma separated):", initial: forms.joined(separator: ", ")) else { break }
+            let chosen = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { forms.contains($0) }
+            guard !chosen.isEmpty else { info("None of those are existing forms."); break }
+            var n = "Navigation Form"; var i = 2; while forms.contains(n) { n = "Navigation Form \(i)"; i += 1 }
+            do { try p.saveObject(.form, name: n, definition: FormDef.navigation(title: n, forms: chosen).json()); navVersion += 1; openDoc(.form(n)) } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }

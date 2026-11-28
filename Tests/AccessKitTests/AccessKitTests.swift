@@ -1282,4 +1282,11 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try db.scalar("SELECT StrConv('hello wORLD', 3)").description, "Hello World")
         XCTAssertEqual(try db.scalar("SELECT TypeName(1.5)").description, "Double"); XCTAssertEqual(try db.scalar("SELECT VarType(NULL)").description, "1")
     }
+
+    func testNavigationFormStructure() throws {
+        let f = FormDef.navigation(forms: ["Orders", "Customers"])
+        let tab = try XCTUnwrap(f.controls.first { $0.type == .tab }); XCTAssertEqual(tab.options, "Orders;Customers")
+        let subs = f.controls.filter { $0.type == .subform }; XCTAssertEqual(subs.map(\.page), ["Orders", "Customers"]); XCTAssertEqual(subs.map(\.subformName), ["Orders", "Customers"])
+        XCTAssertEqual(FormDef.from(json: try f.json()).controls.count, f.controls.count)
+    }
 }
