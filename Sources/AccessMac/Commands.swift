@@ -181,7 +181,7 @@ extension AppState {
         case "tools.indexes": if let t = tableForTools("Manage indexes for which table?") { sheet = .indexes(t) }
         case "tools.duplicates": if let t = tableForTools("Find duplicates in which table?") { sheet = .duplicates(t) }
         case "import.csv", "import.tsv", "import.xlsx", "import.json": importFile(id)
-        case "link.csv", "link.xlsx", "link.xml", "link.json", "link.sqlite": linkDataSource(String(id.dropFirst(5)))
+        case "link.csv", "link.xlsx", "link.xml", "link.json", "link.sqlite", "link.access": linkDataSource(String(id.dropFirst(5)))
         case "link.manager": sheet = .linkManager
         case "link.refreshall":
             guard let p = project else { break }
@@ -263,12 +263,13 @@ extension AppState {
     /// External Data ▸ Link to Data Source: creates a read-only table whose rows come from the file (refresh to re-read it).
     func linkDataSource(_ kind: String) {
         guard let p = project else { return }
-        let exts: [String: [String]] = ["csv": ["csv", "txt"], "xlsx": ["xlsx"], "xml": ["xml"], "json": ["json"], "sqlite": ["sqlite", "sqlite3", "db"]]
+        let exts: [String: [String]] = ["csv": ["csv", "txt"], "xlsx": ["xlsx"], "xml": ["xml"], "json": ["json"], "sqlite": ["sqlite", "sqlite3", "db"], "access": ["accdb", "mdb"]]
         let o = NSOpenPanel(); o.title = "Link to data source"; o.allowedContentTypes = (exts[kind] ?? []).compactMap { UTType(filenameExtension: $0) }
         guard o.runModal() == .OK, let u = o.url else { return }
         do {
             var source = ""; var name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent); var k = kind
             if kind == "xlsx" { let names = (try? ImportExport.xlsxSheets(url: u).map(\.name)) ?? []; if names.count > 1 { guard let n = pickTable(names, "Link which worksheet?") else { return }; source = n; name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent + "_" + n) } else { source = names.first ?? "" } }
+            if kind == "access" { let tabs = try LinkedTables.accessTables(u); guard let t = pickTable(tabs, "Link which table?") else { return }; source = t; name = ImportExport.sanitizeName(t) }
             if kind == "sqlite" { let tabs = try LinkedTables.sqliteTables(u); guard let t = pickTable(tabs, "Link which table?") else { return }; source = t; name = t }
             if kind == "csv", u.pathExtension.lowercased() == "tsv" { k = "tsv" }
             var final = name; var i = 2; let have = Set(((try? p.tableNames()) ?? []).map { $0.lowercased() }); while have.contains(final.lowercased()) { final = "\(name)\(i)"; i += 1 }

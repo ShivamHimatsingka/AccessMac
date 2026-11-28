@@ -144,7 +144,7 @@ struct RibbonView: View {
                     RItem("import.json", "JSON File", "curlybraces"), RItem("import.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access Database", "externaldrive")]))]),
                 RGroup(title: "Linked Tables", cols: [.large(RItem("link.menu", "Link to Data Source", "link", menu: [
                     RItem("link.csv", "Text / CSV File", "doc.plaintext"), RItem("link.xlsx", "Excel Workbook", "tablecells"), RItem("link.xml", "XML File", "chevron.left.forwardslash.chevron.right"),
-                    RItem("link.json", "JSON File", "curlybraces"), RItem("link.sqlite", "SQLite Table", "cylinder")])),
+                    RItem("link.json", "JSON File", "curlybraces"), RItem("link.sqlite", "SQLite Table", "cylinder"), RItem("link.access", "Access Database", "externaldrive")])),
                     .smalls([RItem("link.manager", "Linked Table Manager", "link"), RItem("link.refreshall", "Refresh All Links", "arrow.clockwise"), RItem("link.refresh", "Refresh Link…", "arrow.triangle.2.circlepath"), RItem("link.unlink", "Convert to Local Table…", "xmark")])]),
                 RGroup(title: "Export", cols: [.large(RItem("export.xlsx", "Excel", "tablecells")), .large(RItem("export.csv", "Text File", "doc.plaintext")), .large(RItem("export.pdf", "PDF or XPS", "doc.richtext")),
                     .smalls([RItem("export.accdb", "Access", "externaldrive"), RItem("export.json", "JSON", "curlybraces"),

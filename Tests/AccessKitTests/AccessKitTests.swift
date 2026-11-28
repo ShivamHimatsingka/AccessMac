@@ -1583,4 +1583,19 @@ final class AccessKitTests: XCTestCase {
             for b in bad { XCTAssertThrowsError(try td.insert([n: b]), "\(n) rule \(rule) should reject \(b)") }
         }
     }
+
+    func testLinkToAnotherAccessDatabase() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let src = d.appendingPathComponent("Source.accdb")
+        let sd = try AccessDocument.create(at: src)
+        try sd.project.createTable(TableDef(name: "Parts", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Part", type: .shortText)]))
+        try sd.project.db.execute("INSERT INTO Parts(Part) VALUES ('bolt'),('nut')"); try sd.close()
+        XCTAssertTrue(try LinkedTables.accessTables(src).contains("Parts"))
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acclk-\(UUID().uuidString).sqlite"))
+        XCTAssertEqual(try LinkedTables.link(project: p, url: src, kind: "access", source: "Parts", table: "LinkedParts"), 2)
+        XCTAssertEqual(try p.db.query("SELECT Part FROM LinkedParts ORDER BY ID").rows.map { $0[0].description }, ["bolt", "nut"])
+        XCTAssertThrowsError(try TableData(project: p, table: "LinkedParts").insert(["Part": "x"]))     // linked tables are read-only
+        let sd2 = try AccessDocument.open(url: src); try sd2.project.db.execute("INSERT INTO Parts(Part) VALUES ('washer')"); try sd2.close()
+        XCTAssertEqual(try LinkedTables.refresh(project: p, table: "LinkedParts"), 3)
+    }
 }

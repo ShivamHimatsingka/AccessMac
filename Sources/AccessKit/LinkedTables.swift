@@ -34,6 +34,19 @@ public enum LinkedTables {
         return m.timeIntervalSince1970 > i.refreshed
     }
 
+    /// Reads another Access database (.accdb/.mdb) into a throw-away working copy; returns its table names and the copy's path.
+    static func accessSnapshot(_ url: URL) throws -> ([String], URL) {
+        guard AccessBridge.isAvailable else { throw DBError(AccessBridge.missingReason) }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("linksnap-\(UUID().uuidString).sqlite")
+        let tp = try Project(url: tmp)
+        let res = try AccessBridge.importFile(project: tp, url: url)
+        return (res.tables, tmp)
+    }
+    /// Lists the tables of an Access database (for the link dialog).
+    public static func accessTables(_ url: URL) throws -> [String] {
+        let (names, tmp) = try accessSnapshot(url); try? FileManager.default.removeItem(at: tmp); return names
+    }
+
     /// Lists the tables of a SQLite file (for the link dialog).
     public static func sqliteTables(_ url: URL) throws -> [String] {
         let db = try SQLiteDB(path: url.path, readOnly: true)
@@ -60,6 +73,10 @@ public enum LinkedTables {
         case "sqlite":
             let db = try SQLiteDB(path: url.path, readOnly: true); let r = try db.query("SELECT * FROM \(quoteIdent(i.source))")
             return (r.columns.map(ImportExport.sanitizeName), r.rows.map { $0.map(\.description) })
+        case "access":
+            let (_, db) = try accessSnapshot(url); defer { try? FileManager.default.removeItem(atPath: db.path) }
+            let r = try Project(url: db).db.query("SELECT * FROM \(quoteIdent(i.source))")
+            return (r.columns.map(ImportExport.sanitizeName), r.rows.map { $0.map { $0.isNull ? "" : $0.description } })
         default: throw DBError("Unsupported link type '\(i.kind)'.")
         }
     }
