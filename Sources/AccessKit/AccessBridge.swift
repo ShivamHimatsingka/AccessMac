@@ -65,7 +65,7 @@ public enum AccessBridge {
         let scale = c["scale"] as? Int ?? 0
         switch t {
         case "BOOLEAN": return .boolean
-        case "BYTE", "INT": return .integer
+        case "BYTE", "INT": return .integer     // the Field Size (Byte / Integer) is applied by the caller
         case "LONG": return (c["auto"] as? Bool ?? false) ? .autoNumber : .integer
         case "BIG_INT": return .bigInteger
         case "NUMERIC": return scale == 0 ? .bigInteger : .decimal
@@ -133,6 +133,7 @@ public enum AccessBridge {
                 let ft = mapType(c)
                 var f = FieldDef(name: c["name"] as! String, type: ft, description: c["description"] as? String ?? "", isPrimaryKey: c["pk"] as? Bool ?? false, required: (c["required"] as? Bool ?? false) && !(c["pk"] as? Bool ?? false))
                 if ft == .shortText { f.maxLength = c["length"] as? Int ?? 255 }
+                if ft == .integer { switch c["type"] as? String { case "BYTE": f.numberSize = "Byte"; case "INT": f.numberSize = "Integer"; default: break } }
                 fields.append(f)
             }
             if let saved = savedFields[aName] {
@@ -146,6 +147,8 @@ public enum AccessBridge {
                     live.description = sf.description.isEmpty ? live.description : sf.description
                     live.defaultValue = sf.defaultValue; live.validationRule = sf.validationRule; live.validationText = sf.validationText
                     live.format = sf.format; live.indexed = sf.indexed; live.unique = sf.unique; live.maxLength = sf.maxLength; live.lookupSource = sf.lookupSource; live.limitToList = sf.limitToList
+                    live.inputMask = sf.inputMask; live.caption = sf.caption; live.allowZeroLength = sf.allowZeroLength
+                    if live.type == .integer, live.numberSize == "Long Integer" { live.numberSize = sf.numberSize }
                     merged.append(live)
                 }
                 for f in fields where !merged.contains(where: { $0.name == f.name }) { merged.append(f) }   // columns added in Access later
@@ -256,7 +259,7 @@ public enum AccessBridge {
                 case .shortText: (code, auto) = ("TEXT", false)
                 case .longText: (code, auto) = ("MEMO", false)
                 case .hyperlink: (code, auto) = ("HYPERLINK", false)
-                case .integer: (code, auto) = ("LONG", false)
+                case .integer: (code, auto) = (f.numberSize == "Byte" ? "BYTE" : (f.numberSize == "Integer" ? "INT" : "LONG"), false)
                 case .autoNumber: (code, auto) = ("LONG", true)
                 case .bigInteger: (code, auto) = ("BIGINT", false)
                 case .decimal, .double: (code, auto) = ("DOUBLE", false)

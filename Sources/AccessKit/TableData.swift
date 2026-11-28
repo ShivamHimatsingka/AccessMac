@@ -100,7 +100,10 @@ public final class TableData {
         switch f.type {
         case .integer, .bigInteger, .autoNumber:
             guard let v = Int64(t) else { throw DBError("The value '\(t)' isn't valid for field '\(f.name)' (whole number expected).") }
-            if f.type == .integer && (v < -2147483648 || v > 2147483647) { throw DBError("Value out of range for Integer in '\(f.name)'.") }
+            if f.type == .integer {
+                let (lo, hi, label): (Int64, Int64, String) = f.numberSize == "Byte" ? (0, 255, "Byte (0 to 255)") : (f.numberSize == "Integer" ? (-32768, 32767, "Integer (-32,768 to 32,767)") : (-2147483648, 2147483647, "Long Integer"))
+                if v < lo || v > hi { throw DBError("The value \(v) is out of range for '\(f.name)' (Field Size \(label)).") }
+            }
             return .int(v)
         case .decimal, .currency, .single, .double:
             let cleaned = t.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")

@@ -156,6 +156,7 @@ public class AccessBridge {
 
     static String cell(Object v) {
         if (v == null) return "\\N";
+        if (v instanceof Byte) return String.valueOf(((Byte) v) & 0xFF);      // Access Byte is unsigned (0-255)
         if (v instanceof Boolean) return ((Boolean) v) ? "1" : "0";
         if (v instanceof LocalDateTime) return ((LocalDateTime) v).format(DT);
         if (v instanceof java.util.Date) return LocalDateTime.ofInstant(((java.util.Date) v).toInstant(), ZoneId.systemDefault()).format(DT);
@@ -227,6 +228,8 @@ public class AccessBridge {
                         case "MEMO": cb.setType(DataType.MEMO); break;
                         case "HYPERLINK": cb.setType(DataType.MEMO).setHyperlink(true); break;
                         case "LONG": cb.setType(DataType.LONG); if (c.auto) cb.setAutoNumber(true); break;
+                        case "BYTE": cb.setType(DataType.BYTE); break;
+                        case "INT": cb.setType(DataType.INT); break;
                         case "BIGINT": cb.setType(DataType.NUMERIC).setPrecision(28).setScale(0); break;
                         case "DOUBLE": cb.setType(DataType.DOUBLE); break;
                         case "FLOAT": cb.setType(DataType.FLOAT); break;
@@ -276,6 +279,8 @@ public class AccessBridge {
         if (v == null) return null;
         switch (type) {
             case "LONG": return v.isEmpty() ? null : (Object) (int) Double.parseDouble(v);
+            case "BYTE": return v.isEmpty() ? null : (Object) (byte) (int) Double.parseDouble(v);
+            case "INT": return v.isEmpty() ? null : (Object) (short) (int) Double.parseDouble(v);
             case "BIGINT": return v.isEmpty() ? null : new BigDecimal(v);
             case "DOUBLE": return v.isEmpty() ? null : Double.valueOf(v);
             case "FLOAT": return v.isEmpty() ? null : Float.valueOf(v);

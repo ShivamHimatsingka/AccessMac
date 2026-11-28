@@ -118,6 +118,7 @@ struct TableDesignView: View {
         let f = Binding(get: { rows[i].f }, set: { rows[i].f = $0; dirty = true })
         let t = f.wrappedValue.type
         VStack(spacing: 0) {
+            if t == .integer { prop("Field Size") { AccessPicker(selection: f.numberSize, options: [("Byte", "Byte"), ("Integer", "Integer"), ("Long Integer", "Long Integer")]) } }
             if t == .shortText { prop("Field Size") { TextField("255", value: f.maxLength, formatter: NumberFormatter()).textFieldStyle(.plain) } }
             if [.decimal, .single, .double].contains(t) { prop("Format") { AccessPicker(selection: f.format, options: [("General Number", ""), ("Fixed", "Fixed"), ("Standard", "Standard"), ("Percent", "Percent"), ("Scientific", "Scientific")]) } }
             if t == .dateTime { prop("Format") { AccessPicker(selection: f.format, options: [("General Date", ""), ("Short Date", "Short Date"), ("Medium Date", "Medium Date"), ("Long Date", "Long Date")]) } }

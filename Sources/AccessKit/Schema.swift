@@ -35,6 +35,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
     public var lookupSource: String = ""        // Lookup: value list "a;b;c", "Table.Field", "Table" (id, name) or a SELECT (bound column first)
     public var inputMask = ""                   // Access input mask, e.g. (000) 000-0000 or >LL00
     public var caption = ""                     // column heading shown instead of the field name
+    public var numberSize = "Long Integer"      // whole-number Field Size: Byte (0–255), Integer (16-bit), Long Integer (32-bit)
     public var allowZeroLength = true           // text fields: a typed "" is stored as an empty string (otherwise rejected)
     public var limitToList = true               // Lookup: only values from the list are accepted
     public init(name: String, type: FieldType, description: String = "", isPrimaryKey: Bool = false, required: Bool = false,
@@ -44,7 +45,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         self.required = required; self.unique = unique; self.indexed = indexed; self.defaultValue = defaultValue
         self.validationRule = validationRule; self.validationText = validationText; self.format = format; self.calculation = calculation
     }
-    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation, lookupSource, limitToList, inputMask, caption, allowZeroLength }
+    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation, lookupSource, limitToList, inputMask, caption, allowZeroLength, numberSize }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name); type = try c.decode(FieldType.self, forKey: .type)
@@ -60,6 +61,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         maxLength = try c.decodeIfPresent(Int.self, forKey: .maxLength) ?? 255
         calculation = try c.decodeIfPresent(String.self, forKey: .calculation) ?? ""
         allowZeroLength = try c.decodeIfPresent(Bool.self, forKey: .allowZeroLength) ?? true
+        numberSize = try c.decodeIfPresent(String.self, forKey: .numberSize) ?? "Long Integer"
         lookupSource = try c.decodeIfPresent(String.self, forKey: .lookupSource) ?? ""; limitToList = try c.decodeIfPresent(Bool.self, forKey: .limitToList) ?? true
         inputMask = try c.decodeIfPresent(String.self, forKey: .inputMask) ?? ""; caption = try c.decodeIfPresent(String.self, forKey: .caption) ?? ""
     }

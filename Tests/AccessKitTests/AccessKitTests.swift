@@ -1524,4 +1524,28 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(g, l); XCTAssertFalse(g.altRows); XCTAssertEqual(g.fontSize, 14); XCTAssertEqual(g.altColor, "#E8F1FA")
         XCTAssertTrue(DatasheetLayout() == (try JSONDecoder().decode(DatasheetLayout.self, from: Data("{}".utf8))))
     }
+
+    func testNumberFieldSizes() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accns-\(UUID().uuidString).sqlite"))
+        var b = FieldDef(name: "B", type: .integer); b.numberSize = "Byte"; var s = FieldDef(name: "S", type: .integer); s.numberSize = "Integer"
+        try p.createTable(TableDef(name: "N", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), b, s, FieldDef(name: "L", type: .integer)]))
+        let td = try TableData(project: p, table: "N")
+        _ = try td.insert(["B": "255", "S": "-32768", "L": "2147483647"])
+        XCTAssertThrowsError(try td.insert(["B": "256"])); XCTAssertThrowsError(try td.insert(["B": "-1"])); XCTAssertThrowsError(try td.insert(["S": "32768"])); XCTAssertThrowsError(try td.insert(["L": "2147483648"]))
+        XCTAssertEqual(try p.loadTable("N").fields.map(\.numberSize), ["Long Integer", "Byte", "Integer", "Long Integer"])
+    }
+
+    func testByteAndIntegerFieldSizesSurviveAccdb() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let file = d.appendingPathComponent("Sizes.accdb")
+        let doc = try AccessDocument.create(at: file)
+        var b = FieldDef(name: "B", type: .integer); b.numberSize = "Byte"; b.inputMask = "000"; b.caption = "Bee"; var s = FieldDef(name: "S", type: .integer); s.numberSize = "Integer"
+        try doc.project.createTable(TableDef(name: "N", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), b, s]))
+        _ = try TableData(project: doc.project, table: "N").insert(["B": "200", "S": "-300"])
+        try doc.close()
+        let again = try AccessDocument.open(url: file)
+        let f = try again.project.loadTable("N").fields
+        XCTAssertEqual(f.map(\.numberSize), ["Long Integer", "Byte", "Integer"]); XCTAssertEqual(f[1].inputMask, "000"); XCTAssertEqual(f[1].caption, "Bee")
+        XCTAssertEqual(try again.project.db.scalar("SELECT B FROM N").description, "200"); try again.close()
+    }
 }
