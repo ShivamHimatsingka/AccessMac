@@ -1415,4 +1415,11 @@ final class AccessKitTests: XCTestCase {
         let r = ImportExport.rtfDocument(headers: ["A"], rows: [[.text("x{y}\\é")]], title: "T")
         XCTAssertTrue(r.hasPrefix("{\\rtf1")); XCTAssertTrue(r.contains("x\\{y\\}\\\\\\u233?")); XCTAssertTrue(r.contains("\\trowd"))
     }
+
+    func testPowerOperatorAndSQLBattery() throws {
+        let db = try SQLiteDB(path: ":memory:"); AccessFunctions.register(on: db)
+        func v(_ sql: String) throws -> String { try db.scalar(AccessSQL.translate(sql).sql).description }
+        XCTAssertEqual(try v("SELECT 2 ^ 10"), "1024"); XCTAssertEqual(try v("SELECT 3^2 + 1"), "10"); XCTAssertEqual(try v("SELECT (1+1)^3"), "8"); XCTAssertEqual(try v("SELECT Abs(-2)^2"), "4"); XCTAssertEqual(try v("SELECT 2^-1"), "0.5")
+        XCTAssertEqual(try v("SELECT 'a^b'"), "a^b")
+    }
 }

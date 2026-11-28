@@ -85,6 +85,21 @@ public enum AccessSQL {
             if c == "!" { out.append("."); i += 1; continue }
             if c == "&" { out += "||"; i += 1; continue }
             if c == "\\" { out += "/"; i += 1; continue }
+            if c == "^" {   // power operator: Left ^ Right -> AccPow(Left, Right)
+                let leftRe = "(?:[A-Za-z_][A-Za-z0-9_]*\\s*)?\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\)$|\"[^\"]*\"(?:\\.\"[^\"]*\")?$|[A-Za-z0-9_\\.]+$"
+                while out.hasSuffix(" ") { out.removeLast() }
+                if var r = out.range(of: leftRe, options: .regularExpression) {
+                    let kw: Set<String> = ["SELECT", "WHERE", "AND", "OR", "NOT", "ON", "BY", "BETWEEN", "THEN", "ELSE", "WHEN", "CASE", "IN", "BY", "HAVING", "SET", "AS", "DISTINCT", "TOP"]
+                    if let m = out[r].range(of: "^[A-Za-z_][A-Za-z0-9_]*\\s+(?=\\()", options: .regularExpression), kw.contains(out[r][m].trimmingCharacters(in: .whitespaces).uppercased()) { r = m.upperBound..<r.upperBound }
+                    let left = String(out[r]); var j = i + 1
+                    while j < chars.count, chars[j] == " " { j += 1 }
+                    var right = ""
+                    if j < chars.count, chars[j] == "-" || chars[j] == "+" { right.append(chars[j]); j += 1 }
+                    if j < chars.count, chars[j] == "(" { var d = 0; while j < chars.count { right.append(chars[j]); if chars[j] == "(" { d += 1 } else if chars[j] == ")" { d -= 1; if d == 0 { j += 1; break } }; j += 1 } }
+                    else { while j < chars.count, isIdentChar(chars[j]) || chars[j] == "." { right.append(chars[j]); j += 1 } }
+                    if !right.isEmpty { out.replaceSubrange(r, with: "AccPow(\(left), \(right))"); i = j; prevWord = ""; continue }
+                }
+            }
             if isIdentChar(c) {
                 var w = ""; var k = i
                 while k < chars.count, isIdentChar(chars[k]) { w.append(chars[k]); k += 1 }
