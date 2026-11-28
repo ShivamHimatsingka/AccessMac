@@ -270,7 +270,26 @@ public enum ImportExport {
         let sheets = try xlsxSheets(url: url)
         guard let pick = sheet.flatMap({ n in sheets.first { $0.name.caseInsensitiveCompare(n) == .orderedSame } }) ?? sheets.first else { throw DBError("The workbook has no worksheets.") }
         guard let data = entry(pick.path), !data.isEmpty else { throw DBError("Could not read worksheet '\(pick.name)' from the workbook.") }
-        let p = SheetParser(shared: shared); let x = XMLParser(data: data); x.delegate = p; x.parse()
+        var dateStyles = Set<Int>()
+        if let st = entry("xl/styles.xml"), let txt = String(data: st, encoding: .utf8) {      // cell formats that show dates / times
+            var customDate = Set<Int>()
+            for m in (try? NSRegularExpression(pattern: "<numFmt\\s+numFmtId=\"(\\d+)\"\\s+formatCode=\"([^\"]*)\""))?.matches(in: txt, range: NSRange(txt.startIndex..., in: txt)) ?? [] {
+                if let a = Range(m.range(at: 1), in: txt), let b = Range(m.range(at: 2), in: txt), let id = Int(txt[a]) {
+                    let code = txt[b].lowercased().replacingOccurrences(of: "&quot;[^&]*&quot;", with: "", options: .regularExpression)
+                    if code.range(of: "[ymdhs]", options: .regularExpression) != nil && !code.contains("0.0") { customDate.insert(id) }
+                }
+            }
+            if let xfs = txt.range(of: "<cellXfs[^>]*>.*?</cellXfs>", options: [.regularExpression]) {
+                let block = String(txt[xfs]); var i = 0
+                for m in (try? NSRegularExpression(pattern: "<xf\\b[^>]*>"))?.matches(in: block, range: NSRange(block.startIndex..., in: block)) ?? [] {
+                    if let r = Range(m.range, in: block), let n = block[r].range(of: "numFmtId=\"(\\d+)\"", options: .regularExpression), let id = Int(block[r][n].filter(\.isNumber)) {
+                        if (14...22).contains(id) || (45...47).contains(id) || customDate.contains(id) { dateStyles.insert(i) }
+                    }
+                    i += 1
+                }
+            }
+        }
+        let p = SheetParser(shared: shared, dateStyles: dateStyles); let x = XMLParser(data: data); x.delegate = p; x.parse()
         return p.rows
     }
     public static func importXLSX(project: Project, url: URL, table: String, sheet: String? = nil) throws -> Int {
@@ -336,11 +355,18 @@ final class SSParser: NSObject, XMLParserDelegate {
 }
 final class SheetParser: NSObject, XMLParserDelegate {
     let shared: [String]; var rows: [[String]] = []; var row: [String] = []; var t = ""; var ref = ""; var val = ""; var inV = false; var inT = false
-    init(shared: [String]) { self.shared = shared }
+    var dateStyles = Set<Int>(); var style = -1
+    init(shared: [String], dateStyles: Set<Int> = []) { self.shared = shared; self.dateStyles = dateStyles }
+    /// Excel serial (days since 1899-12-30) -> ISO date or date-time text.
+    static func isoDate(fromSerial v: Double) -> String {
+        let d = Date(timeIntervalSince1970: (v - 25569) * 86400); var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = cal; f.timeZone = cal.timeZone
+        f.dateFormat = v == v.rounded(.down) ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss"; return f.string(from: d)
+    }
     static func colIndex(_ ref: String) -> Int { var n = 0; for c in ref.unicodeScalars where c.value >= 65 && c.value <= 90 { n = n * 26 + Int(c.value - 64) }; return n - 1 }
     func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
         if e == "row" { row = [] }
-        if e == "c" { t = a["t"] ?? ""; ref = a["r"] ?? ""; val = "" }
+        if e == "c" { t = a["t"] ?? ""; ref = a["r"] ?? ""; val = ""; style = Int(a["s"] ?? "") ?? -1 }
         if e == "v" { inV = true }; if e == "t" { inT = true }
     }
     func parser(_ p: XMLParser, foundCharacters s: String) { if inV || inT { val += s } }
@@ -348,7 +374,9 @@ final class SheetParser: NSObject, XMLParserDelegate {
         if e == "v" { inV = false }; if e == "t" { inT = false }
         if e == "c" {
             let idx = SheetParser.colIndex(ref); while row.count < idx { row.append("") }
-            row.append(t == "s" ? (shared.indices.contains(Int(val) ?? -1) ? shared[Int(val)!] : "") : val)
+            if t == "s" { row.append(shared.indices.contains(Int(val) ?? -1) ? shared[Int(val)!] : "") }
+            else if (t == "" || t == "n"), dateStyles.contains(style), let d = Double(val) { row.append(SheetParser.isoDate(fromSerial: d)) }
+            else { row.append(val) }
         }
         if e == "row" { rows.append(row) }
     }

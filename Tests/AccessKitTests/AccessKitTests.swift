@@ -2204,4 +2204,26 @@ final class AccessKitTests: XCTestCase {
         chk("SELECT Name FROM Emp WHERE Year(Hired) = 2021 Or Month(Hired) = 1 ORDER BY Name", "Bob;Cy")
         XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
     }
+
+    func testImportExportRoundTripBattery() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrt-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Note", type: .longText), FieldDef(name: "Qty", type: .integer), FieldDef(name: "Price", type: .currency), FieldDef(name: "On", type: .dateTime), FieldDef(name: "Ok", type: .boolean)]))
+        let t = try TableData(project: p, table: "T")
+        _ = try t.insert(["Name": "A, \"quoted\"", "Note": "line1\nline2", "Qty": "3", "Price": "9.5", "On": "2024-03-05", "Ok": "Yes"])
+        _ = try t.insert(["Name": "Zoë & <co>", "Note": "tab\tsep", "Qty": "-7", "Price": "0.25", "On": "2020-01-31", "Ok": "No"])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rt-\(UUID().uuidString.prefix(6))"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func snapshot(_ table: String) throws -> String { try p.db.query("SELECT Name, Note, Qty, Price, \"On\", Ok FROM \(table) ORDER BY ID").rows.map { $0.map(\.description).joined(separator: "|") }.joined(separator: "\n") }
+        let want = try snapshot("T")
+        for (fmt, ext) in [("csv", "csv"), ("json", "json"), ("xml", "xml"), ("xlsx", "xlsx")] {
+            let u = dir.appendingPathComponent("t.\(ext)"); let tbl = "R_\(fmt)"
+            switch fmt {
+            case "csv": try ImportExport.exportDelimited(project: p, table: "T", to: u); _ = try ImportExport.importDelimited(project: p, url: u, delimiter: ",", table: tbl)
+            case "json": try ImportExport.exportJSON(project: p, table: "T", to: u); _ = try ImportExport.importJSON(project: p, url: u, table: tbl)
+            case "xml": try ImportExport.exportXML(project: p, table: "T", to: u); _ = try ImportExport.importXML(project: p, url: u, table: tbl)
+            default: try ImportExport.exportXLSX(project: p, table: "T", to: u); _ = try ImportExport.importXLSX(project: p, url: u, table: tbl)
+            }
+            let got = try snapshot(tbl)
+            XCTAssertEqual(got.replacingOccurrences(of: "\r", with: ""), want, "\(fmt) round trip")
+        }
+    }
 }
