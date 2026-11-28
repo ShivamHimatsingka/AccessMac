@@ -63,7 +63,10 @@ struct ControlView: View {
                 } else { Text(showData ? NumberFormat.apply(val, format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
             case .calculated: Text(showData ? NumberFormat.apply(rt.evaluate(c.field), format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
-                Button((ov("caption") ?? c.caption).isEmpty ? "Button" : (ov("caption") ?? c.caption)) { if live { rt.perform(c.onClick) } }.buttonStyle(.bordered).frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(live)
+                Button { if live { rt.perform(c.onClick) } } label: {
+                    Text((ov("caption") ?? c.caption).isEmpty ? "Button" : (ov("caption") ?? c.caption)).font(.system(size: c.fontSize, weight: c.bold ? .semibold : .regular)).foregroundColor(Color(hexString: ov("forecolor") ?? c.foreColor))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96))).overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(white: 0.68), lineWidth: 1))
+                }.buttonStyle(.plain).allowsHitTesting(live)
             case .checkBox:
                 HStack { Toggle("", isOn: Binding(get: { val.lowercased() == "yes" }, set: { if live { rt.commit(c.field, $0 ? "Yes" : "No", control: c) } })).labelsHidden().disabled(!live); Spacer() }.padding(.horizontal, 4)
             case .comboBox:

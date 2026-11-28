@@ -21,7 +21,6 @@ public enum Switchboard {
         guard !items.isEmpty else { throw DBError("Add at least one switchboard item.") }
         for it in items { guard try p.object(it.kind, it.name) != nil || (it.kind == .table && (try p.tableNames()).contains(it.name)) else { throw DBError("\(it.kind.singular) '\(it.name)' was not found.") } }
         var f = FormDef(); f.title = title; f.width = 420; f.height = Double(120 + items.count * 46); f.showHeader = true; f.headerHeight = 54; f.recordSelectors = false; f.navigationButtons = false
-        var head = ControlDef(type: .label, name: "lblTitle", x: 20, y: 12, w: 380, h: 30, caption: title); head.fontSize = 20; head.bold = true; f.controls.append(head)
         for (i, it) in items.enumerated() {
             let macro = "\(name): \(it.label)"
             let step: MacroStep
@@ -33,7 +32,6 @@ public enum Switchboard {
             var b = ControlDef(type: .button, name: "btn\(i + 1)", x: 60, y: 24 + Double(i) * 46, w: 300, h: 36, caption: it.label); b.onClick = "macro:\(macro)"; b.fontSize = 13
             f.controls.append(b)
         }
-        f.controls = f.controls.enumerated().map { var c = $0.element; c.y += $0.offset == 0 ? 0 : 40; return c }
         try p.saveObject(.form, name: name, definition: f.json())
         return f
     }
