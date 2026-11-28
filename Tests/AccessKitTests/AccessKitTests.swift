@@ -2148,4 +2148,17 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(v("TimeValue('2024-03-05 10:20:30')"), "10:20:30"); XCTAssertEqual(v("Trim$('  x ')"), "x"); XCTAssertNotEqual(v("Timer()"), "ERR"); XCTAssertEqual(v("CDec('1.5')"), "1.5")
         XCTAssertNotEqual(v("Date$()"), "ERR")
     }
+
+    func testRecoveryOnlyOffersUnsavedChanges() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let file = d.appendingPathComponent("Rec.accdb")
+        let doc = try AccessDocument.create(at: file)
+        try doc.project.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true)])); try doc.save()
+        doc.project.db.close()                                                      // simulate a crash after a clean save: nothing to recover
+        XCTAssertNil(AccessDocument.pendingRecovery(for: file))
+        let d2 = try AccessDocument.open(url: file); Thread.sleep(forTimeInterval: 1.3); try d2.project.db.execute("INSERT INTO T DEFAULT VALUES")
+        d2.project.db.close()                                                       // crash with unsaved changes: offered
+        XCTAssertNotNil(AccessDocument.pendingRecovery(for: file))
+        try? FileManager.default.removeItem(at: AccessDocument.workingDir(for: file))
+    }
 }

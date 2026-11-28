@@ -33,6 +33,12 @@ public final class AccessDocument {
     private init(url: URL, project: Project, workingDir: URL, format: String, foreign: [String]) {
         self.url = url; self.project = project; self.workingDir = workingDir; self.format = format; self.foreignObjects = foreign
         savedChangeCount = project.db.totalChanges
+        project.db.onWrite { [weak self] in self?.markDirtyOnce() }
+    }
+    private var markerWritten = false
+    private func markDirtyOnce() {
+        guard !markerWritten else { return }; markerWritten = true
+        FileManager.default.createFile(atPath: dirtyMarker.path, contents: Data())
     }
 
     // MARK: create / open
@@ -54,6 +60,7 @@ public final class AccessDocument {
         let dir = workingDir(for: url); let w = dir.appendingPathComponent("work.sqlite")
         let fm = FileManager.default
         guard fm.fileExists(atPath: w.path) else { return nil }
+        guard fm.fileExists(atPath: dir.appendingPathComponent("dirty").path) else { return nil }      // nothing was ever changed in that session
         func mtime(_ u: URL) -> Date? { (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
         let work = [w, dir.appendingPathComponent("work.sqlite-wal")].compactMap(mtime).max()
         guard let wm = work else { return nil }
@@ -86,6 +93,13 @@ public final class AccessDocument {
 
     // MARK: saving
     public var isDirty: Bool { project.db.totalChanges != savedChangeCount }
+    private var dirtyMarker: URL { workingDir.appendingPathComponent("dirty") }
+    /// Called regularly by the app: leaves a marker next to the working copy while there are unsaved changes (so a crash is only reported when it matters).
+    public func noteDirtyState() {
+        let fm = FileManager.default
+        if isDirty { if !fm.fileExists(atPath: dirtyMarker.path) { fm.createFile(atPath: dirtyMarker.path, contents: Data()) } }
+        else { try? fm.removeItem(at: dirtyMarker) }
+    }
 
     /// Writes the whole database to the Access file: consistent snapshot → staged file → atomic replace.
     /// Safe to call from a background thread.
@@ -105,6 +119,7 @@ public final class AccessDocument {
         defer { sp.db.close() }
         try AccessBridge.export(project: sp, to: url, format: format)
         savedChangeCount = changeMark; lastSaved = Date()
+        if !isDirty { try? FileManager.default.removeItem(at: dirtyMarker); markerWritten = false }
         foreignObjects = []                                                          // file now contains only what we wrote
     }
 

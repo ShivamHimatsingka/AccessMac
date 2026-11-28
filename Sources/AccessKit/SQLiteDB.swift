@@ -80,6 +80,13 @@ public final class SQLiteDB {
     public var totalChanges: Int { Int(sqlite3_total_changes(handle)) }
 
     var rawHandle: OpaquePointer? { handle }
+    private final class HookBox { var fire: (() -> Void)?; init(_ f: @escaping () -> Void) { fire = f } }
+    private var hookBox: HookBox?
+    /// Calls `body` on every row change (insert / update / delete). Used to mark a document as having unsaved changes the moment it happens.
+    public func onWrite(_ body: @escaping () -> Void) {
+        let box = HookBox(body); hookBox = box
+        sqlite3_update_hook(handle, { ctx, _, _, _, _ in if let ctx = ctx { Unmanaged<HookBox>.fromOpaque(ctx).takeUnretainedValue().fire?() } }, Unmanaged.passUnretained(box).toOpaque())
+    }
 
     private var errorMessage: String { handle.map { String(cString: sqlite3_errmsg($0)) } ?? "closed" }
 
