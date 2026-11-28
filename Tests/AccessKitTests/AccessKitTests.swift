@@ -1942,4 +1942,20 @@ final class AccessKitTests: XCTestCase {
         q.passThrough = false; XCTAssertNotEqual(try q.generateSQL().sql, q.rawSQL)
         var d = QueryDef(); d.passThrough = true; XCTAssertTrue(try JSONDecoder().decode(QueryDef.self, from: JSONEncoder().encode(d)).passThrough)
     }
+
+    func testFormatFunctionBatteryProbe() throws {
+        let db = try SQLiteDB(path: ":memory:"); AccessFunctions.register(on: db)
+        let cases: [(String, String)] = [
+            ("Format(1234.567, 'Standard')", "1,234.57"), ("Format(1234.567, 'Fixed')", "1234.57"), ("Format(0.256, 'Percent')", "25.60%"), ("Format(1234.5, 'Currency')", "$1,234.50"),
+            ("Format(1234.5, '#,##0.00')", "1,234.50"), ("Format(5, '000')", "005"), ("Format(0.5, '0.0%')", "50.0%"), ("Format(1234567, 'Scientific')", "1.23E+06"),
+            ("Format(1, 'Yes/No')", "Yes"), ("Format(0, 'True/False')", "False"), ("Format(1, 'On/Off')", "On"), ("Format(-5, '0;(0)')", "(5)"),
+            ("Format('2024-03-05', 'yyyy-mm-dd')", "2024-03-05"), ("Format('2024-03-05', 'Long Date')", "Tuesday, March 5, 2024"), ("Format('2024-03-05', 'Medium Date')", "05-Mar-24"),
+            ("Format('2024-03-05', 'Short Date')", "3/5/2024"), ("Format('2024-03-05 14:07:09', 'hh:nn:ss AM/PM')", "02:07:09 PM"), ("Format('2024-03-05 14:07:09', 'Long Time')", "2:07:09 PM"),
+            ("Format('2024-03-05', 'dddd')", "Tuesday"), ("Format('2024-03-05', 'mmmm d, yyyy')", "March 5, 2024"), ("Format('abc', '>')", "ABC"), ("Format('ABC', '<')", "abc"),
+            ("Format(3.14159, '0.00')", "3.14"), ("Format(1234, '@@@@@@')", "  1234"), ("Format('', 'x')", ""), ("Format('2024-03-05', 'ww')", "10"), ("Format('2024-03-05', 'q')", "1"),
+        ]
+        var bad: [String] = []
+        for (expr, want) in cases { let got = (try? db.scalar("SELECT \(expr)").description) ?? "ERR"; if got != want { bad.append("\(expr) => \(got)  (want \(want))") } }
+        XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
+    }
 }

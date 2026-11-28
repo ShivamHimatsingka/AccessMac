@@ -306,9 +306,17 @@ public enum AccessFormat {
         default: break
         }
         // date/time picture?
-        let dateTokens = ["yyyy", "yy", "mmmm", "mmm", "dddd", "ddd", "dd", "hh", "nn", "ss"]
-        if dateTokens.contains(where: { l.contains($0) }) || l == "d" || l == "m", let s = dateFromValue(v) {
+        let dateTokens = ["yyyy", "yy", "mmmm", "mmm", "dddd", "ddd", "dd", "hh", "nn", "ss", "ww"]
+        if dateTokens.contains(where: { l.contains($0) }) || ["d", "m", "q", "w", "y"].contains(l), let s = dateFromValue(v) {
             return datePicture(s, f)
+        }
+        // text picture: > upper-case, < lower-case, @ one character (padded with spaces on the left), & one optional character
+        if !f.contains("0") && !f.contains("#"), f.contains(where: { "@&<>".contains($0) }) {
+            var text = v.isNull ? "" : (v.doubleValue.map { $0 == $0.rounded() && abs($0) < 1e15 ? String(Int64($0)) : String($0) } ?? v.description)
+            if f.contains(">") { text = text.uppercased() } else if f.contains("<") { text = text.lowercased() }
+            let slots = f.filter { $0 == "@" || $0 == "&" }.count
+            if f.contains("@") && text.count < slots { text = String(repeating: " ", count: slots - text.count) + text }
+            return text
         }
         // numeric picture
         if let d = v.doubleValue ?? Double(v.description.trimmingCharacters(in: .whitespaces)) { return numberPicture(d, f) }
@@ -325,6 +333,9 @@ public enum AccessFormat {
         while i < chars.count {
             let c = chars[i]; let lc = Character(c.lowercased())
             switch lc {
+            case "q": out += String((cal.component(.month, from: d) - 1) / 3 + 1); i += 1; lastWasHour = false
+            case "w": let n = run("w"); out += n >= 2 ? String(cal.component(.weekOfYear, from: d)) : String(cal.component(.weekday, from: d)); i += n; lastWasHour = false
+            case "y" where run("y") == 1: out += String(cal.ordinality(of: .day, in: .year, for: d) ?? 1); i += 1; lastWasHour = false
             case "y": let n = run("y"); out += n >= 4 ? String(cal.component(.year, from: d)) : String(format: "%02d", cal.component(.year, from: d) % 100); i += n; lastWasHour = false
             case "m":
                 let n = run("m")
@@ -349,6 +360,15 @@ public enum AccessFormat {
 
     /// Numeric picture strings such as `0.00`, `#,##0.0`, `0%`, `$#,##0.00`.
     static func numberPicture(_ value: Double, _ f: String) -> String {
+        // sections: positive;negative;zero  (a negative section is shown without a minus sign unless it adds one itself)
+        var sections: [String] = []; var cur = ""; var inQ = false
+        for ch in f { if ch == "\"" { inQ.toggle() }; if ch == ";" && !inQ { sections.append(cur); cur = "" } else { cur.append(ch) } }
+        sections.append(cur)
+        if sections.count > 1 {
+            if value < 0 { return numberPicture(-value, sections[1].isEmpty ? sections[0] : sections[1]) }
+            if value == 0, sections.count > 2, !sections[2].isEmpty { return numberPicture(0, sections[2]) }
+            return numberPicture(value, sections[0])
+        }
         var v = value; var picture = f
         let percent = picture.contains("%"); if percent { v *= 100 }
         let parts = picture.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
