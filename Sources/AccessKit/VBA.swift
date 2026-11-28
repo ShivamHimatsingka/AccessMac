@@ -5,7 +5,7 @@ import Foundation
 /// Supported: Sub/Function (Public/Private, ByVal/ByRef/Optional), Dim/Const/ReDim, Set, If/ElseIf/Else (block and single-line), For/Next (Step),
 /// For Each, Do/Loop (While/Until either end), While/Wend, Select Case (values, lists, `To` ranges, `Is` comparisons), With, Exit Sub/Function/For/Do,
 /// Call, `On Error Resume Next`, `&`, And/Or/Not/Mod/^, Like, `rs!Field`, MsgBox, Debug.Print, DoCmd.*, CurrentDb.Execute / OpenRecordset
-/// (EOF, MoveNext, Fields), Nz/IIf/Left/Right/Mid/InStr/Format/DateAdd/DLookup… Not supported: classes, GoTo/labels, API declares, ADO, forms' object model.
+/// (EOF, MoveNext, Fields), Nz/IIf/Left/Right/Mid/InStr/Format/DateAdd/DLookup… Also: user-defined Types, ByRef parameters (statement calls), multi-dimensional arrays/ReDim Preserve, Collection, Scripting.Dictionary, Err, Split/Join/UBound, `\\` division, `$` function suffixes. Not supported: classes, GoTo/labels, API declares, ADO, forms' object model, division-by-zero errors.
 public enum VBA {
     public struct Result { public var js: String; public var entry: String? }
 
@@ -124,6 +124,19 @@ public enum VBA {
         if !carry.isEmpty { logical.append(carry) }
 
         logical = logical.map { $0.replacingOccurrences(of: "(?i)\\b(left|right|mid|trim|ltrim|rtrim|ucase|lcase|format|chr|space|string|hex|oct|environ|strconv|instr|str)\\$", with: "$1", options: .regularExpression) }
+        var userTypes = Set<String>()
+        for l in logical { if let r = l.range(of: "^\\s*(?:public\\s+|private\\s+)?type\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { userTypes.insert(String(l[r]).split(separator: " ").last!.lowercased()) } }
+        // ByRef parameters (VBA default): procedure name -> indexes of by-reference params
+        var refProcs: [String: [Int]] = [:]
+        if let sigRe = try? NSRegularExpression(pattern: "^\\s*(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function)\\s+(\\w+)\\s*\\((.*)\\)", options: .caseInsensitive) {
+            for l in logical {
+                guard let m = sigRe.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), let nr = Range(m.range(at: 1), in: l), let pr = Range(m.range(at: 2), in: l) else { continue }
+                var idx: [Int] = []
+                for (i, part) in splitTop(String(l[pr]), ",").enumerated() { let lp = part.lowercased(); if !lp.contains("byval") && !lp.contains("paramarray") && !lp.contains("(") { idx.append(i) } }
+                if !idx.isEmpty { refProcs[String(l[nr]).lowercased()] = idx }
+            }
+        }
+        var curRefs: [String] = []
         // 2. declared names (for case-normalisation) and arrays
         var canon: [String: String] = [:]; var arrays = Set<String>()
         for n in builtins + extraBuiltins { canon[n.lowercased()] = n }
@@ -178,12 +191,16 @@ public enum VBA {
             rep("\\s&\\s|&", " + \"\" + ")
             rep("\\bAnd\\b", "&&"); rep("\\bOr\\b", "||"); rep("\\bNot\\b", "!"); rep("\\bMod\\b", "%"); rep("\\bXor\\b", "!=")
             rep("<>", "!="); rep("(?<![<>=!])=(?!=)", "=="); rep("\\bTrue\\b", "true"); rep("\\bFalse\\b", "false")
-            rep("\\bNothing\\b|\\bNull\\b", "null"); rep("\\bEmpty\\b", "\"\""); rep("\\^", "**"); rep("\\\\", "/")
+            rep("\\bNothing\\b|\\bNull\\b", "null"); rep("\\bEmpty\\b", "\"\""); rep("\\^", "**")
+            rep("((?:[A-Za-z_][\\w\\.]*(?:\\([^()]*\\))?)|\\d+(?:\\.\\d+)?|\\([^()]*\\))\\s*\\\\\\s*((?:[A-Za-z_][\\w\\.]*(?:\\([^()]*\\))?)|\\d+(?:\\.\\d+)?|\\([^()]*\\))", "Math.trunc($1 / $2)")
+            rep("\\\\", "/")
             rep("#(\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4})#", "\"$1\"")
             s = normalise(s)
+            rep("\\b(Date_|Time_|Now|Timer)\\b(?!\\s*\\()", "$1()", ci: false)
             // array indexing name(i) -> name[i]
             for a in arrays {
-                if let re = try? NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: canon[a] ?? a))\\(([^()]*)\\)") { s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\(canon[a] ?? a)[$1]") }
+                if let re = try? NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: canon[a] ?? a))\\(([^()]*)\\)") { s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\(canon[a] ?? a)[$1]")
+                    s = s.replacingOccurrences(of: "\\b\(NSRegularExpression.escapedPattern(for: canon[a] ?? a))\\[([^\\[\\]]*,[^\\[\\]]*)\\]", with: "X", options: .regularExpression) == s ? s : { var t = s; while let r = t.range(of: "\\b\(NSRegularExpression.escapedPattern(for: canon[a] ?? a))\\[([^\\[\\]()]*,[^\\[\\]()]*)\\]", options: .regularExpression) { let m = String(t[r]); let open = m.firstIndex(of: "[")!; t.replaceSubrange(r, with: String(m[..<open]) + "[" + m[m.index(after: open)..<m.index(before: m.endIndex)].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "][") + "]") }; return t }() }
             }
             if let w = blocks.reversed().compactMap({ b -> Int? in if case .with(let id) = b.kind { return id }; return nil }).first {
                 rep("(?<![\\w\\)\\]\"'])\\.(?=[A-Za-z_])", "_w\(w).", ci: false)
@@ -207,6 +224,15 @@ public enum VBA {
             func after(_ k: String) -> String { String(line.dropFirst(k.count)).trimmingCharacters(in: .whitespaces) }
 
             if starts("option") || starts("attribute") || starts("imports") { return }
+            // statement-level call of a procedure with by-reference parameters: copy the results back to plain variables
+            if !refProcs.isEmpty, let cm = try? NSRegularExpression(pattern: "^(?:call\\s+)?(\\w+)\\s*(?:\\((.*)\\)|\\s(?!\\s*=)(.*))?$", options: .caseInsensitive).firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let nr = Range(cm.range(at: 1), in: line), let idx = refProcs[String(line[nr]).lowercased()] {
+                let argText = Range(cm.range(at: 2), in: line).map { String(line[$0]) } ?? Range(cm.range(at: 3), in: line).map { String(line[$0]) } ?? ""
+                let rawArgs = argText.trimmingCharacters(in: .whitespaces).isEmpty ? [] : splitTop(argText, ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                var out = "\(ex(String(line[nr])))(\(rawArgs.map { ex($0) }.joined(separator: ", ")));"
+                for (k, i) in idx.enumerated() where rawArgs.indices.contains(i) && rawArgs[i].range(of: "^[A-Za-z_]\\w*$", options: .regularExpression) != nil && !arrays.contains(rawArgs[i].lowercased()) { out += " \(ex(rawArgs[i])) = VBA_refs[\(k)];" }
+                emit(out); return
+            }
             // procedures
             var rest = line; var restLow = low
             for m in ["public ", "private ", "friend ", "static "] where restLow.hasPrefix(m) { rest = String(rest.dropFirst(m.count)); restLow = rest.lowercased() }
@@ -226,14 +252,15 @@ public enum VBA {
                     return def.isEmpty ? q : "\(q) = \(def)"
                 }.filter { !$0.isEmpty }
                 if !isFn, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
-                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
+                curRefs = refProcs[name.lowercased()].map { idx in idx.compactMap { params.indices.contains($0) ? params[$0].components(separatedBy: " = ")[0] : nil } } ?? []
+                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
                 resumeNext = false; return
             }
             if starts("end") {
                 let k = after("end").lowercased()
                 switch k {
-                case "sub": js.append("}"); closeBlock(); resumeNext = false
-                case "function": js.append("return _r; }"); closeBlock(); currentFn = nil; resumeNext = false
+                case "sub": js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
+                case "function": js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
                 case "if": js.append("}"); closeBlock()
                 case "select": js.append("} }"); closeBlock()
                 case "with": js.append("}"); closeBlock()
@@ -248,21 +275,35 @@ public enum VBA {
             if starts("on") { let a = after("on").lowercased(); if a.hasPrefix("error resume next") { resumeNext = true; js.append("Err.Clear();") } else if a.hasPrefix("error goto 0") { resumeNext = false }; return }
             if starts("dim") || starts("static") || starts("redim") || (starts("private") || starts("public")) && !restLow.hasPrefix("sub") {
                 let kw = line.split(separator: " ").first.map(String.init) ?? ""
+                let isRedim = kw.lowercased() == "redim"
                 let vars = splitTop(after(kw), ",").map { p -> String in
-                    var q = p.trimmingCharacters(in: .whitespaces); if q.lowercased().hasPrefix("preserve ") { q = String(q.dropFirst(9)) }
+                    var q = p.trimmingCharacters(in: .whitespaces); var preserve = false
+                    if q.lowercased().hasPrefix("preserve ") { q = String(q.dropFirst(9)); preserve = true }
                     let isArr = q.firstIndex(of: "(") != nil
                     var initial = ""
+                    var elem = "null"
                     if let sp = q.range(of: " as ", options: .caseInsensitive) {
                         let ty = q[sp.upperBound...].trimmingCharacters(in: .whitespaces).lowercased()
+                        if ["integer", "long", "single", "double", "currency", "byte", "longlong", "decimal"].contains(where: { ty.hasPrefix($0) }) { initial = "0"; elem = "0" }
+                        else if ty.hasPrefix("string") { initial = "\"\""; elem = "\"\"" } else if ty.hasPrefix("boolean") { initial = "false"; elem = "false" }
+                        if userTypes.contains(ty) && !isArr { initial = "{}" }
                         if ty.hasPrefix("new collection") { initial = "new Collection()" } else if ty.hasPrefix("new dictionary") || ty.hasPrefix("new scripting.dictionary") { initial = "new Dictionary_()" }
-                        if ["integer", "long", "single", "double", "currency", "byte", "longlong", "decimal"].contains(where: { ty.hasPrefix($0) }) { initial = "0" }
-                        else if ty.hasPrefix("string") { initial = "\"\"" } else if ty.hasPrefix("boolean") { initial = "false" }
                         q = String(q[..<sp.lowerBound])
                     }
+                    var dims: [String] = []
+                    if let op = q.firstIndex(of: "("), let cl = q.lastIndex(of: ")"), op < cl {
+                        dims = splitTop(String(q[q.index(after: op)..<cl]), ",").map { d in
+                            let t = d.trimmingCharacters(in: .whitespaces); if let r = t.range(of: " to ", options: .caseInsensitive) { return ex(String(t[r.upperBound...])) }; return ex(t) }.filter { !$0.isEmpty }
+                    }
                     if let op = q.firstIndex(of: "(") { q = String(q[..<op]) }
-                    return isArr ? "\(q.trimmingCharacters(in: .whitespaces)) = []" : (initial.isEmpty ? q.trimmingCharacters(in: .whitespaces) : "\(q.trimmingCharacters(in: .whitespaces)) = \(initial)")
+                    let name = q.trimmingCharacters(in: .whitespaces)
+                    if isArr {
+                        if dims.isEmpty { return "\(name) = []" }
+                        return preserve ? "\(name) = VBA_redim(\(name), [\(dims.joined(separator: ", "))], \(elem))" : "\(name) = VBA_dim([\(dims.joined(separator: ", "))], \(elem))"
+                    }
+                    return initial.isEmpty ? name : "\(name) = \(initial)"
                 }
-                if kw.lowercased() == "redim" { js.append(vars.map { $0.contains("=") ? $0 + ";" : $0 + " = [];" }.joined(separator: " ")) } else { js.append("var " + vars.joined(separator: ", ") + ";") }
+                if isRedim { js.append(vars.map { $0.contains("=") ? $0 + ";" : $0 + " = [];" }.joined(separator: " ")) } else { js.append("var " + vars.joined(separator: ", ") + ";") }
                 return
             }
             if starts("const") { let b = after("const"); if let eq = b.firstIndex(of: "=") { var n = String(b[..<eq]).trimmingCharacters(in: .whitespaces); if let sp = n.range(of: " as ", options: .caseInsensitive) { n = String(n[..<sp.lowerBound]) }; js.append("var \(n) = \(ex(String(b[b.index(after: eq)...])));") }; return }
@@ -347,15 +388,19 @@ public enum VBA {
                 emit("\(target) = \(ex(rhs));"); return
             }
             // call without parentheses:  Name arg1, arg2
-            if let sp = line.firstIndex(of: " "), !line[..<sp].contains("("), let first = line[..<sp].first, first.isLetter || first == "_" {
+            if let sp = line.firstIndex(of: " "), !line[..<sp].contains("("), let first = line[..<sp].first, first.isLetter || first == "_" || (first == "." && !line[line.index(after: sp)...].trimmingCharacters(in: .whitespaces).hasPrefix("=")) {
                 let name = String(line[..<sp]); let args = splitTop(String(line[line.index(after: sp)...]), ",").map { ex($0) }
                 emit("\(ex(name))(\(args.joined(separator: ", ")));"); return
             }
-            if line.range(of: "^[A-Za-z_][\\w\\.]*$", options: .regularExpression) != nil { emit("\(ex(line))();"); return }      // Name / obj.Method with no arguments
+            if line.range(of: "^\\.?[A-Za-z_][\\w\\.]*$", options: .regularExpression) != nil { emit("\(ex(line))();"); return }      // Name / obj.Method with no arguments
             emit(ex(line) + ";")
         }
 
+        var inType = false
         for l in logical {
+            let lt = l.lowercased().trimmingCharacters(in: .whitespaces)
+            if inType { if lt.hasPrefix("end type") { inType = false }; continue }
+            if lt.range(of: "^(public |private )?type \\w+", options: .regularExpression) != nil { inType = true; continue }
             if l.lowercased().hasPrefix("if ") { try statement(l); continue }       // single-line If keeps its own ':' separators
             for part in splitTop(l, ":") where !part.trimmingCharacters(in: .whitespaces).isEmpty { try statement(part) }
         }

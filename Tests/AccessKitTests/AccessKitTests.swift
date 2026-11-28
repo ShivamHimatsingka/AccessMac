@@ -1345,4 +1345,53 @@ final class AccessKitTests: XCTestCase {
         let lines = out.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines, ["2\t0".replacingOccurrences(of: "\t", with: ","), "4", "0", "2y", "ABC", "small", "2.25\t1,234.50\tbcd\txy", "11", "num\tLong", "5\ttrue\t1"])
     }
+
+    func testVBAProbe2() throws {
+        let out = try vba("""
+        ' @permissions read, write
+        Option Explicit
+        Dim counter As Long
+        Public Type Pt
+            X As Long
+        End Type
+        Function Pow2(ByVal n As Long) As Long
+            If n < 0 Then Exit Function
+            Pow2 = 2 ^ n
+        End Function
+        Sub Bump(ByRef v As Long)
+            v = v + 1
+        End Sub
+        Sub Main()
+            Dim x As Long: x = 5
+            Bump x
+            Debug.Print x
+            Dim s As String
+            s = "a" & vbTab & "b"
+            Debug.Print Len(s), s Like "a*b"
+            Dim i As Long, t As Double
+            For i = 10 To 1 Step -3
+                t = t + i
+            Next i
+            Debug.Print t
+            Dim m(1 To 2, 1 To 2) As Long
+            m(1, 2) = 7
+            m(2, 2) = 9
+            Debug.Print m(1, 2) + m(2, 2) - 9
+            Dim words() As String
+            words = Split("x y z")
+            ReDim Preserve words(0 To 3)
+            Debug.Print UBound(words)
+            With CurrentDb
+                .Execute "CREATE TABLE T9(a)"
+                .Execute "INSERT INTO T9 VALUES (1),(2)"
+                Debug.Print .OpenRecordset("SELECT COUNT(*) AS n FROM T9").Fields("n").Value
+            End With
+            Debug.Print Pow2(10), 7 \\ 2, 7 Mod 3, Not True, True And False
+            Debug.Print Format(Date, "yyyy") = CStr(Year(Date))
+            Debug.Print "done"
+        End Sub
+        """)
+        XCTAssertEqual(out.split(separator: "\n").map(String.init), ["6", "3\ttrue", "22", "7", "3", "2", "1024\t3\t1\tfalse\tfalse", "true", "done"])
+    }
+
 }
