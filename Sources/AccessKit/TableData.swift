@@ -17,7 +17,7 @@ public final class TableData {
     /// Set when this table is linked to an external file (read-only).
     public var linked: LinkInfo? { LinkedTables.info(project, table) }
     private func guardLinked() throws {
-        if !LinkedTables.refreshing, let l = linked { throw DBError("'\(table)' is a linked table and can't be edited. Change the source file (\((l.path as NSString).lastPathComponent)) and refresh the link.") }
+        if !LinkedTables.refreshing, let l = linked, l.writable != true { throw DBError("'\(table)' is a linked table and can't be edited. Change the source file (\((l.path as NSString).lastPathComponent)) and refresh the link.") }
     }
     public init(project: Project, table: String) throws {
         self.project = project; self.table = table; self.def = try project.loadTable(table)
@@ -160,6 +160,7 @@ public final class TableData {
         do { try project.db.execute(sql, params.isEmpty ? [] : params); if params.isEmpty { /* no params path ok */ } }
         catch { throw friendly(error) }
         let newID = project.db.lastInsertRowID
+        LinkedTables.markDirty(project, table)
         try project.checkTableRule(table, rowid: newID, props: tableProps)
         _ = try runDataMacro("AfterInsert", new: fetchRow(newID), old: nil)
         return newID
@@ -185,6 +186,7 @@ public final class TableData {
             do { try project.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(k))=? WHERE rowid=?", [try coerce(val, for: wf), .int(rowid)]) } catch { throw friendly(error) }
         }
         try project.checkTableRule(table, rowid: rowid, props: tableProps)
+        LinkedTables.markDirty(project, table)
         if !dataMacros.isEmpty { _ = try runDataMacro("AfterUpdate", new: fetchRow(rowid), old: old) }
     }
 
@@ -199,6 +201,7 @@ public final class TableData {
                     _ = try runDataMacro("AfterDelete", new: [:], old: old)
                 }
             }
+            LinkedTables.markDirty(project, table)
         } catch { throw friendly(error) }
     }
 

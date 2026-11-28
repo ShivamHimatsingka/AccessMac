@@ -8,7 +8,8 @@ public struct LinkInfo: Codable, Equatable {
     public var source: String        // sqlite: table name in the source database
     public var refreshed: Double     // seconds since 1970
     public var rows: Int
-    public init(path: String, kind: String, source: String = "", refreshed: Double = Date().timeIntervalSince1970, rows: Int = 0) { self.path = path; self.kind = kind; self.source = source; self.refreshed = refreshed; self.rows = rows }
+    public var writable: Bool? = nil       // Access back-end links: edits are written through to the source database
+    public init(path: String, kind: String, source: String = "", refreshed: Double = Date().timeIntervalSince1970, rows: Int = 0, writable: Bool? = nil) { self.path = path; self.kind = kind; self.source = source; self.refreshed = refreshed; self.rows = rows; self.writable = writable }
 }
 
 public enum LinkedTables {
@@ -84,6 +85,7 @@ public enum LinkedTables {
     /// Creates `table` from the source and records the link.
     @discardableResult
     public static func link(project p: Project, url: URL, kind: String, source: String = "", table: String) throws -> Int {
+        if kind == "access" { return try linkAccess(project: p, url: url, source: source, table: table, writable: true) }
         if (try p.tableNames()).contains(where: { $0.caseInsensitiveCompare(table) == .orderedSame }) { throw DBError("A table named '\(table)' already exists.") }
         var i = LinkInfo(path: url.path, kind: kind, source: source)
         let (h, rows) = try read(i)
@@ -96,6 +98,15 @@ public enum LinkedTables {
     @discardableResult
     public static func refresh(project p: Project, table: String) throws -> Int {
         guard var i = info(p, table) else { throw DBError("'\(table)' is not a linked table.") }
+        if i.kind == "access" {
+            try flush(p)
+            let (_, snapURL) = try accessSnapshot(URL(fileURLWithPath: i.path)); defer { for e in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: snapURL.path + e) } }
+            let snap = try Project(url: snapURL); defer { snap.db.close() }
+            refreshing = true; defer { refreshing = false }
+            var n = 0
+            try p.db.transaction { try p.db.execute("DELETE FROM \(quoteIdent(table))"); n = try copyRows(from: snap, i.source, to: p, table) }
+            i.rows = n; i.refreshed = Date().timeIntervalSince1970 + 2; try save(p, table, i); return n
+        }
         let (h, rows) = try read(i)
         refreshing = true; defer { refreshing = false }
         let existing = try p.loadTable(table).fields.map(\.name)

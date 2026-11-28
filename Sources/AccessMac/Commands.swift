@@ -118,6 +118,19 @@ extension AppState {
             let kind: ObjectKind = ["table": .table, "query": .query, "form": .form, "report": .report, "macro": .macro, "module": .module][label] ?? .query
             guard let n = promptText("Save As", "Save \(label) '\(name)' to:", initial: "Copy of \(name)") else { break }
             do { try p.copyObject(kind, name, n); navVersion += 1; statusText = "Saved \(label) '\(name)' as '\(n)'." } catch { showError(error) }
+        case "tools.split":
+            guard let d = document, let p = project else { break }
+            confirm("Database Splitter", "The Database Splitter moves your tables and their data into a new back-end database. This file keeps its forms, reports, queries and macros, with linked tables that read and write the back end.\n\nSplit '\(d.url.lastPathComponent)' now?", ok: "Split Database") { [self] in
+                let sp = NSSavePanel(); sp.title = "Create Back-end Database"; sp.nameFieldStringValue = d.url.deletingPathExtension().lastPathComponent + "_be." + d.url.pathExtension; sp.allowedContentTypes = [Self.accdbType, Self.mdbType]
+                guard sp.runModal() == .OK, let u = sp.url else { return }
+                do {
+                    for t in tabs { controllers[t.id]?.save?() }
+                    try d.save()
+                    let moved = try DatabaseSplitter.split(d, backendURL: u)
+                    closeTabs { _ in true }; navVersion += 1
+                    info("Moved \(moved.count) table\(moved.count == 1 ? "" : "s") to \(u.lastPathComponent). This database now links to them.", title: "Database Splitter")
+                } catch { showError(error) }
+            }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }

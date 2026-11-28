@@ -90,6 +90,7 @@ public final class AccessDocument {
     /// Writes the whole database to the Access file: consistent snapshot → staged file → atomic replace.
     /// Safe to call from a background thread.
     public func save(force: Bool = false) throws {
+        try LinkedTables.flush(project)          // edits to back-end linked tables go to their own database first
         saveLock.lock(); defer { saveLock.unlock() }
         guard force || isDirty else { return }
         if !foreignObjects.isEmpty && !mayDiscardForeignObjects {

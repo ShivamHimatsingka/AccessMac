@@ -1594,7 +1594,6 @@ final class AccessKitTests: XCTestCase {
         let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acclk-\(UUID().uuidString).sqlite"))
         XCTAssertEqual(try LinkedTables.link(project: p, url: src, kind: "access", source: "Parts", table: "LinkedParts"), 2)
         XCTAssertEqual(try p.db.query("SELECT Part FROM LinkedParts ORDER BY ID").rows.map { $0[0].description }, ["bolt", "nut"])
-        XCTAssertThrowsError(try TableData(project: p, table: "LinkedParts").insert(["Part": "x"]))     // linked tables are read-only
         let sd2 = try AccessDocument.open(url: src); try sd2.project.db.execute("INSERT INTO Parts(Part) VALUES ('washer')"); try sd2.close()
         XCTAssertEqual(try LinkedTables.refresh(project: p, table: "LinkedParts"), 3)
     }
@@ -1636,5 +1635,30 @@ final class AccessKitTests: XCTestCase {
         End Sub
         """)
         XCTAssertEqual(out.split(separator: "\n").map(String.init), ["ok 3", "failed: negative (53)", "7", "0"])
+    }
+
+    func testDatabaseSplitterWritesThroughToBackEnd() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let front = d.appendingPathComponent("App.accdb"), back = d.appendingPathComponent("App_be.accdb")
+        let doc = try AccessDocument.create(at: front)
+        try doc.project.createTable(TableDef(name: "Cust", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText)]))
+        try doc.project.createTable(TableDef(name: "Ord", fields: [FieldDef(name: "OID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "CID", type: .integer), FieldDef(name: "Amt", type: .currency)]))
+        try doc.project.addRelationship(Relationship(name: "r", parentTable: "Cust", parentField: "ID", childTable: "Ord", childField: "CID"))
+        try doc.project.db.execute("INSERT INTO Cust(Name) VALUES ('Ann'),('Bob')"); try doc.project.db.execute("INSERT INTO Ord(CID,Amt) VALUES (1,9.5)")
+        try doc.project.saveObject(.form, name: "F", definition: FormDef().json())
+        XCTAssertEqual(try DatabaseSplitter.split(doc, backendURL: back).sorted(), ["Cust", "Ord"])
+        XCTAssertTrue(LinkedTables.isWritable(doc.project, "Cust")); XCTAssertEqual(try doc.project.objects(.form).map(\.name), ["F"])
+        // an edit through the front end is written to the back end on save
+        _ = try TableData(project: doc.project, table: "Cust").insert(["Name": "Cy"])
+        XCTAssertTrue(LinkedTables.hasPendingPushes(doc.project)); try doc.close()
+        let be = try AccessDocument.open(url: back)
+        XCTAssertEqual(try be.project.db.query("SELECT Name FROM Cust ORDER BY ID").rows.map { $0[0].description }, ["Ann", "Bob", "Cy"])
+        XCTAssertEqual(try be.project.relationships().count, 1)                       // relationships live in the back end
+        XCTAssertThrowsError(try be.project.db.execute("INSERT INTO Ord(CID,Amt) VALUES (99,1)"))   // and are still enforced there
+        try be.close()
+        let fe = try AccessDocument.open(url: front)
+        XCTAssertEqual(try fe.project.db.scalar("SELECT COUNT(*) FROM Cust").description, "3")
+        XCTAssertEqual(try fe.project.relationships().count, 0); XCTAssertEqual(LinkedTables.all(fe.project).count, 2)
+        try fe.close()
     }
 }
