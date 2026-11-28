@@ -1454,4 +1454,12 @@ final class AccessKitTests: XCTestCase {
         XCTAssertThrowsError(try td.update(rowid: id, field: "B", text: "\"\""))
         try td.update(rowid: id, field: "A", text: ""); XCTAssertTrue(try p.db.scalar("SELECT A FROM Z WHERE ID=?", [.int(id)]).isNull)
     }
+
+    func testReportPageTextTokens() {
+        var r = ReportDef(); r.title = "Sales"
+        XCTAssertEqual(r.expandPageText("[Title]: page [Page]/[Pages]", page: 2, pages: 5), "Sales: page 2/5")
+        XCTAssertEqual(r.pageFooterText, "Page [Page] of [Pages]")
+        r.pageHeaderText = "Draft"; XCTAssertEqual(ReportDef.from(json: r.json()).pageHeaderText, "Draft")
+        XCTAssertEqual(ReportDef.from(json: "{\"title\":\"Old\"}").pageFooterText, "Page [Page] of [Pages]")
+    }
 }

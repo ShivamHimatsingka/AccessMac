@@ -208,6 +208,8 @@ struct ReportDocView: View {
             row("Paper") { AccessPicker(selection: Binding(get: { def.pageWidth == 595 ? "A4" : (def.pageHeight == 1008 ? "Legal" : "Letter") }, set: { switch $0 { case "A4": def.pageWidth = 595; def.pageHeight = 842; case "Legal": def.pageWidth = 612; def.pageHeight = 1008; default: def.pageWidth = 612; def.pageHeight = 792 } }), options: [("Letter", "Letter"), ("A4", "A4"), ("Legal", "Legal")]) }
             row("Margins") { Picker("", selection: Binding(get: { ReportMargins.preset(for: def.margin)?.rawValue ?? "Custom" }, set: { if let m = ReportMargins(rawValue: $0) { def.margin = m.points } })) { ForEach(ReportMargins.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }; Text("Custom").tag("Custom") }.labelsHidden() }
             row("Margin (pt)") { TextField("", value: $def.margin, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
+            row("Page Header") { TextField("e.g. Confidential — [Date]", text: $def.pageHeaderText).textFieldStyle(.roundedBorder) }
+            row("Page Footer") { TextField("Page [Page] of [Pages]", text: $def.pageFooterText).textFieldStyle(.roundedBorder) }
             Toggle("Page numbers", isOn: $def.showPageNumbers); Toggle("Date and time", isOn: $def.showDate); Toggle("Grand totals", isOn: $def.grandTotals)
             Divider(); Text("Free-form controls").font(.system(size: 12, weight: .semibold))
             Text("Labels, text boxes (=expressions, [Page], [Pages]), lines and rectangles in the page header or footer. Positions are points from the band's top-left.").font(.system(size: 10)).foregroundColor(Theme.groupLabel)

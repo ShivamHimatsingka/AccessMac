@@ -207,6 +207,13 @@ public struct ReportDef: Codable, Equatable {
     public var landscape = false
     public var pageWidth: Double = 612, pageHeight: Double = 792, margin: Double = 40
     public var showPageNumbers = true, showDate = true
+    public var pageFooterText = "Page [Page] of [Pages]"   // tokens: [Page] [Pages] [Date] [Title]
+    public var pageHeaderText = ""                          // optional second header line (same tokens)
+    /// Expands the page header/footer tokens.
+    public func expandPageText(_ t: String, page: Int, pages: Int, now: Date = Date()) -> String {
+        let df = DateFormatter(); df.dateStyle = .medium
+        return t.replacingOccurrences(of: "[Page]", with: String(page)).replacingOccurrences(of: "[Pages]", with: String(pages)).replacingOccurrences(of: "[Date]", with: df.string(from: now)).replacingOccurrences(of: "[Title]", with: title)
+    }
     public var conditional: [ConditionalFormat] = []
     public var grandTotals = true
     public var hideDetails = false              // show only group headers/footers and totals
@@ -215,13 +222,14 @@ public struct ReportDef: Codable, Equatable {
     public var pageBreakAfterGroup = false       // force a new page after each group
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, theme, bandColor, titleColor, chartField }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, theme, bandColor, titleColor, chartField, pageFooterText, pageHeaderText }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         columns = try c.decodeIfPresent([ReportColumn].self, forKey: .columns) ?? []; groupBy = try c.decodeIfPresent(String.self, forKey: .groupBy) ?? ""; sortBy = try c.decodeIfPresent(String.self, forKey: .sortBy) ?? ""
         landscape = try c.decodeIfPresent(Bool.self, forKey: .landscape) ?? false; pageWidth = try c.decodeIfPresent(Double.self, forKey: .pageWidth) ?? 612; pageHeight = try c.decodeIfPresent(Double.self, forKey: .pageHeight) ?? 792
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
+        pageFooterText = try c.decodeIfPresent(String.self, forKey: .pageFooterText) ?? "Page [Page] of [Pages]"; pageHeaderText = try c.decodeIfPresent(String.self, forKey: .pageHeaderText) ?? ""
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
         hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""; controls = try c.decodeIfPresent([ReportControl].self, forKey: .controls) ?? []; theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""; bandColor = try c.decodeIfPresent(String.self, forKey: .bandColor) ?? "#D5DBE6"; titleColor = try c.decodeIfPresent(String.self, forKey: .titleColor) ?? "#3E5A80"
     }
@@ -364,6 +372,7 @@ public enum ReportEngine {
             ctx.beginPDFPage(nil)
             draw(report.title, x: m, y: ph - m - 20, w: pw - m * 2, size: 16, bold: true)
             if report.showDate { draw(df.string(from: Date()), x: m, y: ph - m - 20, w: pw - m * 2, size: 9, align: "right") }
+            if !report.pageHeaderText.isEmpty { draw(report.expandPageText(report.pageHeaderText, page: p + 1, pages: pages), x: m, y: ph - m - 34, w: pw - m * 2, size: 9) }
             var x = m; let hy = ph - m - headH + 12
             ctx.setFillColor(NSColor(white: 0.9, alpha: 1).cgColor); ctx.fill(CGRect(x: m, y: hy - 3, width: pw - m * 2, height: rowH))
             for c in report.columns { draw(c.header, x: x + 2, y: hy, w: c.width - 4, bold: true, align: c.align); x += c.width }
@@ -400,7 +409,7 @@ public enum ReportEngine {
                     }
                 }
             }
-            if report.showPageNumbers { draw("Page \(p + 1) of \(pages)", x: m, y: m - 10, w: pw - m * 2, size: 9, align: "center") }
+            if report.showPageNumbers { draw(report.expandPageText(report.pageFooterText, page: p + 1, pages: pages), x: m, y: m - 10, w: pw - m * 2, size: 9, align: "center") }
             ctx.endPDFPage()
         }
         ctx.closePDF()
