@@ -188,7 +188,8 @@ public enum ImportExport {
     }
 
     // MARK: XLSX (minimal OOXML via system zip/unzip)
-    public static func exportXLSX(headers: [String], rows: [[DBValue]], to url: URL) throws {
+    /// `dateColumns`: indexes whose text values are written as real Excel dates; `currencyColumns`: shown with a currency format.
+    public static func exportXLSX(headers: [String], rows: [[DBValue]], to url: URL, dateColumns: Set<Int> = [], currencyColumns: Set<Int> = []) throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("xlsx-\(UUID().uuidString)")
         let fm = FileManager.default
         try fm.createDirectory(at: dir.appendingPathComponent("_rels"), withIntermediateDirectories: true)
@@ -196,27 +197,40 @@ public enum ImportExport {
         try fm.createDirectory(at: dir.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: dir) }
         func w(_ p: String, _ s: String) throws { try s.write(to: dir.appendingPathComponent(p), atomically: true, encoding: .utf8) }
-        try w("[Content_Types].xml", #"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#)
+        try w("[Content_Types].xml", #"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#)
+        try w("xl/styles.xml", #"<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd\ hh:mm"/><numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>"#)
         try w("_rels/.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#)
         try w("xl/workbook.xml", #"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#)
-        try w("xl/_rels/workbook.xml.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#)
+        try w("xl/_rels/workbook.xml.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#)
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
         func col(_ i: Int) -> String { var n = i, s = ""; repeat { s = String(UnicodeScalar(UInt8(65 + n % 26))) + s; n = n / 26 - 1 } while n >= 0; return s }
-        var xml = #"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#
-        func rowXML(_ r: Int, _ cells: [DBValue]) -> String {
+        let widths = headers.indices.map { i in min(60, max(headers[i].count + 3, (rows.prefix(200).map { $0.indices.contains(i) ? $0[i].description.count : 0 }.max() ?? 0) + 2, 8)) }
+        var xml = #"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>"#
+        for (i, wd) in widths.enumerated() { xml += "<col min=\"\(i + 1)\" max=\"\(i + 1)\" width=\"\(wd)\" customWidth=\"1\"/>" }
+        xml += "</cols><sheetData>"
+        func excelSerial(_ text: String) -> Double? {
+            guard let norm = DateParsing.parse(text) else { return nil }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC")
+            for fmt in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd"] { f.dateFormat = fmt; if let d = f.date(from: norm) { return d.timeIntervalSince1970 / 86400 + 25569 } }
+            return nil
+        }
+        func rowXML(_ r: Int, _ cells: [DBValue], header: Bool = false) -> String {
             var s = "<row r=\"\(r)\">"
             for (i, c) in cells.enumerated() {
                 let ref = "\(col(i))\(r)"
+                if header { s += "<c r=\"\(ref)\" s=\"1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(esc(c.description))</t></is></c>"; continue }
                 switch c { case .null: break
-                case .int(let v): s += "<c r=\"\(ref)\"><v>\(v)</v></c>"
-                case .real(let v): s += "<c r=\"\(ref)\"><v>\(v)</v></c>"
-                default: s += "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(esc(c.description))</t></is></c>" }
+                case .int(let v): s += "<c r=\"\(ref)\"\(currencyColumns.contains(i) ? " s=\"3\"" : "")><v>\(v)</v></c>"
+                case .real(let v): s += "<c r=\"\(ref)\"\(currencyColumns.contains(i) ? " s=\"3\"" : "")><v>\(v)</v></c>"
+                default:
+                    if dateColumns.contains(i), let ser = excelSerial(c.description) { s += "<c r=\"\(ref)\" s=\"2\"><v>\(ser)</v></c>" }
+                    else { s += "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(esc(c.description))</t></is></c>" } }
             }
             return s + "</row>"
         }
-        xml += rowXML(1, headers.map { .text($0) })
+        xml += rowXML(1, headers.map { .text($0) }, header: true)
         for (i, r) in rows.enumerated() { xml += rowXML(i + 2, r) }
-        xml += "</sheetData></worksheet>"
+        xml += "</sheetData>" + (headers.isEmpty ? "" : "<autoFilter ref=\"A1:\(col(headers.count - 1))\(rows.count + 1)\"/>") + "</worksheet>"
         try w("xl/worksheets/sheet1.xml", xml)
         try? fm.removeItem(at: url)
         try shell("/usr/bin/zip", ["-q", "-r", "-X", url.path, "[Content_Types].xml", "_rels", "xl"], cwd: dir)
@@ -224,7 +238,9 @@ public enum ImportExport {
 
     public static func exportXLSX(project: Project, table: String, to url: URL) throws {
         let r = try project.db.query("SELECT * FROM \(quoteIdent(table))")
-        try exportXLSX(headers: r.columns, rows: r.rows, to: url)
+        let def = try? project.loadTable(table)
+        let types = r.columns.map { c in def?.fields.first { $0.name == c }?.type }
+        try exportXLSX(headers: r.columns, rows: r.rows, to: url, dateColumns: Set(types.indices.filter { types[$0] == .dateTime }), currencyColumns: Set(types.indices.filter { types[$0] == .currency }))
     }
 
     /// Reads first worksheet of an .xlsx into rows of strings.

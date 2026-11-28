@@ -1598,4 +1598,19 @@ final class AccessKitTests: XCTestCase {
         let sd2 = try AccessDocument.open(url: src); try sd2.project.db.execute("INSERT INTO Parts(Part) VALUES ('washer')"); try sd2.close()
         XCTAssertEqual(try LinkedTables.refresh(project: p, table: "LinkedParts"), 3)
     }
+
+    func testXLSXExportHasStylesDatesAndRoundTrips() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accxl-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "X", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "On", type: .dateTime), FieldDef(name: "Amt", type: .currency)]))
+        try p.db.execute("INSERT INTO X(Name,\"On\",Amt) VALUES ('a&b','2020-01-01',12.5)")
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("x-\(UUID().uuidString).xlsx")
+        try ImportExport.exportXLSX(project: p, table: "X", to: u)
+        let sheet = String(data: try ImportExport.shellData("/usr/bin/unzip", ["-p", u.path, "xl/worksheets/sheet1.xml"]), encoding: .utf8) ?? ""
+        XCTAssertTrue(sheet.contains("<v>43831.0</v>"), sheet)          // 2020-01-01 as an Excel serial
+        XCTAssertTrue(sheet.contains("state=\"frozen\"")); XCTAssertTrue(sheet.contains("<autoFilter ref=\"A1:D2\"/>")); XCTAssertTrue(sheet.contains("s=\"3\""))
+        let styles = String(data: try ImportExport.shellData("/usr/bin/unzip", ["-p", u.path, "xl/styles.xml"]), encoding: .utf8) ?? ""
+        XCTAssertTrue(styles.contains("cellXfs"))
+        let back = try ImportExport.readXLSX(url: u)
+        XCTAssertEqual(back[0], ["ID", "Name", "On", "Amt"]); XCTAssertEqual(back[1][1], "a&b")
+    }
 }
