@@ -13,6 +13,7 @@ public final class TableData {
     public var search: String = ""
 
     private var dataMacros: [String: MacroDef] = [:]
+    private var tableProps = TableProperties()
     /// Set when this table is linked to an external file (read-only).
     public var linked: LinkInfo? { LinkedTables.info(project, table) }
     private func guardLinked() throws {
@@ -20,6 +21,7 @@ public final class TableData {
     }
     public init(project: Project, table: String) throws {
         self.project = project; self.table = table; self.def = try project.loadTable(table)
+        tableProps = project.tableProperties(table)
         for e in Project.dataMacroEvents { if let m = project.dataMacro(table: table, event: e) { dataMacros[e] = m } }
     }
     private func fetchRow(_ rowid: Int64) -> [String: String] {
@@ -134,7 +136,7 @@ public final class TableData {
     // MARK: edits
     @discardableResult
     public func insert(_ values: [String: String]) throws -> Int64 {
-        if !dataMacros.isEmpty { return try project.db.transaction { try insertCore(values) } }
+        if !dataMacros.isEmpty || !tableProps.validationRule.isEmpty { return try project.db.transaction { try insertCore(values) } }
         return try insertCore(values)
     }
     private func insertCore(_ values0: [String: String]) throws -> Int64 {
@@ -151,12 +153,13 @@ public final class TableData {
         do { try project.db.execute(sql, params.isEmpty ? [] : params); if params.isEmpty { /* no params path ok */ } }
         catch { throw friendly(error) }
         let newID = project.db.lastInsertRowID
+        try project.checkTableRule(table, rowid: newID, props: tableProps)
         _ = try runDataMacro("AfterInsert", new: fetchRow(newID), old: nil)
         return newID
     }
 
     public func update(rowid: Int64, field: String, text: String) throws {
-        if !dataMacros.isEmpty { try project.db.transaction { try updateCore(rowid: rowid, field: field, text: text) }; return }
+        if !dataMacros.isEmpty || !tableProps.validationRule.isEmpty { try project.db.transaction { try updateCore(rowid: rowid, field: field, text: text) }; return }
         try updateCore(rowid: rowid, field: field, text: text)
     }
     private func updateCore(rowid: Int64, field: String, text: String) throws {
@@ -174,6 +177,7 @@ public final class TableData {
             guard let wf = def.fields.first(where: { $0.name == k }), wf.type != .calculated else { continue }
             do { try project.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(k))=? WHERE rowid=?", [try coerce(val, for: wf), .int(rowid)]) } catch { throw friendly(error) }
         }
+        try project.checkTableRule(table, rowid: rowid, props: tableProps)
         if !dataMacros.isEmpty { _ = try runDataMacro("AfterUpdate", new: fetchRow(rowid), old: old) }
     }
 

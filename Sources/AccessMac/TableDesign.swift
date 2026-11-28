@@ -8,6 +8,8 @@ struct TableDesignView: View {
     @State private var rows: [Row] = []
     @State private var sel: UUID?
     @State private var tableDesc = ""
+    @State private var tprops = TableProperties()
+    @State private var indexText = ""
     @State private var loaded = false
     @State private var dirty = false
     @State private var showProps = false
@@ -77,6 +79,13 @@ struct TableDesignView: View {
                 Text("Description").font(.system(size: 12)).foregroundColor(Theme.text)
                 TextField("", text: $tableDesc).textFieldStyle(.roundedBorder).onChange(of: tableDesc) { _ in dirty = true }
                 Text("Stored in the table's description in the database file.").font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.top, 4)
+                Text("Validation Rule").font(.system(size: 12)).foregroundColor(Theme.text).padding(.top, 6)
+                TextField("e.g. [EndDate] >= [StartDate]", text: $tprops.validationRule).textFieldStyle(.roundedBorder).onChange(of: tprops.validationRule) { _ in dirty = true }
+                Text("Validation Text").font(.system(size: 12)).foregroundColor(Theme.text)
+                TextField("", text: $tprops.validationText).textFieldStyle(.roundedBorder).onChange(of: tprops.validationText) { _ in dirty = true }
+                Text("Multi-field Indexes").font(.system(size: 12)).foregroundColor(Theme.text).padding(.top, 6)
+                TextEditor(text: $indexText).font(.system(size: 12, design: .monospaced)).frame(height: 70).overlay(Rectangle().stroke(Color(white: 0.7))).onChange(of: indexText) { _ in dirty = true }
+                Text("One per line: Name: Field1, Field2 (unique)").font(.system(size: 11)).foregroundColor(Theme.groupLabel)
             }.padding(8)
             Spacer()
         }.frame(width: 280).background(Color.white)
@@ -138,7 +147,7 @@ struct TableDesignView: View {
 
     func load() {
         guard !loaded, let p = app.project else { return }
-        do { let d = try p.loadTable(table); rows = d.fields.map { Row(f: $0, orig: $0.name) }; tableDesc = d.description; sel = rows.first?.id; loaded = true; dirty = false } catch { app.showError(error) }
+        do { let d = try p.loadTable(table); rows = d.fields.map { Row(f: $0, orig: $0.name) }; tableDesc = d.description; tprops = p.tableProperties(table); indexText = tprops.indexText; sel = rows.first?.id; loaded = true; dirty = false } catch { app.showError(error) }
     }
 
     func insertRow(at i: Int) {
@@ -160,6 +169,9 @@ struct TableDesignView: View {
         for r in rows { if let o = r.orig, o != r.f.name { renames[o] = r.f.name } }
         do {
             try p.alterTable(table, to: def, renames: renames)
+            var tp = tprops; tp.indexes = TableProperties.parseIndexes(indexText)
+            for i in tp.indexes.indices { tp.indexes[i].fields = tp.indexes[i].fields.map { renames[$0] ?? $0 } }
+            try p.setTableProperties(table, tp); tprops = tp; indexText = tp.indexText
             rows = rows.map { Row(id: $0.id, f: $0.f, orig: $0.f.name) }; dirty = false; app.navVersion += 1
             app.openDocRefresh(table); app.statusText = "Table '\(table)' saved."
         } catch { app.showError(error, title: "Cannot save table") }

@@ -1422,4 +1422,24 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try v("SELECT 2 ^ 10"), "1024"); XCTAssertEqual(try v("SELECT 3^2 + 1"), "10"); XCTAssertEqual(try v("SELECT (1+1)^3"), "8"); XCTAssertEqual(try v("SELECT Abs(-2)^2"), "4"); XCTAssertEqual(try v("SELECT 2^-1"), "0.5")
         XCTAssertEqual(try v("SELECT 'a^b'"), "a^b")
     }
+
+    func testTableLevelValidationAndCompositeIndex() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acctp-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Ev", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Start", type: .integer), FieldDef(name: "Stop", type: .integer), FieldDef(name: "Room", type: .shortText)]))
+        var tp = TableProperties(); tp.validationRule = "[Stop] >= [Start]"; tp.validationText = "Stop must not be before Start."
+        tp.indexes = [CompositeIndex(name: "RoomSlot", fields: ["Room", "Start"], unique: true)]
+        try p.setTableProperties("Ev", tp)
+        let td = try TableData(project: p, table: "Ev")
+        _ = try td.insert(["Start": "1", "Stop": "5", "Room": "A"])
+        XCTAssertThrowsError(try td.insert(["Start": "9", "Stop": "2", "Room": "B"])) { XCTAssertEqual(($0 as? DBError)?.message, "Stop must not be before Start.") }
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Ev").description, "1")
+        XCTAssertThrowsError(try td.insert(["Start": "1", "Stop": "7", "Room": "A"]))     // composite unique index
+        let id = try td.insert(["Start": "2", "Stop": "3", "Room": "A"])
+        XCTAssertThrowsError(try td.update(rowid: id, field: "Stop", text: "1"))
+        XCTAssertEqual(try p.db.scalar("SELECT Stop FROM Ev WHERE ID=?", [.int(id)]).description, "3")
+        XCTAssertEqual(p.tableProperties("Ev").indexes.first?.fields, ["Room", "Start"])
+        XCTAssertEqual(TableProperties.parseIndexes(p.tableProperties("Ev").indexText), tp.indexes)
+        tp.indexes = []; try p.setTableProperties("Ev", tp)
+        _ = try TableData(project: p, table: "Ev").insert(["Start": "1", "Stop": "9", "Room": "A"])
+    }
 }
