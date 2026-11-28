@@ -5,3 +5,4 @@ build/
 tools/lib/
 tools/build/
 tools/AccessBridge.jar
+dist/
