@@ -158,6 +158,9 @@ extension AppState {
             let sp = NSSavePanel(); sp.title = "Relationship Report"; sp.nameFieldStringValue = "Relationships.pdf"
             guard sp.runModal() == .OK, let u = sp.url else { break }
             do { try RelationshipReport.render(project: p, to: u); NSWorkspace.shared.open(u) } catch { showError(error) }
+        case "new.passthrough":
+            guard project != nil else { break }
+            saveWizardQuery(named: "Pass-Through Query", sql: "SELECT sqlite_version() AS engine_version", passThrough: true)
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }
@@ -323,10 +326,10 @@ extension AppState {
         } catch { showError(error) }
     }
     /// Saves SQL produced by a query wizard as a new query (unique name) and opens it.
-    func saveWizardQuery(named base: String, sql: String) {
+    func saveWizardQuery(named base: String, sql: String, passThrough: Bool = false) {
         guard let p = project else { return }
         let existing = Set(((try? p.objects(.query)) ?? []).map(\.name)); var n = base; var i = 2; while existing.contains(n) { n = "\(base) \(i)"; i += 1 }
-        var q = QueryDef(); q.rawSQL = sql
+        var q = QueryDef(); q.rawSQL = sql; q.passThrough = passThrough
         do { try p.saveObject(.query, name: n, definition: QueryDefBox(def: q).json()); navVersion += 1; openDoc(.query(n)) } catch { showError(error) }
     }
     func importFile(_ id: String) {

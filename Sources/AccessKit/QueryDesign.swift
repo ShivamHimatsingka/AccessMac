@@ -44,13 +44,15 @@ public struct QueryDef: Codable, Equatable {
     public var useGrouping = false     // "Totals" row visible
     public var targetTable = ""        // for Append / Make Table
     public var rawSQL: String? = nil   // SQL view override
+    public var passThrough = false     // Pass-Through query: the SQL goes to the database engine (SQLite) exactly as written
     public var parameterTypes: [String: String] = [:]   // Query ▸ Parameters: name → Text / Number / Date/Time / Yes/No
     public init() {}
-    enum CodingKeys: String, CodingKey { case type, tables, joins, fields, distinct, top, useGrouping, targetTable, rawSQL, parameterTypes }
+    enum CodingKeys: String, CodingKey { case type, tables, joins, fields, distinct, top, useGrouping, targetTable, rawSQL, parameterTypes, passThrough }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         type = try c.decodeIfPresent(QueryType.self, forKey: .type) ?? .select; tables = try c.decodeIfPresent([String].self, forKey: .tables) ?? []
         joins = try c.decodeIfPresent([QueryJoin].self, forKey: .joins) ?? []; fields = try c.decodeIfPresent([QueryField].self, forKey: .fields) ?? []
+        passThrough = try c.decodeIfPresent(Bool.self, forKey: .passThrough) ?? false
         distinct = try c.decodeIfPresent(Bool.self, forKey: .distinct) ?? false; top = try c.decodeIfPresent(Int.self, forKey: .top) ?? 0
         useGrouping = try c.decodeIfPresent(Bool.self, forKey: .useGrouping) ?? false; targetTable = try c.decodeIfPresent(String.self, forKey: .targetTable) ?? ""; rawSQL = try c.decodeIfPresent(String.self, forKey: .rawSQL); parameterTypes = try c.decodeIfPresent([String: String].self, forKey: .parameterTypes) ?? [:]
     }
@@ -109,7 +111,7 @@ public struct QueryDef: Codable, Equatable {
 
     /// Generates SQLite SQL; parameter placeholders become `?`, returned with their names.
     public func generateSQL(knownColumns: Set<String>? = nil) throws -> (sql: String, params: [String]) {
-        if let raw = rawSQL, !raw.isEmpty { let r = AccessSQL.translate(raw, knownColumns: knownColumns); return (r.sql, r.parameters) }
+        if let raw = rawSQL, !raw.isEmpty { if passThrough { return (raw, []) }; let r = AccessSQL.translate(raw, knownColumns: knownColumns); return (r.sql, r.parameters) }
         guard !tables.isEmpty else { throw DBError("Add at least one table to the query.") }
         var sql: String
         switch type {

@@ -1935,4 +1935,11 @@ final class AccessKitTests: XCTestCase {
         try ReportEngine.renderPDF(project: p, report: r, to: u); XCTAssertGreaterThanOrEqual(PDFDocument(url: u)?.pageCount ?? 0, 3)
         XCTAssertEqual(ReportDef.from(json: r.json()).pageBreakEvery, 3)
     }
+
+    func testPassThroughQueryKeepsSQLUntranslated() throws {
+        var q = QueryDef(); q.rawSQL = "SELECT 'a' & 'b' AS ab"; q.passThrough = true
+        XCTAssertEqual(try q.generateSQL().sql, q.rawSQL)
+        q.passThrough = false; XCTAssertNotEqual(try q.generateSQL().sql, q.rawSQL)
+        var d = QueryDef(); d.passThrough = true; XCTAssertTrue(try JSONDecoder().decode(QueryDef.self, from: JSONEncoder().encode(d)).passThrough)
+    }
 }
