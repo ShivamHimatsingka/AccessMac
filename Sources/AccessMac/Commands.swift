@@ -162,15 +162,7 @@ extension AppState {
             guard project != nil else { break }
             saveWizardQuery(named: "Pass-Through Query", sql: "SELECT sqlite_version() AS engine_version", passThrough: true)
         case "report.html": exportReportHTML()
-        case "tools.properties":
-            guard let p = project else { break }
-            var pr = p.properties
-            guard let t = promptText("Database Properties", "Title:", initial: pr.title) else { break }; pr.title = t
-            if let v = promptText("Database Properties", "Author:", initial: pr.author) { pr.author = v } else { break }
-            if let v = promptText("Database Properties", "Company:", initial: pr.company) { pr.company = v } else { break }
-            if let v = promptText("Database Properties", "Comments:", initial: pr.comments) { pr.comments = v } else { break }
-            if let v = promptText("Database Properties", "Compact on close (yes/no):", initial: pr.compactOnClose ? "yes" : "no") { pr.compactOnClose = ["yes", "y", "true", "1"].contains(v.lowercased()) } else { break }
-            try? p.setProperties(pr)
+        case "tools.properties": if project != nil { sheet = .dbProperties }
         case "new.dupquery":
             guard let p = project else { break }
             let tables = (try? p.tableNames()) ?? []

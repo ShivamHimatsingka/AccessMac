@@ -25,6 +25,7 @@ struct SheetHost: View {
             case .duplicates(let t): DuplicatesSheet(table: t)
             case .planner: PlannerSheet()
             case .prefs: PrefsSheet()
+            case .dbProperties: DatabasePropertiesSheet()
             default: Text("Not available")
             }
         }.overlay(alignment: .bottomTrailing) { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).padding(12) }
@@ -411,5 +412,32 @@ struct LabelWizardSheet: View {
             if print { guard let doc = PDFDocument(url: out) else { return }; doc.printOperation(for: NSPrintInfo.shared, scalingMode: .pageScaleNone, autoRotate: false)?.run() }
             else { NSWorkspace.shared.open(out) }
         } catch { app.showError(error) }
+    }
+}
+
+
+/// File ▸ Info ▸ Database Properties: one dialog for the summary properties stored in the database file.
+struct DatabasePropertiesSheet: View {
+    @EnvironmentObject var app: AppState; @Environment(\.dismiss) var dismiss
+    @State private var p = DatabaseProperties()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Database Properties").font(.headline)
+            Grid(alignment: .leading, verticalSpacing: 6) {
+                GridRow { Text("Title:"); TextField("", text: $p.title).frame(width: 300) }
+                GridRow { Text("Subject:"); TextField("", text: $p.subject) }
+                GridRow { Text("Author:"); TextField("", text: $p.author) }
+                GridRow { Text("Manager:"); TextField("", text: $p.manager) }
+                GridRow { Text("Company:"); TextField("", text: $p.company) }
+                GridRow { Text("Category:"); TextField("", text: $p.category) }
+                GridRow { Text("Keywords:"); TextField("", text: $p.keywords) }
+                GridRow { Text("Comments:"); TextField("", text: $p.comments) }
+            }
+            Toggle("Compact on Close", isOn: $p.compactOnClose)
+            if let d = app.document { Text("\(d.url.path)\n\(ByteCountFormatter.string(fromByteCount: ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: ""))").font(.system(size: 11)).foregroundColor(.secondary) }
+            HStack { Button("OK") { if let pr = app.project { try? pr.setProperties(p) }; dismiss() }.keyboardShortcut(.defaultAction); Spacer() }
+            Spacer().frame(height: 14)
+        }.padding(16).frame(width: 430, height: 400)
+        .onAppear { if let pr = app.project { p = pr.properties } }
     }
 }

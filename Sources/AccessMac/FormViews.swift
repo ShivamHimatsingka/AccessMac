@@ -526,7 +526,7 @@ struct PropertySheet: View {
         row("Title") { tf($def.title) }
         row("Default View") { AccessPicker(selection: $def.defaultView, options: ["Single Form", "Continuous Forms", "Datasheet", "Split Form"].map { ($0, $0) }) }
         row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
-        row("Timer Interval (ms)") { TextField("0", value: $def.timerInterval, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
+        row("Timer Interval (ms)") { TextField("0", value: $def.timerInterval, formatter: NumberFormatter()).textFieldStyle(.plain) }
         row("Width") { num($def.width) }; row("Height") { num($def.height) }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }
         row("Data Entry") { Toggle("", isOn: $def.dataEntry).labelsHidden() }
