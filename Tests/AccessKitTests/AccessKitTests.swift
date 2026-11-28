@@ -1661,4 +1661,30 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try fe.project.relationships().count, 0); XCTAssertEqual(LinkedTables.all(fe.project).count, 2)
         try fe.close()
     }
+
+    func testVBADivisionByZeroRaisesError11() throws {
+        let out = try vba("""
+        ' @permissions read
+        Function Div(a As Double, b As Double) As Double
+            Div = a / b
+        End Function
+        Sub Main()
+            Dim r As Double
+            Debug.Print Div(9, 3), 7 / 2, 1 / 4 / 2, (8 / 2) / 2
+            On Error Resume Next
+            r = Div(1, 0)
+            Debug.Print Err.Number, Err.Description
+            Err.Clear
+            r = 5 \\ 0
+            Debug.Print Err.Number
+            On Error GoTo Oops
+            r = 10 / (3 - 3)
+            Debug.Print "not reached"
+            Exit Sub
+        Oops:
+            Debug.Print "caught " & Err.Number
+        End Sub
+        """)
+        XCTAssertEqual(out.split(separator: "\n").map(String.init), ["3\t3.5\t0.125\t2", "11\tDivision by zero", "11", "caught 11"])
+    }
 }

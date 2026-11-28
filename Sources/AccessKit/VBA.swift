@@ -195,6 +195,7 @@ public enum VBA {
             rep("\\bNothing\\b|\\bNull\\b", "null"); rep("\\bEmpty\\b", "\"\""); rep("\\^", "**")
             rep("((?:[A-Za-z_][\\w\\.]*(?:\\([^()]*\\))?)|\\d+(?:\\.\\d+)?|\\([^()]*\\))\\s*\\\\\\s*((?:[A-Za-z_][\\w\\.]*(?:\\([^()]*\\))?)|\\d+(?:\\.\\d+)?|\\([^()]*\\))", "Math.trunc($1 / $2)")
             rep("\\\\", "/")
+            s = VBA.checkedDivision(s)
             rep("#(\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4})#", "\"$1\"")
             s = normalise(s)
             rep("\\b(Date_|Time_|Now|Timer)\\b(?!\\s*\\()", "$1()", ci: false)
@@ -277,7 +278,7 @@ public enum VBA {
                 let a = after("on").lowercased()
                 if a.hasPrefix("error resume next") { resumeNext = true; js.append("Err.Clear();") }
                 else if a.hasPrefix("error goto 0") || a.hasPrefix("error goto -1") { resumeNext = false }
-                else if a.hasPrefix("error goto "), !errOpen { errLabel = String(after("on").dropFirst("error goto ".count)).trimmingCharacters(in: .whitespaces).lowercased(); errOpen = true; js.append("Err.Clear(); try {") }
+                else if a.hasPrefix("error goto "), !errOpen { resumeNext = false; errLabel = String(after("on").dropFirst("error goto ".count)).trimmingCharacters(in: .whitespaces).lowercased(); errOpen = true; js.append("Err.Clear(); try {") }
                 return
             }
             if starts("resume") { if errInHandler, line.lowercased().hasSuffix("next") || low == "resume" { js.append("/* resume */") }; return }
@@ -437,6 +438,32 @@ public enum VBA {
             i = s.index(after: i)
         }
         return nil
+    }
+    /// Rewrites every `a / b` as `VBA_div(a, b)` so that dividing by zero raises VBA error 11 instead of yielding Infinity.
+    static func checkedDivision(_ src: String) -> String {
+        var c = Array(src); var from = 0
+        func isId(_ ch: Character) -> Bool { ch.isLetter || ch.isNumber || ch == "_" || ch == "." || ch == "$" || ch == "\u{1}" }
+        func matchBack(_ close: Int) -> Int? { var d = 0; var j = close; while j >= 0 { if c[j] == ")" || c[j] == "]" { d += 1 } else if c[j] == "(" || c[j] == "[" { d -= 1; if d == 0 { return j } }; j -= 1 }; return nil }
+        func matchFwd(_ open: Int) -> Int? { var d = 0; var j = open; while j < c.count { if c[j] == "(" || c[j] == "[" { d += 1 } else if c[j] == ")" || c[j] == "]" { d -= 1; if d == 0 { return j } }; j += 1 }; return nil }
+        while from < c.count {
+            guard let i = (from..<c.count).first(where: { c[$0] == "/" && !($0 + 1 < c.count && (c[$0 + 1] == "/" || c[$0 + 1] == "*")) && !($0 > 0 && (c[$0 - 1] == "/" || c[$0 - 1] == "*")) }) else { break }
+            var l = i - 1; while l >= 0, c[l] == " " { l -= 1 }
+            guard l >= 0 else { from = i + 1; continue }
+            var ls = l
+            if c[l] == ")" || c[l] == "]" { guard let o = matchBack(l) else { from = i + 1; continue }; ls = o; while ls > 0, isId(c[ls - 1]) { ls -= 1 } }
+            else if isId(c[l]) { while ls > 0, isId(c[ls - 1]) { ls -= 1 } } else { from = i + 1; continue }
+            var r = i + 1; while r < c.count, c[r] == " " { r += 1 }
+            var re = r
+            if re < c.count, c[re] == "-" || c[re] == "+" { re += 1 }
+            guard re < c.count else { from = i + 1; continue }
+            if c[re] == "(" { guard let e = matchFwd(re) else { from = i + 1; continue }; re = e + 1 }
+            else if isId(c[re]) { while re < c.count, isId(c[re]) { re += 1 }; while re < c.count, c[re] == "(" || c[re] == "[" { guard let e = matchFwd(re) else { break }; re = e + 1; while re < c.count, isId(c[re]) { re += 1 } } }
+            else { from = i + 1; continue }
+            let left = String(c[ls...l]), right = String(c[r..<re])
+            let rep = Array("VBA_div(\(left), \(right))")
+            c.replaceSubrange(ls..<re, with: rep); from = ls + rep.count
+        }
+        return String(c)
     }
     static func splitTop(_ s: String, _ sep: Character) -> [String] {
         var out: [String] = []; var cur = ""; var depth = 0
