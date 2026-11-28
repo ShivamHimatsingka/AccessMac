@@ -1079,6 +1079,7 @@ final class AccessKitTests: XCTestCase {
         var dr = DatasheetRule(field: "UnitPrice", expression: "[UnitPrice] > 50"); dr.backColor = "#C00000"; dr.foreColor = "#FFFFFF"; dr.bold = true
         try p.setDatasheetRules("Products", [dr, DatasheetRule(field: "", expression: "[Category] = 'Dairy'")])
         try p.saveObject(.module, name: "Hello", definition: "' @permissions read, ui\nOption Explicit\nSub Main()\n    Dim rs As Object\n    Set rs = CurrentDb.OpenRecordset(\"SELECT COUNT(*) AS n FROM Products\")\n    MsgBox \"Products: \" & rs!n\nEnd Sub\n")
+        if let lab = ProcessInfo.processInfo.environment["ACCESSMAC_LABELS_OUT"] { try LabelEngine.renderPDF(project: p, table: "Customers", template: "[Company]\n[Contact]\n[Country]", sheet: LabelSheet.all[0], to: URL(fileURLWithPath: lab)) }
         try doc.save(); try doc.close()
     }
 
@@ -1217,5 +1218,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(NumberFormat.apply("1", format: "Yes/No"), "Yes"); XCTAssertEqual(NumberFormat.apply("0", format: "On/Off"), "Off")
         XCTAssertEqual(NumberFormat.apply("2026-03-05", format: "dd/mm/yyyy"), "05/03/2026"); XCTAssertEqual(NumberFormat.apply("0.256", format: "0.0%"), "25.6%")
         XCTAssertEqual(NumberFormat.apply("1234.5", format: "Currency"), "$1,234.50")      // existing behaviour unchanged
+    }
+
+    func testMailingLabels() throws {
+        XCTAssertEqual(LabelEngine.text(template: "[Name]\n[Street]\n[City], [Zip]\n[Missing]", columns: ["Name", "Street", "City", "Zip"], row: [.text("Ann Lee"), .null, .text("Oslo"), .text("0150")]), ["Ann Lee", "Oslo, 0150", "[Missing]"])
+        let s = LabelSheet.all[0]; XCTAssertEqual(s.perPage, 30)
+        XCTAssertEqual(LabelEngine.pageCount(records: 30, sheet: s), 1); XCTAssertEqual(LabelEngine.pageCount(records: 31, sheet: s), 2); XCTAssertEqual(LabelEngine.pageCount(records: 30, sheet: s, skip: 5), 2); XCTAssertEqual(LabelEngine.pageCount(records: 0, sheet: s), 1)
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acclb-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "P", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Country", type: .shortText)]))
+        for i in 1...65 { try p.db.execute("INSERT INTO P(Name, Country) VALUES (?, ?)", [.text("Person \(i)"), .text(i % 2 == 0 ? "UK" : "US")]) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("labels-\(UUID().uuidString).pdf")
+        XCTAssertEqual(try LabelEngine.renderPDF(project: p, table: "P", template: "[Name]\n[Country]", sheet: s, to: url), 3)
+        XCTAssertEqual(try LabelEngine.renderPDF(project: p, table: "P", template: "[Name]", sheet: s, filter: "[Country] = 'UK'", to: url), 2)       // 32 UK records
+        XCTAssertGreaterThan(try Data(contentsOf: url).count, 500)
     }
 }

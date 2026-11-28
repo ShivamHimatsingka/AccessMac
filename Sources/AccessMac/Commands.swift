@@ -98,6 +98,7 @@ extension AppState {
             createReportForTable(t)
         case "new.formwizard": sheet = .wizard("form")
         case "new.reportwizard": sheet = .wizard("report")
+        case "new.labels": sheet = .labels
         case "new.querywizard": sheet = .wizard("query")
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)

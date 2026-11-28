@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import PDFKit
 import AccessKit
 
 struct SheetHost: View {
@@ -9,6 +10,7 @@ struct SheetHost: View {
     var body: some View {
         Group {
             switch kind {
+            case .labels: LabelWizardSheet()
             case .linkManager: LinkedTableManagerSheet()
             case .importWizard(let u): ImportWizard(url: u)
             case .exportDialog(let t): ExportDialog(table: t)
@@ -344,5 +346,53 @@ struct LinkedTableManagerSheet: View {
         guard let p = app.project else { return }
         status = selected.sorted().map { t in (try? f(p, t)) ?? "\(t): failed" }.joined(separator: "   ")
         app.navVersion += 1; reload()
+    }
+}
+
+
+/// Create ▸ Labels: pick a table, write the label text with [Field] placeholders, choose a label sheet, preview or print.
+struct LabelWizardSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+    @State private var table = ""
+    @State private var template = ""
+    @State private var sheetIdx = 0
+    @State private var skip = 0
+    @State private var filter = ""
+    @State private var fontSize = 10.0
+    @State private var status = ""
+    var tables: [String] { (try? app.project?.tableNames()) ?? [] }
+    var fields: [String] { (try? app.project?.loadTable(table).fields.map(\.name)) ?? [] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Label Wizard").font(.headline)
+            Picker("Table", selection: $table) { ForEach(tables, id: \.self) { Text($0).tag($0) } }.frame(width: 420)
+                .onChange(of: table) { _ in if template.isEmpty || template.contains("[") { template = defaultTemplate() } }
+            Picker("Label sheet", selection: $sheetIdx) { ForEach(LabelSheet.all.indices, id: \.self) { Text(LabelSheet.all[$0].name).tag($0) } }.frame(width: 520)
+            Text("Label text — put field names in square brackets. Lines that end up empty are left out.").font(.caption).foregroundColor(.secondary)
+            TextEditor(text: $template).font(.system(size: 13, design: .monospaced)).frame(width: 520, height: 90).border(Color(white: 0.75))
+            ScrollView(.horizontal) { HStack { ForEach(fields, id: \.self) { f in Button("[\(f)]") { template += (template.isEmpty || template.hasSuffix("\n") || template.hasSuffix(" ") ? "" : " ") + "[\(f)]" }.buttonStyle(.bordered).font(.system(size: 11)) } } }.frame(width: 520, height: 34)
+            HStack { Text("Font size"); TextField("", value: $fontSize, formatter: NumberFormatter()).frame(width: 40); Stepper("", value: $fontSize, in: 6...18).labelsHidden()
+                Text("Skip labels"); TextField("", value: $skip, formatter: NumberFormatter()).frame(width: 40) }
+            HStack { Text("Only records where"); TextField("optional, e.g. [Country] = \"UK\"", text: $filter).textFieldStyle(.roundedBorder).frame(width: 330) }
+            if !status.isEmpty { Text(status).font(.caption).foregroundColor(.secondary) }
+            HStack { Spacer(); Button("Close") { dismiss() }; Button("Print…") { go(print: true) }.disabled(table.isEmpty); Button("Preview") { go(print: false) }.keyboardShortcut(.defaultAction).disabled(table.isEmpty) }
+        }.padding(16).frame(width: 560).onAppear { table = tables.first ?? ""; template = defaultTemplate() }
+    }
+    func defaultTemplate() -> String {
+        let f = fields; let pick = { (names: [String]) in f.first { n in names.contains { n.localizedCaseInsensitiveContains($0) } } }
+        let name = pick(["name", "company", "contact"]) ?? f.dropFirst().first ?? f.first ?? ""
+        let rest = [pick(["address", "street"]), pick(["city"]), pick(["country", "state"])].compactMap { $0 }
+        return ([name] + rest).map { "[\($0)]" }.joined(separator: "\n")
+    }
+    func go(print: Bool) {
+        guard let p = app.project else { return }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("labels-\(UUID().uuidString.prefix(6)).pdf")
+        do {
+            let n = try LabelEngine.renderPDF(project: p, table: table, template: template, sheet: LabelSheet.all[sheetIdx], filter: filter, skip: max(0, skip), fontSize: fontSize, to: out)
+            status = "\(n) sheet(s) created."
+            if print { guard let doc = PDFDocument(url: out) else { return }; doc.printOperation(for: NSPrintInfo.shared, scalingMode: .pageScaleNone, autoRotate: false)?.run() }
+            else { NSWorkspace.shared.open(out) }
+        } catch { app.showError(error) }
     }
 }
