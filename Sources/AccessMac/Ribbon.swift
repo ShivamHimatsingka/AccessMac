@@ -14,6 +14,7 @@ enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]), custom(AnyView
 struct RGroup: Identifiable { var title: String; var cols: [RCol]; var id: String { title } }
 
 struct RibbonWidthKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
+struct RibbonGroupWidthsKey: PreferenceKey { static let defaultValue: [Int: CGFloat] = [:]; static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) { value.merge(nextValue()) { $1 } } }
 struct RibbonViewKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
 
 struct RibbonView: View {
@@ -22,6 +23,13 @@ struct RibbonView: View {
     @State private var ribbonStart = 0
     @State private var ribbonContentWidth: CGFloat = 0
     @State private var ribbonViewWidth: CGFloat = 0
+    @State private var groupWidths: [Int: CGFloat] = [:]
+    /// First group of the next / previous page of groups (a page is as wide as the visible ribbon).
+    func ribbonPage(from start: Int, forward: Bool, count: Int) -> Int {
+        var i = start, used: CGFloat = 0
+        if forward { while i < count - 1, used + (groupWidths[i] ?? 120) <= ribbonViewWidth - 30 || i == start { used += groupWidths[i] ?? 120; i += 1 }; return min(i, count - 1) }
+        while i > 0, used + (groupWidths[i - 1] ?? 120) <= ribbonViewWidth - 30 { i -= 1; used += groupWidths[i] ?? 120 }; return i
+    }
     @State private var showResults = false
 
     var allTabs: [(String, Bool)] {
@@ -75,18 +83,18 @@ struct RibbonView: View {
                         Spacer(minLength: 0)
                         Text(g.title).font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.bottom, 3)
                     }
-                    .frame(minWidth: CGFloat(g.title.count) * 6.4 + 14, maxHeight: .infinity).id(idx)
+                    .frame(minWidth: CGFloat(g.title.count) * 6.4 + 14, maxHeight: .infinity).background(GeometryReader { gg in Color.clear.preference(key: RibbonGroupWidthsKey.self, value: [idx: gg.size.width + 1]) }).id(idx)
                     Rectangle().fill(Theme.ribbonBorder).frame(width: 1).padding(.vertical, 6)
                 }
                 Spacer(minLength: 0)
             }.background(GeometryReader { g in Color.clear.preference(key: RibbonWidthKey.self, value: g.size.width) }) }
             .background(GeometryReader { g in Color.clear.preference(key: RibbonViewKey.self, value: g.size.width) })
-            .onPreferenceChange(RibbonWidthKey.self) { ribbonContentWidth = $0 }.onPreferenceChange(RibbonViewKey.self) { ribbonViewWidth = $0 }
+            .onPreferenceChange(RibbonGroupWidthsKey.self) { groupWidths = $0 }.onPreferenceChange(RibbonWidthKey.self) { ribbonContentWidth = $0 }.onPreferenceChange(RibbonViewKey.self) { ribbonViewWidth = $0 }
             .onChange(of: app.ribbonTab) { _ in ribbonStart = 0; proxy.scrollTo(0, anchor: .leading) }
             .overlay(alignment: .trailing) { if ribbonContentWidth > ribbonViewWidth + 4 && ribbonStart < groups(for: app.ribbonTab).count - 1 {
-                Button { ribbonStart += 1; withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show more commands") } }
+                Button { ribbonStart = ribbonPage(from: ribbonStart, forward: true, count: groups(for: app.ribbonTab).count); withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show more commands") } }
             .overlay(alignment: .leading) { if ribbonStart > 0 {
-                Button { ribbonStart -= 1; withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show previous commands") } }
+                Button { ribbonStart = ribbonPage(from: ribbonStart, forward: false, count: groups(for: app.ribbonTab).count); withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show previous commands") } }
             }
             .frame(height: 115)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
