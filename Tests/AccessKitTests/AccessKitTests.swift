@@ -2003,4 +2003,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q")).definition.utf8)).fields[0].field, "Name")
         XCTAssertEqual(try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q2")).definition.utf8)).rawSQL, "SELECT T.Name, T.NmeX FROM T")
     }
+
+    func testAnalyzeAndRenameTablesThatHaveRelationships() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accfk-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Cust", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Country", type: .shortText)]))
+        try p.createTable(TableDef(name: "Ord", fields: [FieldDef(name: "OID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "CID", type: .integer)]))
+        try p.addRelationship(Relationship(name: "r", parentTable: "Cust", parentField: "ID", childTable: "Ord", childField: "CID"))
+        try p.db.execute("INSERT INTO Cust(Name,Country) VALUES ('a','UK'),('b','UK'),('c','FR')"); try p.db.execute("INSERT INTO Ord(CID) VALUES (1),(3)")
+        XCTAssertEqual(try TableAnalyzer.split(p, table: "Cust", fields: ["Country"], lookup: "Country"), 2)
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Ord").description, "2")
+        try p.renameObject(.table, "Cust", "Customer")
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Ord").description, "2")
+        XCTAssertTrue(try p.relationships().contains { $0.parentTable == "Customer" && $0.childTable == "Ord" })
+        XCTAssertThrowsError(try p.db.execute("INSERT INTO Ord(CID) VALUES (99)"))        // integrity is enforced again afterwards
+    }
 }

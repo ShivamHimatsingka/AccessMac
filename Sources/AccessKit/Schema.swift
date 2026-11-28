@@ -274,6 +274,9 @@ public final class Project {
             try saveMeta(def)
             try db.execute("DELETE FROM _mx_relationships")
             for r in rels { try insertRelationship(r) }
+            if def.name != oldName {      // a renamed parent table: the child tables' FOREIGN KEY clauses must name the new table
+                for child in Set(rels.filter { $0.parentTable == def.name && $0.childTable != def.name }.map(\.childTable)) { try rebuildTableInPlace(child) }
+            }
             let fkErrors = try db.query("PRAGMA foreign_key_check").rows
             if !fkErrors.isEmpty { throw DBError("Existing data violates a relationship (\(fkErrors.count) orphaned rows).") }
         }
@@ -332,6 +335,16 @@ public final class Project {
         try rebuildForRelationships(r.childTable)
     }
 
+    /// Re-creates a table from its saved design (with current relationships) — no pragma / transaction handling; call inside one.
+    private func rebuildTableInPlace(_ table: String) throws {
+        let def = try loadTable(table); let tmp = "_mx_tmp_\(table)"
+        try db.execute(Project.ddl(def, name: tmp, fks: relationships()))
+        let cols = def.fields.filter { $0.type != .calculated }.map { quoteIdent($0.name) }.joined(separator: ",")
+        try db.execute("INSERT INTO \(quoteIdent(tmp))(\(cols)) SELECT \(cols) FROM \(quoteIdent(table))")
+        try db.execute("DROP TABLE \(quoteIdent(table))")
+        try db.execute("ALTER TABLE \(quoteIdent(tmp)) RENAME TO \(quoteIdent(table))")
+        for f in def.fields where f.indexed && !f.unique { try db.execute("CREATE INDEX IF NOT EXISTS \(quoteIdent("ix_\(table)_\(f.name)")) ON \(quoteIdent(table))(\(quoteIdent(f.name)))") }
+    }
     private func rebuildForRelationships(_ table: String) throws {
         let def = try loadTable(table)
         try db.execute("PRAGMA foreign_keys = OFF")

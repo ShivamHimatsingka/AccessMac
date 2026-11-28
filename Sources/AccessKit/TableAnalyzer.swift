@@ -21,7 +21,7 @@ public enum TableAnalyzer {
         guard !def.fields.contains(where: { $0.name.caseInsensitiveCompare(fk) == .orderedSame }) else { throw DBError("The table already has a field named '\(fk)'.") }
         let moved = fields.compactMap { n in def.fields.first { $0.name == n } }
         var created = 0
-        try p.db.transaction {
+        try p.withForeignKeysOff { try p.db.transaction {
             var l = TableDef(name: lookup, fields: [FieldDef(name: fk, type: .autoNumber, isPrimaryKey: true)] + moved.map { var f = $0; f.isPrimaryKey = false; f.required = false; f.unique = false; f.indexed = false; return f })
             l.fields = l.fields.map { var f = $0; if f.type == .autoNumber && !f.isPrimaryKey { f.type = .integer }; return f }
             try p.createTable(l)
@@ -34,7 +34,7 @@ public enum TableAnalyzer {
             try p.db.execute("UPDATE \(quoteIdent(table)) SET \(quoteIdent(fk)) = (SELECT \(quoteIdent(fk)) FROM \(quoteIdent(lookup)) WHERE \(cond) LIMIT 1)")
             var slim = withFK; slim.fields.removeAll { fields.contains($0.name) }
             try p.alterTable(table, to: slim)
-        }
+        } }
         try p.addRelationship(Relationship(name: "\(lookup)_\(table)", parentTable: lookup, parentField: fk, childTable: table, childField: fk))
         return created
     }

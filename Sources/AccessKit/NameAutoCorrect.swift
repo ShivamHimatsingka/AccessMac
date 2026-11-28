@@ -2,11 +2,16 @@ import Foundation
 
 /// Name AutoCorrect: when a table is renamed, objects that refer to it by name are updated (forms, reports, queries, macros, layouts, properties).
 public extension Project {
+    /// Runs `body` with foreign-key enforcement off (PRAGMA foreign_keys is ignored inside a transaction, so it is switched outside it).
+    func withForeignKeysOff<T>(_ body: () throws -> T) throws -> T {
+        try db.execute("PRAGMA foreign_keys = OFF"); defer { _ = try? db.execute("PRAGMA foreign_keys = ON") }
+        return try body()
+    }
     func renameTableWithAutoCorrect(_ old: String, _ new: String) throws {
-        try db.transaction {
+        try withForeignKeysOff { try db.transaction {
             try renameTable(old, new)
             try autoCorrectTableName(old, new)
-        }
+        } }
     }
 
     internal func autoCorrectTableName(_ old: String, _ new: String) throws {
