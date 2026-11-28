@@ -1,4 +1,5 @@
 import XCTest
+import PDFKit
 @testable import AccessKit
 
 final class AccessKitTests: XCTestCase {
@@ -1910,5 +1911,16 @@ final class AccessKitTests: XCTestCase {
         try SavedSpecs.save(p, export: false, name: "Reload", format: "csv", table: "T", path: f); try SavedSpecs.run(p, export: false, name: "Reload")
         XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM T").description, "2")
         XCTAssertThrowsError(try SavedSpecs.save(p, export: true, name: "", format: "csv", table: "T", path: f))
+    }
+
+    func testRelationshipReportPDF() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrr-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Cust", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText)]))
+        try p.createTable(TableDef(name: "Ord", fields: [FieldDef(name: "OID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "CID", type: .integer)]))
+        try p.addRelationship(Relationship(name: "r", parentTable: "Cust", parentField: "ID", childTable: "Ord", childField: "CID", cascadeDelete: true))
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("rel-\(UUID().uuidString).pdf")
+        try RelationshipReport.render(project: p, to: u)
+        let d = try Data(contentsOf: u); XCTAssertTrue(d.starts(with: Data("%PDF".utf8))); XCTAssertGreaterThan(d.count, 1500)
+        XCTAssertEqual(PDFDocument(url: u)?.pageCount, 1); XCTAssertTrue(PDFDocument(url: u)?.string?.contains("cascade delete") == true)
     }
 }

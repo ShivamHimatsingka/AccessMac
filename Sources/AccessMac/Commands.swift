@@ -153,6 +153,11 @@ extension AppState {
             guard !names.isEmpty else { info("There are no saved exports yet. Use Saved Exports ▸ Save Export.", title: "Saved Exports"); break }
             guard let n = pickTable(names, "Run which saved export?") else { break }
             do { try SavedSpecs.run(p, export: true, name: n); statusText = "Ran saved export '\(n)'." } catch { showError(error) }
+        case "tools.relreport":
+            guard let p = project else { break }
+            let sp = NSSavePanel(); sp.title = "Relationship Report"; sp.nameFieldStringValue = "Relationships.pdf"
+            guard sp.runModal() == .OK, let u = sp.url else { break }
+            do { try RelationshipReport.render(project: p, to: u); NSWorkspace.shared.open(u) } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }
