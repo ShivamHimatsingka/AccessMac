@@ -72,8 +72,50 @@ extension VBA {
     Dictionary_.prototype.Keys=function(){ return this.order.slice(); };
     Dictionary_.prototype.Items=function(){ var s=this; return this.order.map(function(k){ return s.d[k]; }); };
     Object.defineProperty(Dictionary_.prototype,"Count",{get:function(){ return this.order.length; }});
-    function CreateObject(n){ if(/dictionary/i.test(n)) return new Dictionary_(); throw new Error("ActiveX component can't create object: "+n); }
+    function CreateObject(n){ if(/dictionary/i.test(n)) return new Dictionary_(); if(/adodb\.connection/i.test(n)) return new ADODB_Connection(); if(/adodb\.recordset/i.test(n)) return new ADODB_Recordset(); if(/adodb\.command/i.test(n)) return new ADODB_Command(); throw new Error("ActiveX component can't create object: "+n); }
+    // ---- DAO / ADO recordsets with editing
+    function VBA_tableOf(src){ var m=/^\s*(?:SELECT\s+\*\s+FROM\s+)?\[?([A-Za-z_][\w ]*?)\]?\s*;?\s*$/i.exec(String(src)); return m&&db.tables().some(function(t){ return t.toLowerCase()===m[1].toLowerCase(); })?m[1]:null; }
+    function Recordset_(rows,table,src){ this.rows=rows||[]; this.i=0; this.table=table||null; this.src=src||""; this.adding=null; this.edits=null; this.Open_=true; }
+    Object.defineProperty(Recordset_.prototype,"EOF",{get:function(){ return this.i>=this.rows.length; }});
+    Object.defineProperty(Recordset_.prototype,"BOF",{get:function(){ return this.rows.length===0||this.i<0; }});
+    Object.defineProperty(Recordset_.prototype,"RecordCount",{get:function(){ return this.rows.length; }});
+    Object.defineProperty(Recordset_.prototype,"State",{get:function(){ return this.Open_?1:0; }});
+    Recordset_.prototype.Open=function(src,conn){ var t=VBA_tableOf(src); this.src=String(src); this.table=t; this.rows=t?db.query("SELECT rowid AS _rid, * FROM ["+t+"]"):db.query(String(src)); this.i=0; this.Open_=true; };
+    Recordset_.prototype.MoveNext=function(){ this.i++; };
+    Recordset_.prototype.MovePrevious=function(){ this.i--; };
+    Recordset_.prototype.MoveFirst=function(){ this.i=0; };
+    Recordset_.prototype.MoveLast=function(){ this.i=Math.max(this.rows.length-1,0); };
+    Recordset_.prototype.Close=function(){ this.Open_=false; };
+    Recordset_.prototype.F=function(n){ var r=this.adding||this.rows[this.i]; if(!r) return null; var e=this.edits; if(e){ for(var k in e){ if(k.toLowerCase()===String(n).toLowerCase()) return e[k]; } } if(n in r) return r[n]; for(var k2 in r){ if(k2.toLowerCase()===String(n).toLowerCase()) return r[k2]; } return null; };
+    Recordset_.prototype.SetF=function(n,v){ if(!this.table) throw new Error("This recordset is not updateable (open a table or SELECT * FROM table)."); if(this.adding){ this.adding[n]=v; } else { if(!this.edits) throw new Error("Update or CancelUpdate without AddNew or Edit."); this.edits[n]=v; } };
+    Recordset_.prototype.Fields=function(n){ var self=this; if(n===undefined){ return {get Count(){ return self.rows.length?Object.keys(self.rows[0]).filter(function(k){ return k!=="_rid"; }).length:0; }}; } return {get Value(){ return self.F(n); }, set Value(v){ self.SetF(n,v); }, get Name(){ return n; }}; };
+    Recordset_.prototype.AddNew=function(){ if(!this.table) throw new Error("This recordset is not updateable."); this.adding={}; this.edits=null; };
+    Recordset_.prototype.Edit=function(){ if(!this.rows[this.i]) throw new Error("No current record."); this.edits={}; };
+    Recordset_.prototype.Update=function(){
+      if(this.adding){ var ks=Object.keys(this.adding); if(ks.length){ db.execute("INSERT INTO ["+this.table+"]("+ks.map(function(k){ return "["+k+"]"; }).join(",")+") VALUES("+ks.map(function(){ return "?"; }).join(",")+")", ks.map(function(k){ return this.adding[k]; },this)); } this.adding=null; this.Requery_(); return; }
+      if(this.edits){ var ks2=Object.keys(this.edits); if(ks2.length){ db.execute("UPDATE ["+this.table+"] SET "+ks2.map(function(k){ return "["+k+"]=?"; }).join(",")+" WHERE rowid=?", ks2.map(function(k){ return this.edits[k]; },this).concat([this.rows[this.i]._rid])); } this.edits=null; var at=this.i; this.Requery_(); this.i=at; } };
+    Recordset_.prototype.CancelUpdate=function(){ this.adding=null; this.edits=null; };
+    Recordset_.prototype.Delete=function(){ if(!this.table||!this.rows[this.i]) throw new Error("No current record."); db.execute("DELETE FROM ["+this.table+"] WHERE rowid=?",[this.rows[this.i]._rid]); var at=this.i; this.Requery_(); this.i=at; };
+    Recordset_.prototype.Requery_=function(){ this.rows=this.table?db.query("SELECT rowid AS _rid, * FROM ["+this.table+"]"):db.query(this.src); };
+    Recordset_.prototype.Requery=function(){ this.Requery_(); this.i=0; };
+    Recordset_.prototype.FindFirst=function(c){ var rows=this.table?db.query("SELECT rowid AS _rid, * FROM ["+this.table+"] WHERE "+c):[]; this.NoMatch=rows.length===0; if(rows.length){ for(var j=0;j<this.rows.length;j++){ if(this.rows[j]._rid===rows[0]._rid){ this.i=j; break; } } } };
+    var CurrentDb={Execute:function(sql){ return db.execute(sql); }, OpenRecordset:function(src){ var t=VBA_tableOf(src); return new Recordset_(t?db.query("SELECT rowid AS _rid, * FROM ["+t+"]"):db.query(String(src)),t,String(src)); }, RecordsAffected:0};
+    function CurrentDb_(){ return CurrentDb; }
+    // ADODB
+    function ADODB_Connection(){ this.State=0; this.ConnectionString=""; }
+    ADODB_Connection.prototype.Open=function(cs){ this.ConnectionString=cs||""; this.State=1; };
+    ADODB_Connection.prototype.Close=function(){ this.State=0; };
+    ADODB_Connection.prototype.Execute=function(sql){ var t=String(sql); if(/^\s*(select|transform|with)/i.test(t)){ return new Recordset_(db.query(t),null,t); } db.execute(t); return new Recordset_([],null,""); };
+    ADODB_Connection.prototype.BeginTrans=function(){ db.execute("SAVEPOINT vba_tx"); };
+    ADODB_Connection.prototype.CommitTrans=function(){ db.execute("RELEASE vba_tx"); };
+    ADODB_Connection.prototype.RollbackTrans=function(){ db.execute("ROLLBACK TO vba_tx"); db.execute("RELEASE vba_tx"); };
+    function ADODB_Recordset(){ Recordset_.call(this,[],null,""); this.Open_=false; }
+    ADODB_Recordset.prototype=Object.create(Recordset_.prototype); ADODB_Recordset.prototype.constructor=ADODB_Recordset;
+    function ADODB_Command(){ this.CommandText=""; this.ActiveConnection=null; }
+    ADODB_Command.prototype.Execute=function(){ return new ADODB_Connection().Execute(this.CommandText); };
+    var CurrentProject={Connection:new ADODB_Connection(), Name:"Database"};
+    var adOpenStatic=3,adOpenKeyset=1,adOpenDynamic=2,adOpenForwardOnly=0,adLockOptimistic=3,adLockReadOnly=1,adLockPessimistic=2,adCmdText=1,adCmdTable=2;
     var Err={Number:0,Description:"",Source:"",Clear:function(){ this.Number=0; this.Description=""; },Raise:function(n,s,d){ var e=new Error(d||"Application-defined or object-defined error"); e.vbNumber=n; throw e; }};
     """#
-    static let extraBuiltins = ["UBound", "LBound", "Array", "IsArray", "IsEmpty", "IsObject", "Split", "Join", "Filter", "InStrRev", "StrConv", "String", "Hex", "Oct", "CSng", "CCur", "CDate", "CVar", "Choose", "Switch", "TypeName", "Hour", "Minute", "Second", "Weekday", "DateSerial", "TimeSerial", "DateValue", "DatePart", "MonthName", "WeekdayName", "Time", "Timer", "Randomize", "Environ", "Log", "Exp", "Sin", "Cos", "Tan", "Atn", "DFirst", "DLast", "Pmt", "FV", "PV", "NPer", "Rate", "SLN", "Collection", "CreateObject", "Err", "Number", "Description", "Source", "Raise", "Clear", "Add", "Item", "Count", "Exists", "Keys", "Items", "RemoveAll", "Remove", "vbUpperCase", "vbLowerCase", "vbProperCase", "vbBinaryCompare", "vbTextCompare", "vbTrue", "vbFalse", "vbEmpty", "vbInteger", "vbLong", "vbString", "vbDouble", "vbNull"]
+    static let extraBuiltins = ["UBound", "LBound", "Array", "IsArray", "IsEmpty", "IsObject", "Split", "Join", "Filter", "InStrRev", "StrConv", "String", "Hex", "Oct", "CSng", "CCur", "CDate", "CVar", "Choose", "Switch", "TypeName", "Hour", "Minute", "Second", "Weekday", "DateSerial", "TimeSerial", "DateValue", "DatePart", "MonthName", "WeekdayName", "Time", "Timer", "Randomize", "Environ", "Log", "Exp", "Sin", "Cos", "Tan", "Atn", "DFirst", "DLast", "Pmt", "FV", "PV", "NPer", "Rate", "SLN", "Collection", "CreateObject", "CurrentProject", "Connection", "Recordset", "adOpenStatic", "adOpenKeyset", "adOpenDynamic", "adOpenForwardOnly", "adLockOptimistic", "adLockReadOnly", "adLockPessimistic", "adCmdText", "adCmdTable", "State", "AddNew", "Edit", "Update", "CancelUpdate", "Delete", "Requery", "FindFirst", "NoMatch", "ConnectionString", "BeginTrans", "CommitTrans", "RollbackTrans", "CommandText", "ActiveConnection", "Err", "Number", "Description", "Source", "Raise", "Clear", "Add", "Item", "Count", "Exists", "Keys", "Items", "RemoveAll", "Remove", "vbUpperCase", "vbLowerCase", "vbProperCase", "vbBinaryCompare", "vbTextCompare", "vbTrue", "vbFalse", "vbEmpty", "vbInteger", "vbLong", "vbString", "vbDouble", "vbNull"]
 }

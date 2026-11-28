@@ -5,7 +5,7 @@ import Foundation
 /// Supported: Sub/Function (Public/Private, ByVal/ByRef/Optional), Dim/Const/ReDim, Set, If/ElseIf/Else (block and single-line), For/Next (Step),
 /// For Each, Do/Loop (While/Until either end), While/Wend, Select Case (values, lists, `To` ranges, `Is` comparisons), With, Exit Sub/Function/For/Do,
 /// Call, `On Error Resume Next`, `&`, And/Or/Not/Mod/^, Like, `rs!Field`, MsgBox, Debug.Print, DoCmd.*, CurrentDb.Execute / OpenRecordset
-/// (EOF, MoveNext, Fields), Nz/IIf/Left/Right/Mid/InStr/Format/DateAdd/DLookup… Also: user-defined Types, ByRef parameters (statement calls), multi-dimensional arrays/ReDim Preserve, Collection, Scripting.Dictionary, Err, Split/Join/UBound, `\\` division, `$` function suffixes. Not supported: classes, GoTo/labels, API declares, ADO, forms' object model, division-by-zero errors.
+/// (EOF, MoveNext, Fields), Nz/IIf/Left/Right/Mid/InStr/Format/DateAdd/DLookup… Also: user-defined Types, ByRef parameters (statement calls), multi-dimensional arrays/ReDim Preserve, Collection, Scripting.Dictionary, Err, Split/Join/UBound, `\\` division, `$` function suffixes. Also: Class…End Class (properties, Class_Initialize, Me, New), general GoTo/labels, DAO/ADODB recordsets with AddNew/Edit/Update/Delete, division-by-zero error 11. Not supported: API declares, forms' object model, GoSub.
 public enum VBA {
     public struct Result { public var js: String; public var entry: String? }
 
@@ -72,19 +72,6 @@ public enum VBA {
     function VBA_row(r){ var o={}; for(var k in r){ o[k]=r[k]; } Object.defineProperty(o,"F",{value:function(n){ for(var k in this){ if(k.toLowerCase()===String(n).toLowerCase()) return this[k]; } return null; }}); return o; }
     function VBA_iter(c){ return Array.isArray(c)?c:(c&&c.rows?c.rows.map(VBA_row):[]); }
     function VBA_in(v,list){ for(var i=0;i<list.length;i++){ if(list[i]===v||list[i]==v) return true; } return false; }
-    function Recordset_(rows){ this.rows=rows; this.i=0; }
-    Object.defineProperty(Recordset_.prototype,"EOF",{get:function(){ return this.i>=this.rows.length; }});
-    Object.defineProperty(Recordset_.prototype,"BOF",{get:function(){ return this.rows.length===0||this.i<0; }});
-    Object.defineProperty(Recordset_.prototype,"RecordCount",{get:function(){ return this.rows.length; }});
-    Recordset_.prototype.MoveNext=function(){ this.i++; };
-    Recordset_.prototype.MovePrevious=function(){ this.i--; };
-    Recordset_.prototype.MoveFirst=function(){ this.i=0; };
-    Recordset_.prototype.MoveLast=function(){ this.i=Math.max(this.rows.length-1,0); };
-    Recordset_.prototype.Close=function(){};
-    Recordset_.prototype.F=function(n){ var r=this.rows[this.i]; if(!r) return null; if(n in r) return r[n]; for(var k in r){ if(k.toLowerCase()===String(n).toLowerCase()) return r[k]; } return null; };
-    Recordset_.prototype.Fields=function(n){ var self=this; return {get Value(){ return self.F(n); }}; };
-    var CurrentDb={Execute:function(sql){ return db.execute(sql); }, OpenRecordset:function(sql){ return new Recordset_(db.query(sql)); }};
-    function CurrentDb_(){ return CurrentDb; }
     var DoCmd={OpenForm:function(n){ app.openForm(String(n)); },OpenReport:function(n){ app.openReport(String(n)); },OpenTable:function(n){ app.openTable(String(n)); },
       RunSQL:function(sql){ db.execute(String(sql)); },Close:function(t,n){ app.closeWindow(t===undefined?"":String(t),n===undefined?"":String(n)); },
       Quit:function(){ app.quit(); },Beep:function(){ app.beep(); },Requery:function(){ app.requery(); },RunCommand:function(c){ app.runCommand(String(c)); },
@@ -96,7 +83,7 @@ public enum VBA {
                            "EOF", "BOF", "RecordCount", "MoveNext", "MovePrevious", "MoveFirst", "MoveLast", "Close", "Fields", "Value", "Execute", "OpenRecordset", "Print", "OpenForm", "OpenReport", "OpenTable", "RunSQL", "Quit", "Beep", "Requery", "RunCommand", "GoToRecord", "SetWarnings",
                            "vbCrLf", "vbNewLine", "vbTab", "vbCr", "vbLf", "vbOKOnly", "vbOKCancel", "vbYesNo", "vbYes", "vbNo", "vbOK", "vbCancel", "vbCritical", "vbQuestion", "vbExclamation", "vbInformation", "vbNullString"]
 
-    struct Block { enum Kind { case ifB, forB, doB, whileB, select(Int), with(Int), proc(String, Bool) }; var kind: Kind }
+    struct Block { enum Kind { case ifB, forB, doB, whileB, select(Int), with(Int), proc(String, Bool), cls }; var kind: Kind }
 
     public static func transpile(_ source: String) throws -> Result {
         // 1. line continuations, comments, strings
@@ -143,21 +130,37 @@ public enum VBA {
             var labels: [String] = []; var hasGoto = false; var inProc = false
             for l in logical {
                 let t = l.trimmingCharacters(in: .whitespaces).lowercased()
-                if t.range(of: "^(public |private |friend |static )*(sub|function) ", options: .regularExpression) != nil { inProc = true; labels = []; hasGoto = false; continue }
-                if t.hasPrefix("end sub") || t.hasPrefix("end function") { if inProc { gotoMaps.append(hasGoto ? Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset + 1) }) : [:]) }; inProc = false; continue }
+                if t.range(of: "^(public |private |friend |static )*(sub|function|property (get|let|set)) ", options: .regularExpression) != nil { inProc = true; labels = []; hasGoto = false; continue }
+                if t.hasPrefix("end sub") || t.hasPrefix("end function") || t.hasPrefix("end property") { if inProc { gotoMaps.append(hasGoto ? Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset + 1) }) : [:]) }; inProc = false; continue }
                 if t.range(of: "^[a-z_]\\w*:$", options: .regularExpression) != nil { labels.append(String(t.dropLast())) }
                 if t.contains("goto ") && !t.contains("on error goto") { hasGoto = true }
             }
         }
         var errLabel: String? = nil; var errOpen = false; var errInHandler = false
+        // classes: names, member names
+        var userClasses: [String: String] = [:]; var memberNames = Set<String>()
+        do {
+            var inCls = false
+            let memRe = try NSRegularExpression(pattern: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function|property\\s+(?:get|let|set))\\s+([A-Za-z_]\\w*)", options: .caseInsensitive)
+            for l in logical {
+                let t = l.trimmingCharacters(in: .whitespaces)
+                if let r = t.range(of: "^(?:public\\s+|private\\s+)?class\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { let nm = String(t[r]).split(separator: " ").last.map(String.init) ?? ""; userClasses[nm.lowercased()] = nm; inCls = true; continue }
+                if t.lowercased().hasPrefix("end class") { inCls = false; continue }
+                if inCls {
+                    if let m = memRe.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)), let r = Range(m.range(at: 1), in: t) { memberNames.insert(t[r].lowercased()) }
+                    else if t.lowercased().hasPrefix("public "), let r = t.range(of: "^public\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { memberNames.insert(String(t[r]).split(separator: " ").last!.lowercased()) }
+                }
+            }
+        }
+        var inClass = false; var classProps: [String: (get: Bool, set: String?)] = [:]; var classPublicVars: [String] = []
         // 2. declared names (for case-normalisation) and arrays
         var canon: [String: String] = [:]; var arrays = Set<String>()
         for n in builtins + extraBuiltins { canon[n.lowercased()] = n }
-        canon["date"] = "Date_"; canon["time"] = "Time_"; canon["string"] = "String_"; canon["array"] = "Array_"; canon["dictionary"] = "Dictionary_"; canon["createobject"] = "CreateObject"
+        canon["date"] = "Date_"; canon["time"] = "Time_"; canon["string"] = "String_"; canon["array"] = "Array_"; canon["dictionary"] = "Dictionary_"; canon["createobject"] = "CreateObject"; canon["me"] = "Me"
         let identRe = try NSRegularExpression(pattern: "[A-Za-z_][A-Za-z0-9_]*")
         for l in logical {
             let low = l.lowercased()
-            let declRe = try NSRegularExpression(pattern: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function)\\s+([A-Za-z_]\\w*)", options: .caseInsensitive)
+            let declRe = try NSRegularExpression(pattern: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function|property\\s+(?:get|let|set))\\s+([A-Za-z_]\\w*)", options: .caseInsensitive)
             if let m = declRe.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)), let r = Range(m.range(at: 1), in: l) { canon[l[r].lowercased()] = String(l[r]) }
             if low.hasPrefix("dim ") || low.hasPrefix("const ") || low.hasPrefix("redim ") || low.hasPrefix("public ") || low.hasPrefix("private ") || low.hasPrefix("static ") {
                 for part in splitTop(String(l.drop(while: { $0 != " " }).dropFirst()), ",") {
@@ -191,7 +194,7 @@ public enum VBA {
                 out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
                 // identifiers preceded by '.' are members: only normalise known members
                 let prevIsDot = m.range.location > 0 && ns.character(at: m.range.location - 1) == 46
-                if let c = canon[w.lowercased()], !prevIsDot || builtins.contains(c) { out += c } else { out += w }
+                if let c = canon[w.lowercased()], !prevIsDot || builtins.contains(c) || memberNames.contains(w.lowercased()) { out += c } else { out += w }
                 last = m.range.location + m.range.length
             }
             return out + ns.substring(from: last)
@@ -228,6 +231,16 @@ public enum VBA {
             return s
         }
         func emit(_ s: String) { js.append(resumeNext && !s.hasPrefix("}") && !s.hasSuffix("{") && !s.hasPrefix("function ") ? "try { \(s) } catch (_e) { Err.Number = _e.vbNumber || 5; Err.Description = String(_e.message || _e); }" : s) }
+        func fnHead(_ name: String, _ prop: String?) -> String {
+            guard inClass else { return "function \(name)" }
+            if let k = prop {
+                var e = classProps[name] ?? (get: false, set: nil)
+                if k == "get" { e.get = true } else { e.set = "__\(k)_\(name)" }
+                classProps[name] = e
+                return "var __\(k)_\(name) = function"
+            }
+            return "var \(name) = Me.\(name) = function"
+        }
         func closeBlock() { if !blocks.isEmpty { blocks.removeLast() } }
 
         func statement(_ line0: String) throws {
@@ -250,12 +263,18 @@ public enum VBA {
             // procedures
             var rest = line; var restLow = low
             for m in ["public ", "private ", "friend ", "static "] where restLow.hasPrefix(m) { rest = String(rest.dropFirst(m.count)); restLow = rest.lowercased() }
-            if restLow.hasPrefix("sub ") || restLow.hasPrefix("function ") {
-                let isFn = restLow.hasPrefix("function ")
-                let sig = String(rest.dropFirst(isFn ? 9 : 4)); guard let open = sig.firstIndex(of: "(") else {
-                    let name = sig.trimmingCharacters(in: .whitespaces); if entry == nil || name.lowercased() == "main" { entry = name }
+            if restLow.hasPrefix("class ") {
+                let nm = rest.dropFirst(6).trimmingCharacters(in: .whitespaces); inClass = true; classProps = [:]; classPublicVars = []
+                js.append("function \(nm)() { var Me = this;"); blocks.append(Block(kind: .cls)); return
+            }
+            var propKind: String? = nil
+            if restLow.hasPrefix("property ") { for k in ["get", "let", "set"] where restLow.dropFirst(9).hasPrefix(k + " ") { propKind = k } }
+            if restLow.hasPrefix("sub ") || restLow.hasPrefix("function ") || propKind != nil {
+                let isFn = restLow.hasPrefix("function ") || propKind == "get"
+                let sig = String(rest.dropFirst(propKind != nil ? 13 : (isFn ? 9 : 4))); guard let open = sig.firstIndex(of: "(") else {
+                    let name = sig.trimmingCharacters(in: .whitespaces); if !inClass, entry == nil || name.lowercased() == "main" { entry = name }
                     curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
-                    js.append("function \(name)() {" + (isFn ? " var _r;" : "") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
+                    js.append("\(fnHead(name, propKind))() {" + (isFn ? " var _r;" : "") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
                 let name = sig[..<open].trimmingCharacters(in: .whitespaces)
                 let close = sig.lastIndex(of: ")") ?? sig.endIndex
                 let params = splitTop(String(sig[sig.index(after: open)..<close]), ",").map { p -> String in
@@ -266,10 +285,10 @@ public enum VBA {
                     q = q.trimmingCharacters(in: CharacterSet(charactersIn: "() "))
                     return def.isEmpty ? q : "\(q) = \(def)"
                 }.filter { !$0.isEmpty }
-                if !isFn, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
+                if !isFn, !inClass, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
                 curRefs = refProcs[name.lowercased()].map { idx in idx.compactMap { params.indices.contains($0) ? params[$0].components(separatedBy: " = ")[0] : nil } } ?? []
                 curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
-                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
+                js.append("\(fnHead(name, propKind))(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
                 resumeNext = false; return
             }
             if starts("end") {
@@ -277,6 +296,11 @@ public enum VBA {
                 switch k {
                 case "sub": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; if !curLabels.isEmpty { js.append("} break; }"); curLabels = [:] }; js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
                 case "function": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; if !curLabels.isEmpty { js.append("} break; }"); curLabels = [:] }; js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
+                case "property": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; if !curLabels.isEmpty { js.append("} break; }"); curLabels = [:] }; js.append(currentFn != nil ? (curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }") : (curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }")); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
+                case "class":
+                    for (n, e) in classProps { js.append("Object.defineProperty(Me, \"\(n)\", { enumerable: true, get: \(e.get ? "__get_\(n)" : "function(){ return undefined; }"), set: \(e.set ?? "function(){}") });") }
+                    for v in classPublicVars { js.append("Object.defineProperty(Me, \"\(v)\", { enumerable: true, get: function(){ return \(v); }, set: function(x){ \(v) = x; } });") }
+                    js.append("if (typeof Class_Initialize === \"function\") Class_Initialize(); }"); inClass = false; closeBlock()
                 case "if": js.append("}"); closeBlock()
                 case "select": js.append("} }"); closeBlock()
                 case "with": js.append("}"); closeBlock()
@@ -285,8 +309,12 @@ public enum VBA {
                 return
             }
             if starts("exit") {
-                switch after("exit").lowercased() { case "sub": js.append("return;"); case "function": js.append("return _r;"); default: js.append("break;") }
+                switch after("exit").lowercased() { case "sub": js.append("return;"); case "function", "property": js.append(currentFn != nil ? "return _r;" : "return;"); default: js.append("break;") }
                 return
+            }
+            if let am = try? NSRegularExpression(pattern: "^([A-Za-z_][\\w\\.]*)!([A-Za-z_]\\w*)\\s*=\\s*(.+)$").firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let o = Range(am.range(at: 1), in: line), let f = Range(am.range(at: 2), in: line), let v = Range(am.range(at: 3), in: line) {      // rs!Field = value
+                emit("\(ex(String(line[o]))).SetF(\"\(line[f])\", \(ex(String(line[v]))));"); return
             }
             if starts("goto") {
                 let lab = after("goto").trimmingCharacters(in: .whitespaces).lowercased()
@@ -315,7 +343,9 @@ public enum VBA {
                         if ["integer", "long", "single", "double", "currency", "byte", "longlong", "decimal"].contains(where: { ty.hasPrefix($0) }) { initial = "0"; elem = "0" }
                         else if ty.hasPrefix("string") { initial = "\"\""; elem = "\"\"" } else if ty.hasPrefix("boolean") { initial = "false"; elem = "false" }
                         if userTypes.contains(ty) && !isArr { initial = "{}" }
-                        if ty.hasPrefix("new collection") { initial = "new Collection()" } else if ty.hasPrefix("new dictionary") || ty.hasPrefix("new scripting.dictionary") { initial = "new Dictionary_()" }
+                        if ty.hasPrefix("new "), let cn = userClasses[String(ty.dropFirst(4)).trimmingCharacters(in: .whitespaces)] { initial = "new \(cn)()" }
+                        else if ty.hasPrefix("new adodb.") { initial = "new ADODB_\(String(ty.dropFirst(10)).capitalized)()" }
+                        else if ty.hasPrefix("new collection") { initial = "new Collection()" } else if ty.hasPrefix("new dictionary") || ty.hasPrefix("new scripting.dictionary") { initial = "new Dictionary_()" }
                         q = String(q[..<sp.lowerBound])
                     }
                     var dims: [String] = []
@@ -331,13 +361,15 @@ public enum VBA {
                     }
                     return initial.isEmpty ? name : "\(name) = \(initial)"
                 }
+                if inClass, kw.lowercased() == "public" { for v in vars { classPublicVars.append(String(v.split(separator: " ").first ?? "").trimmingCharacters(in: .whitespaces)) } }
                 if isRedim { js.append(vars.map { $0.contains("=") ? $0 + ";" : $0 + " = [];" }.joined(separator: " ")) } else { js.append("var " + vars.joined(separator: ", ") + ";") }
                 return
             }
             if starts("const") { let b = after("const"); if let eq = b.firstIndex(of: "=") { var n = String(b[..<eq]).trimmingCharacters(in: .whitespaces); if let sp = n.range(of: " as ", options: .caseInsensitive) { n = String(n[..<sp.lowerBound]) }; js.append("var \(n) = \(ex(String(b[b.index(after: eq)...])));") }; return }
             if starts("set") || starts("let") {
                 var st = after(starts("set") ? "set" : "let")
-                st = st.replacingOccurrences(of: "(?i)\\bNew\\s+Collection\\b", with: "new Collection()", options: .regularExpression).replacingOccurrences(of: "(?i)\\bNew\\s+(Scripting\\.)?Dictionary\\b", with: "new Dictionary_()", options: .regularExpression)
+                st = st.replacingOccurrences(of: "(?i)\\bNew\\s+Collection\\b", with: "new Collection()", options: .regularExpression).replacingOccurrences(of: "(?i)\\bNew\\s+(Scripting\\.)?Dictionary\\b", with: "new Dictionary_()", options: .regularExpression).replacingOccurrences(of: "(?i)\\bNew\\s+ADODB\\.(Connection|Recordset|Command)\\b", with: "new ADODB_$1()", options: .regularExpression)
+                for (low, nm) in userClasses { st = st.replacingOccurrences(of: "(?i)\\bNew\\s+\(low)\\b", with: "new \(nm)()", options: .regularExpression) }
                 try statement(st); return }
             if false { try statement(after(starts("set") ? "set" : "let")); return }
             if starts("call") { try statement(after("call")); return }

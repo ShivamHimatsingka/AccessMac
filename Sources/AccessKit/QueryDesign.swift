@@ -255,12 +255,12 @@ public final class QueryRunner {
         return try execute(sql: sql, params: params)
     }
 
-    public func execute(sql: String, params: [DBValue] = [], alreadyTranslated: Bool = false) throws -> QueryResult {
+    public func execute(sql: String, params: [DBValue] = [], alreadyTranslated: Bool = false, recordHistory: Bool = true) throws -> QueryResult {
         var sql = sql, params = params
         if !alreadyTranslated, params.isEmpty, let r = try special(sql, [:]) { return r }
         if !alreadyTranslated, params.isEmpty { let t = AccessSQL.translate(sql, knownColumns: project.knownColumnNames()); if t.parameters.isEmpty { sql = t.sql } }   // raw SQL typed in SQL view / Database Tools
         let r = try project.db.query(sql, params)
-        _ = try? project.db.execute("INSERT INTO _mx_history(sql, at) VALUES(?,?)", [.text(sql), .real(Date().timeIntervalSince1970)])
+        if recordHistory { _ = try? project.db.execute("INSERT INTO _mx_history(sql, at) VALUES(?,?)", [.text(sql), .real(Date().timeIntervalSince1970)]) }
         return r
     }
     public func history(limit: Int = 100) throws -> [String] {

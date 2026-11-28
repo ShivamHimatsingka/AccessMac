@@ -1720,4 +1720,73 @@ final class AccessKitTests: XCTestCase {
         """)
         XCTAssertEqual(out.split(separator: "\n").map(String.init), ["3\t8", "end"])
     }
+
+    func testVBAClassesAndADO() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accvc-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Items", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        try p.db.execute("INSERT INTO Items(Name,Qty) VALUES ('bolt',5),('nut',7)")
+        let out = try vba("""
+        ' @permissions read, write
+        Class Counter
+            Private mCount As Long
+            Public Label As String
+            Private Sub Class_Initialize()
+                mCount = 10
+                Label = "ctr"
+            End Sub
+            Public Property Get Count() As Long
+                Count = mCount
+            End Property
+            Public Property Let Count(ByVal v As Long)
+                mCount = v
+            End Property
+            Public Sub Bump(Optional ByVal by As Long = 1)
+                mCount = mCount + by
+            End Sub
+            Public Function Describe() As String
+                Describe = Me.Label & "=" & mCount
+            End Function
+        End Class
+
+        Sub Main()
+            Dim c As New Counter
+            c.Bump
+            c.Bump 5
+            c.count = c.Count * 2
+            Debug.Print c.Count, c.Describe()
+            Dim d As Counter
+            Set d = New Counter
+            d.Label = "other"
+            Debug.Print d.Describe(), c.Describe()
+
+            Dim conn As ADODB.Connection
+            Set conn = CurrentProject.Connection
+            Dim rs As New ADODB.Recordset
+            rs.Open "Items", conn, adOpenStatic, adLockOptimistic
+            rs.AddNew
+            rs!Name = "washer"
+            rs!Qty = 9
+            rs.Update
+            rs.MoveFirst
+            rs.Edit
+            rs.Fields("Qty").Value = rs.Fields("Qty").Value + 100
+            rs.Update
+            Debug.Print rs.RecordCount
+            rs.Close
+            Dim r2 As Object
+            Set r2 = conn.Execute("SELECT Name, Qty FROM Items WHERE Qty > 50 OR Name Like 'w*' ORDER BY Qty")
+            Do While Not r2.EOF
+                Debug.Print r2!Name & ":" & r2!Qty
+                r2.MoveNext
+            Loop
+            Dim dr As DAO.Recordset
+            Set dr = CurrentDb.OpenRecordset("Items")
+            dr.FindFirst "Name = 'nut'"
+            dr.Delete
+            Debug.Print CurrentDb.OpenRecordset("SELECT COUNT(*) AS n FROM Items").Fields("n").Value
+        End Sub
+        """, project: p)
+        XCTAssertEqual(out.split(separator: "\n").map(String.init), ["32\tctr=32", "other=10\tctr=32", "3", "washer:9", "bolt:105", "2"])
+    }
+
 }

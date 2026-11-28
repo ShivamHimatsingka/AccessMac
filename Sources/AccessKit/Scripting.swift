@@ -61,7 +61,7 @@ public final class ScriptEngine {
             guard req.contains(.readData), ScriptEngine.isReadOnly(sql) || req.contains(.writeData) else { fail("Permission denied: db.query requires 'read' permission and a single SELECT statement."); return nil }
             do {
                 let ps = (params?.toArray() ?? []).map { toDB($0) }
-                let r = try p.db.query(sql, ps)
+                let r = try QueryRunner(project: p).execute(sql: sql, params: ps, recordHistory: false)
                 return r.rows.map { row -> [String: Any] in
                     var o: [String: Any] = [:]
                     for (i, c) in r.columns.enumerated() { switch row[i] { case .null: o[c] = NSNull(); case .int(let v): o[c] = v; case .real(let v): o[c] = v; case .text(let s): o[c] = s; case .blob(let d): o[c] = d.base64EncodedString() } }
@@ -71,7 +71,7 @@ public final class ScriptEngine {
         let exec: @convention(block) (String, JSValue?) -> Any? = { sql, params in
             guard req.contains(.writeData) else { fail("Permission denied: db.execute requires 'write' permission."); return nil }
             let l = sql.lowercased(); if l.contains("attach ") || l.contains("load_extension") { fail("Statement not allowed in scripts."); return nil }
-            do { return try p.db.query(sql, (params?.toArray() ?? []).map { toDB($0) }).rowsAffected } catch { fail((error as? DBError)?.message ?? "\(error)"); return nil }
+            do { return try QueryRunner(project: p).execute(sql: sql, params: (params?.toArray() ?? []).map { toDB($0) }, recordHistory: false).rowsAffected } catch { fail((error as? DBError)?.message ?? "\(error)"); return nil }
         }
         let tables: @convention(block) () -> [String] = { (try? p.tableNames()) ?? [] }
         db.setObject(query, forKeyedSubscript: "query" as NSString)
