@@ -100,6 +100,20 @@ extension AppState {
         case "new.reportwizard": sheet = .wizard("report")
         case "new.labels": sheet = .labels
         case "new.querywizard": sheet = .wizard("query")
+        case "new.dupquery":
+            guard let p = project else { break }
+            let tables = (try? p.tableNames()) ?? []
+            guard let t = pickTable(tables, "Find duplicates in which table?"), let d = try? p.loadTable(t) else { break }
+            guard let f = promptText("Find Duplicates", "Fields that may contain duplicate values (comma separated):\n\(d.fields.map(\.name).joined(separator: ", "))", initial: d.fields.dropFirst().first?.name ?? d.fields.first?.name ?? "") else { break }
+            let names = f.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { n in d.fields.contains { $0.name.caseInsensitiveCompare(n) == .orderedSame } }
+            guard !names.isEmpty else { info("None of those are fields of \(t)."); break }
+            saveWizardQuery(named: "Find duplicates for \(t)", sql: QueryWizards.duplicatesSQL(table: t, fields: names))
+        case "new.unmatchedquery":
+            guard let p = project else { break }
+            let tables = (try? p.tableNames()) ?? []
+            guard let a = pickTable(tables, "Which table has the records you want to see (no match in the other table)?"), let b = pickTable(tables.filter { $0 != a } + [a], "Compare against which table?"),
+                  let da = try? p.loadTable(a), let db = try? p.loadTable(b), let fa = pickTable(da.fields.map(\.name), "Field in \(a):"), let fb = pickTable(db.fields.map(\.name), "Matching field in \(b):") else { break }
+            saveWizardQuery(named: "\(a) Without Matching \(b)", sql: QueryWizards.unmatchedSQL(table: a, field: fa, other: b, otherField: fb))
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)
         case "new.vba":
@@ -233,6 +247,13 @@ extension AppState {
             let n = try LinkedTables.link(project: p, url: u, kind: k, source: source, table: final); navVersion += 1
             info("Linked \(final) to \(u.lastPathComponent) (\(n) rows). Linked tables are read-only; change the source file and refresh.", title: "Link")
         } catch { showError(error) }
+    }
+    /// Saves SQL produced by a query wizard as a new query (unique name) and opens it.
+    func saveWizardQuery(named base: String, sql: String) {
+        guard let p = project else { return }
+        let existing = Set(((try? p.objects(.query)) ?? []).map(\.name)); var n = base; var i = 2; while existing.contains(n) { n = "\(base) \(i)"; i += 1 }
+        var q = QueryDef(); q.rawSQL = sql
+        do { try p.saveObject(.query, name: n, definition: QueryDefBox(def: q).json()); navVersion += 1; openDoc(.query(n)) } catch { showError(error) }
     }
     func importFile(_ id: String) {
         let exts: [String: [String]] = ["import.csv": ["csv", "txt"], "import.tsv": ["tsv", "txt"], "import.xlsx": ["xlsx"], "import.json": ["json"]]

@@ -74,3 +74,17 @@ public enum LabelEngine {
     }
     #endif
 }
+
+/// Query-wizard SQL: Access's "Find Duplicates" and "Find Unmatched" query wizards.
+public enum QueryWizards {
+    /// All fields of `table`'s records whose value in `fields` appears more than once.
+    public static func duplicatesSQL(table: String, fields: [String]) -> String {
+        let t = quoteIdent(table); let f = fields.map(quoteIdent).joined(separator: ", ")
+        let join = fields.map { "d.\(quoteIdent($0)) IS \(t).\(quoteIdent($0))" }.joined(separator: " AND ")
+        return "SELECT \(t).*, d.\"NumberOfDups\" FROM \(t) INNER JOIN (SELECT \(f), COUNT(*) AS \"NumberOfDups\" FROM \(t) GROUP BY \(f) HAVING COUNT(*) > 1) AS d ON \(join) ORDER BY \(f)"
+    }
+    /// Records of `table` that have no matching record in `other` (compared on `field` = `otherField`).
+    public static func unmatchedSQL(table: String, field: String, other: String, otherField: String) -> String {
+        "SELECT \(quoteIdent(table)).* FROM \(quoteIdent(table)) LEFT JOIN \(quoteIdent(other)) ON \(quoteIdent(table)).\(quoteIdent(field)) = \(quoteIdent(other)).\(quoteIdent(otherField)) WHERE \(quoteIdent(other)).\(quoteIdent(otherField)) IS NULL"
+    }
+}

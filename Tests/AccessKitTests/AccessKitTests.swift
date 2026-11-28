@@ -1232,4 +1232,17 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try LabelEngine.renderPDF(project: p, table: "P", template: "[Name]", sheet: s, filter: "[Country] = 'UK'", to: url), 2)       // 32 UK records
         XCTAssertGreaterThan(try Data(contentsOf: url).count, 500)
     }
+
+    func testDuplicatesAndUnmatchedQueryWizards() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accqw-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Cust", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Email", type: .shortText), FieldDef(name: "City", type: .shortText)]))
+        try p.createTable(TableDef(name: "Orders", fields: [FieldDef(name: "OID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "CustID", type: .integer)]))
+        try p.db.execute("INSERT INTO Cust(Email, City) VALUES ('a@x','Oslo'),('b@x','Lima'),('a@x','Oslo'),('c@x','Rome'),('b@x','Paris')")
+        try p.db.execute("INSERT INTO Orders(CustID) VALUES (1),(1),(4)")
+        let r = QueryRunner(project: p)
+        let dups = try r.execute(sql: QueryWizards.duplicatesSQL(table: "Cust", fields: ["Email"]))
+        XCTAssertEqual(dups.rows.map { $0[0].description }, ["1", "3", "2", "5"]); XCTAssertEqual(dups.columns.last, "NumberOfDups"); XCTAssertEqual(dups.rows[0].last?.description, "2")
+        XCTAssertEqual(try r.execute(sql: QueryWizards.duplicatesSQL(table: "Cust", fields: ["Email", "City"])).rows.map { $0[0].description }, ["1", "3"])     // both fields must match
+        XCTAssertEqual(try r.execute(sql: QueryWizards.unmatchedSQL(table: "Cust", field: "ID", other: "Orders", otherField: "CustID")).rows.map { $0[0].description }, ["2", "3", "5"])
+    }
 }
