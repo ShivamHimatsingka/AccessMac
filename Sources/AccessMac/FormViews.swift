@@ -245,7 +245,7 @@ struct FormDocView: View {
             HStack(spacing: 4) { AccessIcon(name: "line.3.horizontal.decrease.circle", size: 14).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.accent)
                 Text(rt.filter.isEmpty ? "No Filter" : "Filtered").font(.system(size: 12)).foregroundColor(rt.filter.isEmpty ? Theme.textDisabled : Theme.text) }
                 .padding(.horizontal, 6).frame(height: 19).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.7), lineWidth: 1)).onTapGesture { if !rt.filter.isEmpty { rt.applyFilter("") } }
-            Button { app.confirm("Delete Record", "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?", ok: "Yes") { rt.deleteRecord() } } label: { AccessIcon(name: "xmark", size: 12).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain).help("Delete record")
+            Button { app.confirm(unless: AppOptions.confirmRecordDeletions, "Delete Record", "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?", ok: "Yes") { rt.deleteRecord() } } label: { AccessIcon(name: "xmark", size: 12).foregroundColor(Color(white: 0.3)).frame(width: 20, height: 18) }.buttonStyle(.plain).help("Delete record")
             Spacer()
         }.padding(.horizontal, 8).frame(height: 26).background(Theme.recordBar)
     }

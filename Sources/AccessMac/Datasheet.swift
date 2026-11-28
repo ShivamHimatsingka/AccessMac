@@ -12,10 +12,10 @@ final class DatasheetVM: ObservableObject {
     @Published var selCol = 0
     @Published var filterText = ""
     @Published var totalsOn = false
-    @Published var fontSize: CGFloat = 12
+    @Published var fontSize: CGFloat = CGFloat(AppOptions.defaultFontSize)
     @Published var bold = false
-    @Published var altRows = true
-    @Published var gridlines = true
+    @Published var altRows = AppOptions.defaultStripes
+    @Published var gridlines = AppOptions.defaultGridlines
     @Published var altColor = "#F4F4F4"
     @Published var rowHeight: CGFloat? = nil
     @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
@@ -45,7 +45,7 @@ final class DatasheetVM: ObservableObject {
                 }
             }
             l.frozen = self.frozen; l.rowHeight = self.rowHeight.map { Double($0) }
-            l.altRows = self.altRows; l.gridlines = self.gridlines; l.bold = self.bold; l.altColor = self.altColor; l.fontSize = self.fontSize == 12 ? nil : Double(self.fontSize)
+            l.altRows = self.altRows; l.gridlines = self.gridlines; l.bold = self.bold; l.altColor = self.altColor; l.fontSize = Double(self.fontSize) == AppOptions.defaultFontSize ? nil : Double(self.fontSize)
             if let s = self.model.td.sorts.first { l.sortField = s.field; l.sortAscending = s.ascending }
             if l != self.savedLayout { self.savedLayout = l; self.project.setDatasheetLayout(self.table, l) }
         }
@@ -265,7 +265,7 @@ struct DatasheetBody: View {
     }
     func confirmDelete(_ rows: [Int]) {
         guard !rows.isEmpty else { return }
-        app.confirm("Microsoft Access Alternative", "You are about to delete \(rows.count) record(s).\n\nIf you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?") {
+        app.confirm(unless: AppOptions.confirmRecordDeletions, "Microsoft Access Alternative", "You are about to delete \(rows.count) record(s).\n\nIf you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?") {
             do { try vm.model.deleteRows(rows); vm.tick += 1 } catch { app.showError(error) }
         }
     }

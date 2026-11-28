@@ -71,6 +71,8 @@ final class AppState: ObservableObject, MacroHost {
 
     func showError(_ e: Error, title: String = "Microsoft Access Alternative") { alert = AlertInfo(title: title, message: (e as? DBError)?.message ?? e.localizedDescription) }
     func info(_ m: String, title: String = "Message") { alert = AlertInfo(title: title, message: m) }
+    /// Like `confirm`, but runs `action` straight away when the Options setting for this kind of confirmation is off.
+    func confirm(unless setting: Bool, _ title: String, _ message: String, ok: String = "Yes", action: @escaping () -> Void) { if setting { confirm(title, message, ok: ok, action: action) } else { action() } }
     func confirm(_ title: String, _ message: String, ok: String = "Yes", action: @escaping () -> Void) { alert = AlertInfo(title: title, message: message, primary: ok, action: action, cancel: true) }
 
     // MARK: document lifecycle — the .accdb/.mdb file is the database
@@ -81,14 +83,14 @@ final class AppState: ObservableObject, MacroHost {
     private var saving = false
 
     func newDatabase() {
-        let p = NSSavePanel(); p.title = "New Database"; p.nameFieldStringValue = "Database1.accdb"; p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.prompt = "Create"
+        let p = NSSavePanel(); p.title = "New Database"; p.nameFieldStringValue = "Database1.\(AppOptions.defaultFormat)"; p.directoryURL = AppOptions.defaultFolder; p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.prompt = "Create"
         guard p.runModal() == .OK, var url = p.url else { return }
         if !AccessDocument.isAccessFile(url) { url.appendPathExtension("accdb") }
         guard closeCurrent() else { return }
         do { try? FileManager.default.removeItem(at: url); attach(try AccessDocument.create(at: url)); createObject(.table) } catch { showError(error, title: "Cannot create database") }   // like Access: a new blank database opens with Table1 in Datasheet view
     }
     func openDatabase() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database"; p.allowsMultipleSelection = false
+        let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database"; p.allowsMultipleSelection = false; p.directoryURL = AppOptions.defaultFolder
         if p.runModal() == .OK, let url = p.url { open(url: url) }
     }
     func open(url: URL) {
@@ -128,7 +130,7 @@ final class AppState: ObservableObject, MacroHost {
         if !unlockIfNeeded(doc.project, name: doc.url.lastPathComponent) { try? doc.close(); statusText = "The database was not opened."; return }
         tabs = []; activeTab = nil; controllers = [:]
         document = doc; project = doc.project; showBackstage = false; statusText = "Opened \(doc.url.lastPathComponent)"
-        recent.removeAll { $0 == doc.url }; recent.insert(doc.url, at: 0); recent = Array(recent.prefix(10)); saveRecent(); navVersion += 1
+        addRecent(doc.url); navVersion += 1
         NSApp.mainWindow?.title = doc.url.lastPathComponent
         autosaveTimer?.invalidate()
         autosaveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.autosaveTick() }
@@ -194,11 +196,17 @@ final class AppState: ObservableObject, MacroHost {
         guard let doc = document else { return }
         let p = NSSavePanel(); p.nameFieldStringValue = doc.url.lastPathComponent; p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Save Database As"
         guard p.runModal() == .OK, let u = p.url else { return }
-        do { try doc.saveAs(u); recent.insert(u, at: 0); saveRecent(); statusText = "Saved as \(u.lastPathComponent)"; NSApp.mainWindow?.title = u.lastPathComponent; navVersion += 1 } catch { showError(error) }
+        do { try doc.saveAs(u); addRecent(u); statusText = "Saved as \(u.lastPathComponent)"; NSApp.mainWindow?.title = u.lastPathComponent; navVersion += 1 } catch { showError(error) }
     }
 
     private var recentKey: String { "recentDatabases" }
-    func loadRecent() { recent = (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).map { URL(fileURLWithPath: $0) }.filter { AccessDocument.isAccessFile($0) && FileManager.default.fileExists(atPath: $0.path) } }
+    func loadRecent() { var seen = Set<String>(); recent = (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }.filter { seen.insert($0.path).inserted }.filter { AccessDocument.isAccessFile($0) && FileManager.default.fileExists(atPath: $0.path) } }
+    /// Most-recent-first list without duplicates (the same file reached through /tmp and /private/tmp counts once).
+    func addRecent(_ u: URL) {
+        let key = u.resolvingSymlinksInPath().path
+        recent.removeAll { $0.resolvingSymlinksInPath().path == key }
+        recent.insert(u.resolvingSymlinksInPath(), at: 0); recent = Array(recent.prefix(10)); saveRecent()
+    }
     func saveRecent() { UserDefaults.standard.set(recent.map(\.path), forKey: recentKey) }
 
     // MARK: tabs
@@ -319,7 +327,7 @@ final class AppState: ObservableObject, MacroHost {
         do { try p.renameObject(kind, old, new); closeTabs { k in k == .datasheet(old) || k == .tableDesign(old) || k == .query(old) || k == .form(old) || k == .formDesign(old) || k == .report(old) || k == .macro(old) || k == .module(old) }; navVersion += 1 } catch { showError(error) }
     }
     func delete(_ kind: ObjectKind, _ name: String) {
-        confirm("Delete", "Do you want to permanently delete the \(kind.singular.lowercased()) '\(name)'?\n\nYou can't undo this action.", ok: "Delete") { [self] in
+        confirm(unless: AppOptions.confirmDocumentDeletions, "Delete", "Do you want to permanently delete the \(kind.singular.lowercased()) '\(name)'?\n\nYou can't undo this action.", ok: "Delete") { [self] in
             guard let p = project else { return }
             do { try p.deleteObject(kind, name); closeTabs { k in k == .datasheet(name) || k == .tableDesign(name) || k == .query(name) || k == .form(name) || k == .formDesign(name) || k == .report(name) || k == .macro(name) || k == .module(name) }; navVersion += 1 } catch { showError(error) }
         }
@@ -374,6 +382,8 @@ final class AppState: ObservableObject, MacroHost {
         guard let p = project else { throw DBError("No database open.") }
         let eng = ScriptEngine(project: p, host: self)
         eng.consent = { n, perms in
+            if AppOptions.scriptSecurity == "enable" { return true }
+            if AppOptions.scriptSecurity == "disable" { DispatchQueue.main.async { self.info("Scripts and VBA are disabled in File ▸ Options ▸ Trust Center.", title: "Script blocked") }; return false }
             let a = AccessAlert(); a.messageText = "Allow script “\(n)” to run?"
             a.informativeText = perms.isEmpty ? "This script requests no permissions. It can only compute values and print to the log." : "This script is requesting permission to:\n\n• " + perms.names.joined(separator: "\n• ") + "\n\nScripts run in a sandbox without file-system or network access."
             a.addButton(withTitle: "Allow Once"); a.addButton(withTitle: "Cancel"); a.alertStyle = .warning

@@ -289,7 +289,7 @@ struct QueryDocView: View {
         }
         if isAction && !forceSelect {
             let kind = def.rawSQL == nil ? def.type.rawValue.lowercased() : "action"
-            app.confirm("Microsoft Access Alternative", "You are about to run a \(kind) query that will modify data in your table(s).\n\nOnce you click Yes, you can't use the Undo command to reverse the changes. Are you sure you want to run this \(kind) query?") { exec() }
+            app.confirm(unless: AppOptions.confirmActionQueries, "Microsoft Access Alternative", "You are about to run a \(kind) query that will modify data in your table(s).\n\nOnce you click Yes, you can't use the Undo command to reverse the changes. Are you sure you want to run this \(kind) query?") { exec() }
         } else { exec() }
     }
 }

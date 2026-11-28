@@ -236,16 +236,71 @@ struct ExportDialog: View {
     }
 }
 
+/// Application-wide preferences (File ▸ Options), stored in the user defaults. `AppOptions` is what the rest of the app reads.
+enum AppOptions {
+    static var d: UserDefaults { .standard }
+    static func bool(_ k: String, _ def: Bool) -> Bool { d.object(forKey: k) == nil ? def : d.bool(forKey: k) }
+    static var confirmRecordDeletions: Bool { bool("confirmRecordDeletions", true) }
+    static var confirmDocumentDeletions: Bool { bool("confirmDocumentDeletions", true) }
+    static var confirmActionQueries: Bool { bool("confirmActionQueries", true) }
+    static var defaultGridlines: Bool { bool("dsGridlines", true) }
+    static var defaultStripes: Bool { bool("dsStripes", true) }
+    static var defaultFontSize: Double { d.object(forKey: "dsFontSize") == nil ? 12 : d.double(forKey: "dsFontSize") }
+    static var defaultFormat: String { d.string(forKey: "defaultFormat") ?? "accdb" }
+    static var defaultFolder: URL? { (d.string(forKey: "defaultFolder")).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } }
+    /// "prompt" (ask every run), "disable" (never run scripts / VBA) or "enable" (run without asking).
+    static var scriptSecurity: String { d.string(forKey: "scriptSecurity") ?? "prompt" }
+}
+
 struct PrefsSheet: View {
     @AppStorage("autoSaveDesign") var autoSave = false
-    @AppStorage("confirmDeletes") var confirmDeletes = true
+    @AppStorage("confirmRecordDeletions") var confirmRecords = true
+    @AppStorage("confirmDocumentDeletions") var confirmDocs = true
+    @AppStorage("confirmActionQueries") var confirmQueries = true
+    @AppStorage("dsGridlines") var gridlines = true
+    @AppStorage("dsStripes") var stripes = true
+    @AppStorage("dsFontSize") var fontSize = 12.0
+    @AppStorage("defaultFormat") var format = "accdb"
+    @AppStorage("defaultFolder") var folder = ""
+    @AppStorage("scriptSecurity") var security = "prompt"
+    @State private var tab = 0
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { Text("Application Settings").font(.headline)
-            Toggle("Confirm before deleting records and objects", isOn: $confirmDeletes)
-            Text("Datasheet edits are committed immediately. Design changes (tables, forms, queries, reports, macros) are saved with ⌘S. The app follows the macOS light/dark appearance.").font(.caption).foregroundColor(.secondary)
-            Text("Version 0.1 (development) — see docs/STATUS.md for what is and isn't implemented.").font(.caption)
-            Spacer().frame(height: 30)
-        }.padding(16).frame(width: 460, height: 220)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Access Options").font(.headline)
+            Picker("", selection: $tab) { Text("General").tag(0); Text("Datasheet").tag(1); Text("Client Settings").tag(2); Text("Trust Center").tag(3) }.pickerStyle(.segmented).labelsHidden()
+            Group {
+                switch tab {
+                case 0:
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Creating databases").font(.system(size: 12, weight: .semibold))
+                        Picker("Default file format:", selection: $format) { Text("Access 2007–2016 (.accdb)").tag("accdb"); Text("Access 2000 (.mdb)").tag("mdb") }.frame(width: 380)
+                        HStack { Text("Default database folder:"); TextField("~/Documents", text: $folder).frame(width: 240) }
+                        Toggle("Save object designs automatically when closing", isOn: $autoSave)
+                    }
+                case 1:
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Default datasheet appearance (used for tables without their own layout)").font(.system(size: 12, weight: .semibold))
+                        Toggle("Show gridlines", isOn: $gridlines); Toggle("Alternate row color", isOn: $stripes)
+                        HStack { Text("Font size:"); Picker("", selection: $fontSize) { ForEach([9.0, 10, 11, 12, 14, 16, 18], id: \.self) { Text("\(Int($0))").tag($0) } }.labelsHidden().frame(width: 80) }
+                    }
+                case 2:
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Confirm").font(.system(size: 12, weight: .semibold))
+                        Toggle("Record changes: deleting records", isOn: $confirmRecords)
+                        Toggle("Document deletions: deleting tables, queries, forms…", isOn: $confirmDocs)
+                        Toggle("Action queries: update, delete, append and make-table", isOn: $confirmQueries)
+                    }
+                default:
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Macro and script security").font(.system(size: 12, weight: .semibold))
+                        Picker("", selection: $security) { Text("Disable all scripts and VBA").tag("disable"); Text("Ask me each time (recommended)").tag("prompt"); Text("Enable all scripts without asking").tag("enable") }.pickerStyle(.radioGroup).labelsHidden()
+                        Text("Scripts run in a sandbox with only the permissions they declare. Enabling all skips the prompt for databases you trust completely.").font(.system(size: 11)).foregroundColor(.secondary)
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Spacer()
+            Text("Version 0.1 (development) — see docs/STATUS.md for what is and isn't implemented.").font(.caption).foregroundColor(.secondary)
+        }.padding(16).frame(width: 520, height: 330)
     }
 }
 
