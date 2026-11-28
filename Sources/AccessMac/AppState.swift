@@ -147,8 +147,12 @@ final class AppState: ObservableObject, MacroHost {
     }
 
     /// Writes pending changes to the Access file off the main thread.
+    private var lastAutosave = Date.distantPast
     private func autosaveTick() {
         guard let doc = document, doc.isDirty, !saving else { return }
+        let every = AppOptions.autosaveSeconds                       // File ▸ Options ▸ General; 0 = only on ⌘S / close
+        guard every >= 0, Date().timeIntervalSince(lastAutosave) >= Double(every) else { return }
+        lastAutosave = Date()
         saving = true; statusText = "Saving…"
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let r = Result { try doc.save() }

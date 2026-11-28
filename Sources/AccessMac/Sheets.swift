@@ -248,6 +248,8 @@ enum AppOptions {
     static var defaultFontSize: Double { d.object(forKey: "dsFontSize") == nil ? 12 : d.double(forKey: "dsFontSize") }
     static var defaultFormat: String { d.string(forKey: "defaultFormat") ?? "accdb" }
     static var defaultFolder: URL? { (d.string(forKey: "defaultFolder")).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } }
+    /// Seconds between automatic saves of a changed database; -1 = never (only ⌘S / closing).
+    static var autosaveSeconds: Int { d.object(forKey: "autosaveSeconds") == nil ? 2 : d.integer(forKey: "autosaveSeconds") }
     /// "prompt" (ask every run), "disable" (never run scripts / VBA) or "enable" (run without asking).
     static var scriptSecurity: String { d.string(forKey: "scriptSecurity") ?? "prompt" }
 }
@@ -263,6 +265,7 @@ struct PrefsSheet: View {
     @AppStorage("defaultFormat") var format = "accdb"
     @AppStorage("defaultFolder") var folder = ""
     @AppStorage("scriptSecurity") var security = "prompt"
+    @AppStorage("autosaveSeconds") var autosave2 = 2
     @State private var tab = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -276,6 +279,7 @@ struct PrefsSheet: View {
                         Picker("Default file format:", selection: $format) { Text("Access 2007–2016 (.accdb)").tag("accdb"); Text("Access 2000 (.mdb)").tag("mdb") }.frame(width: 380)
                         HStack { Text("Default database folder:"); TextField("~/Documents", text: $folder).frame(width: 240) }
                         Toggle("Save object designs automatically when closing", isOn: $autoSave)
+                        Picker("Save data changes to the file:", selection: $autosave2) { Text("Right away").tag(2); Text("Every 30 seconds").tag(30); Text("Every 5 minutes").tag(300); Text("Only when I save (⌘S) or close").tag(-1) }.frame(width: 420)
                     }
                 case 1:
                     VStack(alignment: .leading, spacing: 8) {
