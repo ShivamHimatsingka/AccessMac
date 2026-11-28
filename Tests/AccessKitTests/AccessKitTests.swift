@@ -1853,4 +1853,23 @@ final class AccessKitTests: XCTestCase {
         """, host: h)
         XCTAssertEqual(out, "6\n15"); XCTAssertEqual(h.sets, ["Orders.Qty=15", "Orders.Note=hi"])
     }
+
+    func testVBAGoSubReturnAndDeclareIgnored() throws {
+        let out = try vba("""
+        ' @permissions read
+        Private Declare Function GetTickCount Lib "kernel32" () As Long
+        Sub Main()
+            Dim n As Long
+            n = 1
+            GoSub Bump
+            GoSub Bump
+            Debug.Print n
+            Exit Sub
+        Bump:
+            n = n * 10
+            Return
+        End Sub
+        """)
+        XCTAssertEqual(out, "100")
+    }
 }

@@ -137,6 +137,7 @@ public enum VBA {
             }
         }
         var curRefs: [String] = []
+        var gosubCounter = 0
         // GoTo / labels: per procedure (in source order) the top-level labels, numbered for a switch-based state machine
         var gotoMaps: [[String: Int]] = []; var procCounter = 0; var curLabels: [String: Int] = [:]
         do {
@@ -146,7 +147,7 @@ public enum VBA {
                 if t.range(of: "^(public |private |friend |static )*(sub|function|property (get|let|set)) ", options: .regularExpression) != nil { inProc = true; labels = []; hasGoto = false; continue }
                 if t.hasPrefix("end sub") || t.hasPrefix("end function") || t.hasPrefix("end property") { if inProc { gotoMaps.append(hasGoto ? Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset + 1) }) : [:]) }; inProc = false; continue }
                 if t.range(of: "^[a-z_]\\w*:$", options: .regularExpression) != nil { labels.append(String(t.dropLast())) }
-                if t.contains("goto ") && !t.contains("on error goto") { hasGoto = true }
+                if (t.contains("goto ") && !t.contains("on error goto")) || t.hasPrefix("gosub ") { hasGoto = true }
             }
         }
         var errLabel: String? = nil; var errOpen = false; var errInHandler = false
@@ -291,7 +292,7 @@ public enum VBA {
                 let sig = String(rest.dropFirst(propKind != nil ? 13 : (isFn ? 9 : 4))); guard let open = sig.firstIndex(of: "(") else {
                     let name = sig.trimmingCharacters(in: .whitespaces); if !inClass, entry == nil || name.lowercased() == "main" { entry = name }
                     curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
-                    js.append("\(fnHead(name, propKind))() {" + (isFn ? " var _r;" : "") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
+                    js.append("\(fnHead(name, propKind))() {" + (isFn ? " var _r;" : "") + (curLabels.isEmpty ? "" : " var _pc = 0, _gs = []; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
                 let name = sig[..<open].trimmingCharacters(in: .whitespaces)
                 let close = sig.lastIndex(of: ")") ?? sig.endIndex
                 let params = splitTop(String(sig[sig.index(after: open)..<close]), ",").map { p -> String in
@@ -305,7 +306,7 @@ public enum VBA {
                 if !isFn, !inClass, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
                 curRefs = refProcs[name.lowercased()].map { idx in idx.compactMap { params.indices.contains($0) ? params[$0].components(separatedBy: " = ")[0] : nil } } ?? []
                 curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
-                js.append("\(fnHead(name, propKind))(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
+                js.append("\(fnHead(name, propKind))(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {") + (curLabels.isEmpty ? "" : " var _pc = 0, _gs = []; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
                 resumeNext = false; return
             }
             if starts("end") {
@@ -337,6 +338,15 @@ public enum VBA {
                let o = Range(am.range(at: 1), in: line), let f = Range(am.range(at: 2), in: line), let v = Range(am.range(at: 3), in: line) {      // rs!Field = value
                 emit("\(ex(String(line[o]))).SetF(\"\(line[f])\", \(ex(String(line[v]))));"); return
             }
+            if starts("gosub") {
+                let lab = after("gosub").trimmingCharacters(in: .whitespaces).lowercased()
+                guard let idx = curLabels[lab] else { throw DBError("VBA: label '\(lab)' not found in this procedure.") }
+                guard blocks.count == 1, !errOpen else { throw DBError("VBA: GoSub must be a top-level statement of the procedure (not inside If/For/Do).") }
+                gosubCounter += 1; let cont = 1000 + gosubCounter
+                js.append("_gs.push(\(cont)); _pc = \(idx); continue _L; case \(cont):"); return
+            }
+            if starts("return") && curLabels.count > 0 { emit("{ _pc = _gs.pop(); continue _L; }"); return }
+            if starts("declare") || starts("public declare") || starts("private declare") { return }      // API declares: ignored
             if starts("goto") {
                 let lab = after("goto").trimmingCharacters(in: .whitespaces).lowercased()
                 guard let idx = curLabels[lab] else { throw DBError("VBA: label '\(lab)' not found in this procedure.") }
