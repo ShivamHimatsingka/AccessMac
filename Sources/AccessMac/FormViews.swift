@@ -37,7 +37,12 @@ struct ControlView: View {
     }
     func ov(_ k: String) -> String? { rt.overrides[c.name]?[k] }
     func flag(_ k: String, _ dflt: Bool) -> Bool { ov(k).map { ["yes", "true", "1", "-1", "on"].contains($0.lowercased()) } ?? dflt }
-    var isVisible: Bool { flag("visible", c.visible) }
+    /// A control on a tab page shows only while its page is the selected one (observed here so switching pages refreshes at once).
+    var onCurrentPage: Bool {
+        guard !c.page.isEmpty, let tab = rt.def.controls.first(where: { $0.type == .tab }) else { return true }
+        let pages = tab.options.split(separator: ";").map(String.init); return c.page == (rt.tabPage[tab.id] ?? pages.first ?? "")
+    }
+    var isVisible: Bool { onCurrentPage && flag("visible", c.visible) }
     var isEnabled: Bool { flag("enabled", c.enabled) }
     var fore: Color { Color(hexString: ov("forecolor") ?? activeRule?.foreColor ?? c.foreColor) }
     var font: Font {
@@ -91,7 +96,7 @@ struct ControlView: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { if live, c.events["OnDblClick"] != nil { rt.runControlEvent(c, "OnDblClick") } })
         .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: ov("backcolor") ?? (activeRule.flatMap { $0.backColor.isEmpty ? nil : $0.backColor }) ?? c.backColor))
         .overlay(c.type == .label || c.type == .button || c.type == .navigation ? nil : Rectangle().stroke(Color(hexString: c.borderColor), lineWidth: 1))
-        .clipped().opacity(isVisible || !live ? 1 : 0).allowsHitTesting(live && isVisible).disabled(live && !isEnabled)
+        .clipped().opacity(isVisible || (!live && onCurrentPage) ? 1 : 0).allowsHitTesting(live && isVisible).disabled(live && !isEnabled)
     }
     func pickImage() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK, let u = p.url, let d = try? Data(contentsOf: u) { rt.setBlob(c.field, d) }
@@ -213,7 +218,7 @@ struct FormDocView: View {
             Color(hexString: d.backColor)
             if d.showHeader && ProcessInfo.processInfo.environment["NOHDR"] == nil { headerBand(d, width: CGFloat(d.width) + gutter) }
             if d.recordSelectors && ProcessInfo.processInfo.environment["NOSEL"] == nil { AccessIcon(name: "arrowtriangle.right.fill", size: 10, color: .black).offset(x: 9, y: hh + 16) }
-            ForEach(visibleControls(rt)) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x + gutter, y: c.y + hh) }
+            ForEach(rt.def.controls) { c in ControlView(c: c, rt: rt, live: live, showData: showData, master: rt).offset(x: c.x + gutter, y: c.y + hh) }
         }.frame(width: CGFloat(d.width) + gutter, height: CGFloat(d.height) + hh, alignment: .topLeading).clipped().overlay(Rectangle().stroke(Color(white: 0.85), lineWidth: 1))
     }
     func visibleControls(_ rt: FormRuntime) -> [ControlDef] {

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 func promptText(_ title: String, _ message: String = "", initial: String = "") -> String? {
     let a = AccessAlert(); a.messageText = title; a.informativeText = message
-    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); f.stringValue = initial; a.accessoryView = f
+    let f = NSTextField(frame: NSRect(x: 0, y: 0, width: max(260, min(520, 140 + initial.count * 6)), height: 24)); f.stringValue = initial; a.accessoryView = f
     a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel");
     return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
 }
