@@ -240,7 +240,8 @@ struct ReportDocView: View {
                     HStack(spacing: 4) { AccessPicker(selection: $c.align, options: [("Left", "left"), ("Center", "center"), ("Right", "right")], width: 80)
                         AccessPicker(selection: $c.aggregate, options: [("No total", "")] + ["sum", "avg", "count", "min", "max"].map { ($0, $0) })
                         AccessPicker(selection: $c.runningSum, options: [("No running sum", ""), ("Running sum over group", "group"), ("Running sum over all", "all")])
-                        AccessPicker(selection: $c.format, options: [("General", ""), ("Currency", "currency")], width: 90) }
+                        AccessPicker(selection: $c.format, options: [("General", ""), ("Currency", "currency")], width: 90)
+                        Toggle("Hide dup.", isOn: $c.hideDuplicates).toggleStyle(.checkbox).font(.system(size: 11)) }
                 }.padding(5).background(Color.white).overlay(Rectangle().stroke(Theme.ribbonBorder))
             }
             Button { addColumn() } label: { Label("Add Column", systemImage: "plus") }

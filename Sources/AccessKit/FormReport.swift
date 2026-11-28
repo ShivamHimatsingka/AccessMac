@@ -145,12 +145,14 @@ public struct ReportColumn: Codable, Equatable, Identifiable {
     public var id = UUID(); public var field: String; public var header: String; public var width: Double = 100
     public var align = "left"; public var aggregate = ""   // "", sum, avg, count, min, max
     public var format = ""                                   // "currency", "number", ""
+    public var hideDuplicates = false                       // Hide Duplicates: a value equal to the one above is not repeated
     public var runningSum = ""                               // "", "group" (restarts in each group) or "all": detail rows show the cumulative total
-    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format, runningSum }
+    enum CodingKeys: String, CodingKey { case id, field, header, width, align, aggregate, format, runningSum, hideDuplicates }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(); field = try c.decodeIfPresent(String.self, forKey: .field) ?? ""
         header = try c.decodeIfPresent(String.self, forKey: .header) ?? field; width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 100
+        hideDuplicates = try c.decodeIfPresent(Bool.self, forKey: .hideDuplicates) ?? false
         align = try c.decodeIfPresent(String.self, forKey: .align) ?? "left"; aggregate = try c.decodeIfPresent(String.self, forKey: .aggregate) ?? ""; runningSum = try c.decodeIfPresent(String.self, forKey: .runningSum) ?? ""; format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
     }
     public init(field: String, header: String? = nil, width: Double = 100, align: String = "left", aggregate: String = "", format: String = "") {
@@ -301,7 +303,9 @@ public enum ReportEngine {
             lines.append(Line(kind: .groupFooter, cells: f, colors: [], level: level))
         }
         var runAll: [Int: Double] = [:], runGroup: [Int: Double] = [:]
+        var lastShown: [Int: String] = [:]
         func details(_ rows: [[DBValue]], level: Int) {
+            lastShown = [:]
             for row in (report.hideDetails ? [] : rows) {
                 var colors: [String?] = []
                 let cells = report.columns.enumerated().map { (ci, c) -> String in
@@ -312,7 +316,9 @@ public enum ReportEngine {
                         if c.runningSum == "all" { runAll[ci, default: 0] += d; return fmt(shown(runAll[ci]!), c) }
                         runGroup[ci, default: 0] += d; return fmt(shown(runGroup[ci]!), c)
                     }
-                    return fmt(v, c) }
+                    let shown = fmt(v, c)
+                    if c.hideDuplicates { if lastShown[ci] == shown { return "" }; lastShown[ci] = shown }
+                    return shown }
                 lines.append(Line(kind: .detail, cells: cells, colors: colors, level: level))
             }
         }

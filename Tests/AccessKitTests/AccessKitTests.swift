@@ -2048,4 +2048,15 @@ final class AccessKitTests: XCTestCase {
         XCTAssertTrue(try hit("A12", "A##")); XCTAssertFalse(try hit("A1x", "A##")); XCTAssertTrue(try hit("cat", "c?t")); XCTAssertTrue(try hit("a*b", "a[*]b"))
         XCTAssertFalse(try hit("Cab", "[!a-c]*"))
     }
+
+    func testReportHideDuplicates() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrh2-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "I", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Cat", type: .shortText), FieldDef(name: "N", type: .shortText)]))
+        try p.db.execute("INSERT INTO I(Cat,N) VALUES ('a','1'),('a','2'),('b','3'),('b','3'),('a','4')")
+        var r = ReportDef.generate(for: try p.loadTable("I")); r.sortBy = "ID"
+        let ci = try XCTUnwrap(r.columns.firstIndex { $0.field == "Cat" }); r.columns[ci].hideDuplicates = true
+        let cats = try ReportEngine.layout(project: p, report: r).filter { $0.kind == .detail }.map { $0.cells[ci] }
+        XCTAssertEqual(cats, ["a", "", "b", "", "a"])
+        XCTAssertTrue(ReportDef.from(json: r.json()).columns[ci].hideDuplicates)
+    }
 }
