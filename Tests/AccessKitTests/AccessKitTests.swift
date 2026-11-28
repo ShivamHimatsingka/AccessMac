@@ -1896,4 +1896,19 @@ final class AccessKitTests: XCTestCase {
         let m = MacroDef.from(json: try XCTUnwrap(try p.object(.macro, "Switchboard: Sales Report")).definition); XCTAssertEqual(m.steps.first?.action, .openReport)
         XCTAssertThrowsError(try Switchboard.create(p, name: "S2", items: [Switchboard.Item(kind: .form, name: "Nope")]))
     }
+
+    func testSavedExportAndImportSpecs() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accss-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText)]))
+        try p.db.execute("INSERT INTO T(N) VALUES ('a'),('b')")
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("spec-\(UUID().uuidString).csv").path
+        try SavedSpecs.save(p, export: true, name: "Nightly", format: "csv", table: "T", path: f)
+        XCTAssertEqual(SavedSpecs.list(p, export: true), ["Nightly"]); XCTAssertEqual(SavedSpecs.list(p, export: false), [])
+        try SavedSpecs.run(p, export: true, name: "Nightly")
+        XCTAssertTrue(try String(contentsOfFile: f, encoding: .utf8).contains("a"))
+        try p.db.execute("DELETE FROM T")
+        try SavedSpecs.save(p, export: false, name: "Reload", format: "csv", table: "T", path: f); try SavedSpecs.run(p, export: false, name: "Reload")
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM T").description, "2")
+        XCTAssertThrowsError(try SavedSpecs.save(p, export: true, name: "", format: "csv", table: "T", path: f))
+    }
 }

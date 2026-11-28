@@ -38,3 +38,21 @@ public enum Switchboard {
         return f
     }
 }
+
+/// Saved Imports / Saved Exports: a named, re-runnable import or export, stored as a macro ("Export: Name" / "Import: Name").
+public enum SavedSpecs {
+    public static let exportPrefix = "Export: ", importPrefix = "Import: "
+    public static func save(_ p: Project, export: Bool, name: String, format: String, table: String, path: String) throws {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !table.isEmpty, !path.isEmpty else { throw DBError("A saved specification needs a name, a table and a file path.") }
+        guard try p.tableNames().contains(table) else { throw DBError("Table '\(table)' was not found.") }
+        let step = MacroStep(export ? .exportData : .importData, ["table": table, "path": path, "format": format])
+        try p.saveObject(.macro, name: (export ? exportPrefix : importPrefix) + name, definition: MacroDef(steps: [step]).json())
+    }
+    public static func list(_ p: Project, export: Bool) -> [String] {
+        ((try? p.objects(.macro)) ?? []).map(\.name).filter { $0.hasPrefix(export ? exportPrefix : importPrefix) }.map { String($0.dropFirst((export ? exportPrefix : importPrefix).count)) }
+    }
+    public static func run(_ p: Project, export: Bool, name: String) throws {
+        guard let o = try p.object(.macro, (export ? exportPrefix : importPrefix) + name) else { throw DBError("Saved specification '\(name)' was not found.") }
+        try MacroEngine(project: p).run(MacroDef.from(json: o.definition))
+    }
+}

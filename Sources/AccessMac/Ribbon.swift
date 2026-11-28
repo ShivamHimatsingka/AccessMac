@@ -142,6 +142,7 @@ struct RibbonView: View {
                 RGroup(title: "Import & Link", cols: [.large(RItem("import.menu", "New Data Source", "square.and.arrow.down.on.square", menu: [
                     RItem("import.csv", "Text / CSV File", "doc.plaintext"), RItem("import.tsv", "Tab-Separated File", "doc.plaintext"), RItem("import.xlsx", "Excel Workbook", "tablecells"),
                     RItem("import.json", "JSON File", "curlybraces"), RItem("import.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access Database", "externaldrive")]))]),
+                RGroup(title: "Saved Exports", cols: [.smalls([RItem("spec.save", "Save Export…", "square.and.arrow.down"), RItem("spec.run", "Run Saved Export…", "play")])]),
                 RGroup(title: "Linked Tables", cols: [.large(RItem("link.menu", "Link to Data Source", "link", menu: [
                     RItem("link.csv", "Text / CSV File", "doc.plaintext"), RItem("link.xlsx", "Excel Workbook", "tablecells"), RItem("link.xml", "XML File", "chevron.left.forwardslash.chevron.right"),
                     RItem("link.json", "JSON File", "curlybraces"), RItem("link.sqlite", "SQLite Table", "cylinder"), RItem("link.access", "Access Database", "externaldrive")])),

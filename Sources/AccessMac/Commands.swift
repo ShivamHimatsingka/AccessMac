@@ -142,6 +142,17 @@ extension AppState {
             guard let p = project else { break }
             guard let v = promptText("Switchboard Manager", "Items: kind:Name[=Button text], comma separated (forms, reports, tables, queries, macros):", initial: ((try? p.objects(.form)) ?? []).prefix(3).map { "form:\($0.name)" }.joined(separator: ", ")) else { break }
             do { try Switchboard.create(p, items: Switchboard.parse(v)); navVersion += 1; openDoc(.form("Switchboard")) } catch { showError(error) }
+        case "spec.save":
+            guard let p = project, let name = promptText("Save Export", "Name for this saved export:", initial: "Export1"),
+                  let t = pickTable((try? p.tableNames()) ?? [], "Table to export:"), let fmt = promptText("Save Export", "Format (csv, json, xlsx):", initial: "csv"),
+                  let path = promptText("Save Export", "File path to write each time:", initial: "~/Documents/\(t).\(fmt)") else { break }
+            do { try SavedSpecs.save(p, export: true, name: name, format: fmt.lowercased(), table: t, path: path); navVersion += 1; statusText = "Saved export '\(name)'." } catch { showError(error) }
+        case "spec.run":
+            guard let p = project else { break }
+            let names = SavedSpecs.list(p, export: true)
+            guard !names.isEmpty else { info("There are no saved exports yet. Use Saved Exports ▸ Save Export.", title: "Saved Exports"); break }
+            guard let n = pickTable(names, "Run which saved export?") else { break }
+            do { try SavedSpecs.run(p, export: true, name: n); statusText = "Ran saved export '\(n)'." } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }
