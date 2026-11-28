@@ -1507,4 +1507,12 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try col("SELECT Int(Pay/1000), Pay Mod 1000, Pay \\ 1000 FROM Emp WHERE Name='Di'"), ["3|500|3"])
         XCTAssertEqual(try col("SELECT Choose(2,'a','b','c'), IsNull(NULL), Sgn(-4), Abs(-3), Fix(-7/2) FROM Emp WHERE ID=1"), ["b|1|-1|3|-3"])
     }
+
+    func testControlEventsAndTimerPersist() {
+        var f = FormDef(); f.timerInterval = 1500; f.events["OnTimer"] = "macro:Tick"
+        var c = ControlDef(type: .textBox, name: "t"); c.events = ["AfterUpdate": "macro:A", "OnDblClick": "script:D"]; f.controls = [c]
+        let g = FormDef.from(json: f.json())
+        XCTAssertEqual(g.timerInterval, 1500); XCTAssertEqual(g.controls.first?.events["OnDblClick"], "script:D"); XCTAssertEqual(g.events["OnTimer"], "macro:Tick")
+        XCTAssertEqual(FormDef.from(json: "{\"controls\":[{\"name\":\"x\"}]}").controls.first?.events, [:])
+    }
 }

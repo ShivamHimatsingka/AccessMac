@@ -88,6 +88,7 @@ struct ControlView: View {
             }
         }
         .frame(width: c.w, height: c.h)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if live, c.events["OnDblClick"] != nil { rt.runControlEvent(c, "OnDblClick") } })
         .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: ov("backcolor") ?? (activeRule.flatMap { $0.backColor.isEmpty ? nil : $0.backColor }) ?? c.backColor))
         .overlay(c.type == .label || c.type == .button || c.type == .navigation ? nil : Rectangle().stroke(Color(hexString: c.borderColor), lineWidth: 1))
         .clipped().opacity(isVisible || !live ? 1 : 0).allowsHitTesting(live && isVisible).disabled(live && !isEnabled)
@@ -151,7 +152,7 @@ struct FormDocView: View {
         controller.save = { save() }
         controller.refresh = { r.reload() }
         controller.perform = { cmd in DispatchQueue.main.async { handle(cmd) } }
-        if !design { r.runEvent("OnOpen"); r.runEvent("OnLoad") }
+        if !design { r.runEvent("OnOpen"); r.runEvent("OnLoad"); r.startTimer() }
     }
     @State private var splitCache: TableGridModel?
     @State private var splitSeen = -1
@@ -190,7 +191,7 @@ struct FormDocView: View {
         }
         .onKeyPress(.pageDown) { rt.go(rt.idx + 1); return .handled }
         .onKeyPress(.pageUp) { rt.go(rt.idx - 1); return .handled }
-        .onDisappear { _ = rt.saveRecord(); rt.runEvent("OnClose") }
+        .onDisappear { _ = rt.saveRecord(); rt.stopTimer(); rt.runEvent("OnClose") }
     }
     func contentHeight(_ d: FormDef) -> CGFloat { (d.controls.map { $0.y + $0.h }.max() ?? 40) + 8 }
 
@@ -497,6 +498,8 @@ struct PropertySheet: View {
         if t == .subform { row("Source Object") { AccessPicker(selection: c.subformName, options: [("(none)", "")] + forms.map { ($0, $0) }) }
             row("Link Child Fields") { tf(c.linkChild) }; row("Link Master Fields") { tf(c.linkMaster) } }
         if t == .button { row("On Click") { actionPicker(c.onClick) } }
+        if t != .label && t != .button { row("After Update") { actionPicker(Binding(get: { c.wrappedValue.events["AfterUpdate"] ?? "" }, set: { c.wrappedValue.events["AfterUpdate"] = $0.isEmpty ? nil : $0 })) } }
+        row("On Dbl Click") { actionPicker(Binding(get: { c.wrappedValue.events["OnDblClick"] ?? "" }, set: { c.wrappedValue.events["OnDblClick"] = $0.isEmpty ? nil : $0 })) }
         if t != .tab { row("Tab Page") { tf(c.page) } }
         Divider()
         row("Left") { num(c.x) }; row("Top") { num(c.y) }; row("Width") { num(c.w) }; row("Height") { num(c.h) }
@@ -515,12 +518,13 @@ struct PropertySheet: View {
         row("Title") { tf($def.title) }
         row("Default View") { AccessPicker(selection: $def.defaultView, options: ["Single Form", "Continuous Forms", "Datasheet", "Split Form"].map { ($0, $0) }) }
         row("Filter") { tf($def.filter) }; row("Order By") { tf($def.orderBy) }
+        row("Timer Interval (ms)") { TextField("0", value: $def.timerInterval, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
         row("Width") { num($def.width) }; row("Height") { num($def.height) }
         row("Back Color") { ColorPicker("", selection: Binding(get: { Color(hexString: def.backColor) }, set: { def.backColor = $0.hexString() })).labelsHidden() }
         row("Data Entry") { Toggle("", isOn: $def.dataEntry).labelsHidden() }
         row("Allow Edits") { Toggle("", isOn: $def.allowEdits).labelsHidden() }; row("Allow Additions") { Toggle("", isOn: $def.allowAdditions).labelsHidden() }; row("Allow Deletions") { Toggle("", isOn: $def.allowDeletions).labelsHidden() }
         Divider(); Text("Event Procedures").font(.system(size: 10.5, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
-        ForEach(["OnOpen", "OnLoad", "OnClose", "OnCurrent", "BeforeInsert", "AfterInsert", "BeforeUpdate", "AfterUpdate", "OnChange", "OnDelete", "AfterDelete"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
+        ForEach(["OnOpen", "OnLoad", "OnClose", "OnCurrent", "BeforeInsert", "AfterInsert", "BeforeUpdate", "AfterUpdate", "OnChange", "OnDelete", "AfterDelete", "OnTimer"], id: \.self) { ev in row(ev) { actionPicker(Binding(get: { def.events[ev] ?? "" }, set: { def.events[ev] = $0 })) } }
     }
 }
 

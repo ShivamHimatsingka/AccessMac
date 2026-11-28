@@ -131,8 +131,8 @@ final class FormRuntime: ObservableObject {
             if (ok?.intValue ?? 1) == 0 { onError(DBError(c.validationText.isEmpty ? "Validation rule violated for \(c.name)." : c.validationText)); revision += 1; return }
         }
         if runEvent("BeforeUpdate") { revision += 1; return }       // the macro cancelled the update
-        if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); return }
-        do { try td?.update(rowid: ids[idx], field: field, text: text); splitVersion += 1; loadCurrent(); runEvent("AfterUpdate"); runEvent("OnChange") }
+        if isNew { pending[field] = text; syncHost(); runEvent("AfterUpdate"); if let c = control { runControlEvent(c, "AfterUpdate") }; return }
+        do { try td?.update(rowid: ids[idx], field: field, text: text); splitVersion += 1; loadCurrent(); runEvent("AfterUpdate"); if let c = control { runControlEvent(c, "AfterUpdate") }; runEvent("OnChange") }
         catch { onError(error); revision += 1 }
     }
     /// Inserts a pending new record.
@@ -159,6 +159,16 @@ final class FormRuntime: ObservableObject {
 
     // MARK: events / actions
     /// Runs the macro/script bound to an event; returns true when the macro executed CancelEvent (the caller should abandon the action).
+    /// Runs a control-level event (AfterUpdate, OnDblClick, OnGotFocus, OnLostFocus) bound on the control.
+    @discardableResult func runControlEvent(_ c: ControlDef, _ ev: String) -> Bool { if let a = c.events[ev], !a.isEmpty { return perform(a) }; return false }
+    private var formTimer: Timer?
+    /// Starts the OnTimer event when the form has a Timer Interval.
+    func startTimer() {
+        formTimer?.invalidate(); formTimer = nil
+        guard def.timerInterval > 0, def.events["OnTimer"]?.isEmpty == false else { return }
+        formTimer = Timer.scheduledTimer(withTimeInterval: Double(def.timerInterval) / 1000, repeats: true) { [weak self] _ in self?.runEvent("OnTimer") }
+    }
+    func stopTimer() { formTimer?.invalidate(); formTimer = nil }
     @discardableResult func runEvent(_ ev: String) -> Bool { if let a = def.events[ev], !a.isEmpty { return perform(a) }; return false }
     @discardableResult func perform(_ action: String) -> Bool {
         guard let app = app else { return false }

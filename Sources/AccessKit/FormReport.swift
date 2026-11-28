@@ -31,8 +31,9 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var format = "", decimals: Int? = nil     // number format (see NumberFormat)
     public var rules: [ControlRule] = []            // conditional formatting
     public var textAlign: String? = nil      // nil/"left", "center", "right"
+    public var events: [String: String] = [:]   // control events: AfterUpdate, OnDblClick, OnGotFocus, OnLostFocus -> "macro:X" / "script:X"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
-    enum CodingKeys: String, CodingKey { case id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals, rules }
+    enum CodingKeys: String, CodingKey { case events, id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals, rules }
     /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -52,6 +53,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
         validationRule = try c.decodeIfPresent(String.self, forKey: .validationRule) ?? ""; validationText = try c.decodeIfPresent(String.self, forKey: .validationText) ?? ""
         tabIndex = try c.decodeIfPresent(Int.self, forKey: .tabIndex) ?? 0
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true; visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
+        events = try c.decodeIfPresent([String: String].self, forKey: .events) ?? [:]
         page = try c.decodeIfPresent(String.self, forKey: .page) ?? ""; textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign)
         format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""; decimals = try c.decodeIfPresent(Int.self, forKey: .decimals)
         rules = try c.decodeIfPresent([ControlRule].self, forKey: .rules) ?? []
@@ -72,6 +74,7 @@ public struct FormDef: Codable, Equatable {
     public var theme = "", bandColor = "#D5DBE6", titleColor = "#3E5A80"      // Themes
     public var dataEntry = false               // open on a blank new record; existing records are not shown
     public var filter = "", orderBy = ""
+    public var timerInterval = 0               // milliseconds between OnTimer events (0 = off)
     public var events: [String: String] = [:] // OnOpen, OnLoad, OnClose, BeforeUpdate, AfterUpdate, OnChange -> "macro:X" / "script:X"
     /// Form Header section (Access's auto-generated forms have a titled header band).
     public var showHeader = false
@@ -79,7 +82,7 @@ public struct FormDef: Codable, Equatable {
     public var recordSelectors = true
     public var navigationButtons = true
     public init() {}
-    enum CodingKeys: String, CodingKey { case theme, bandColor, titleColor, dataEntry, recordSource, title, width, height, controls, allowEdits, allowAdditions, allowDeletions, defaultView, backColor, filter, orderBy, events, showHeader, headerHeight, recordSelectors, navigationButtons }
+    enum CodingKeys: String, CodingKey { case timerInterval, theme, bandColor, titleColor, dataEntry, recordSource, title, width, height, controls, allowEdits, allowAdditions, allowDeletions, defaultView, backColor, filter, orderBy, events, showHeader, headerHeight, recordSelectors, navigationButtons }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""
@@ -94,6 +97,7 @@ public struct FormDef: Codable, Equatable {
         backColor = try c.decodeIfPresent(String.self, forKey: .backColor) ?? "#FFFFFF"
         filter = try c.decodeIfPresent(String.self, forKey: .filter) ?? ""
         orderBy = try c.decodeIfPresent(String.self, forKey: .orderBy) ?? ""
+        timerInterval = try c.decodeIfPresent(Int.self, forKey: .timerInterval) ?? 0
         events = try c.decodeIfPresent([String: String].self, forKey: .events) ?? [:]
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""; bandColor = try c.decodeIfPresent(String.self, forKey: .bandColor) ?? "#D5DBE6"; titleColor = try c.decodeIfPresent(String.self, forKey: .titleColor) ?? "#3E5A80"; dataEntry = try c.decodeIfPresent(Bool.self, forKey: .dataEntry) ?? false
         showHeader = try c.decodeIfPresent(Bool.self, forKey: .showHeader) ?? false
