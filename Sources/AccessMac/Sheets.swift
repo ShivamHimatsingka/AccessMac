@@ -314,7 +314,7 @@ struct PrefsSheet: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Spacer()
-            Text("Version 0.1 (development) — see docs/STATUS.md for what is and isn't implemented.").font(.caption).foregroundColor(.secondary)
+            Text("Version 1.0.0 — see docs/STATUS.md for what is and isn't implemented.").font(.caption).foregroundColor(.secondary)
         }.padding(16).frame(width: 520, height: 330)
     }
 }
