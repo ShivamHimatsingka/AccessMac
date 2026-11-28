@@ -159,7 +159,7 @@ struct ImportWizard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Import: \(url.lastPathComponent)").font(.headline)
             if ["csv", "tsv", "txt"].contains(ext) { Toggle("First row contains field names", isOn: $hasHeader).onChange(of: hasHeader) { _ in load() }
-                Picker("Delimiter", selection: Binding(get: { delimChoice }, set: { delimChoice = $0; load() })) { Text("Comma").tag(","); Text("Tab").tag("\t"); Text("Semicolon").tag(";") }.pickerStyle(.segmented).frame(width: 280) }
+                Picker("Delimiter", selection: Binding(get: { delimChoice }, set: { delimChoice = $0; load() })) { Text("Comma").tag(","); Text("Tab").tag("\t"); Text("Semicolon").tag(";"); Text("Fixed width").tag("F") }.pickerStyle(.segmented).frame(width: 280) }
             if ext == "xlsx", sheetNames.count > 1 { Picker("Worksheet", selection: Binding(get: { sheet }, set: { sheet = $0; load() })) { ForEach(sheetNames, id: \.self) { Text($0).tag($0) } }.frame(width: 320) }
             Picker("Destination", selection: $append) { Text("New table").tag(false); Text("Append to existing table").tag(true) }.pickerStyle(.segmented).frame(width: 320)
             if append { Picker("Table", selection: $existing) { ForEach((try? app.project?.tableNames()) ?? [], id: \.self) { Text($0).tag($0) } }.frame(width: 300) } else { TextField("New table name", text: $table).frame(width: 300) }
@@ -176,6 +176,13 @@ struct ImportWizard: View {
         }.padding(16).frame(width: 720, height: 560).onAppear { table = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: " ", with: "_"); existing = ((try? app.project?.tableNames()) ?? []).first ?? ""; delimChoice = ext == "tsv" ? "\t" : ","; load() }
     }
     @State private var delimChoice = ","
+    /// Fixed-width files are converted to a temporary tab-separated copy that the delimited import then reads.
+    var srcURL: URL {
+        guard delimChoice == "F", let text = try? String(contentsOf: url, encoding: .utf8) else { return url }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("fixedwidth-\(abs(url.path.hashValue)).tsv")
+        try? FixedWidth.toTabSeparated(text).write(to: tmp, atomically: true, encoding: .utf8); return tmp
+    }
+    var srcDelim: Character { delimChoice == "F" ? "\t" : Character(delimChoice) }
     func load() {
         err = ""
         do {
@@ -187,7 +194,7 @@ struct ImportWizard: View {
             case "json":
                 let arr = (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]]) ?? []; var h: [String] = []; for o in arr { for k in o.keys.sorted() where !h.contains(k) { h.append(k) } }
                 let body = arr.map { o in h.map { "\(o[$0] ?? "")" } }; preview = ImportPreview(headers: h, rows: Array(body.prefix(25)), types: (0..<h.count).map { i in TypeDetector.detect(body.map { $0[i] }) })
-            default: preview = try ImportExport.previewDelimited(url: url, delimiter: Character(delimChoice), hasHeader: hasHeader)
+            default: preview = try ImportExport.previewDelimited(url: srcURL, delimiter: srcDelim, hasHeader: hasHeader)
             }
         } catch { err = "\(error)"; preview = nil }
     }
@@ -202,11 +209,11 @@ struct ImportWizard: View {
                 else { n = try ImportExport.importXLSX(project: p, url: url, table: t, sheet: sheet.isEmpty ? nil : sheet) }
             case "json": n = try ImportExport.importJSON(project: p, url: url, table: t)
             default:
-                if append { let pv = try ImportExport.previewDelimited(url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, limit: 1); let td = try TableData(project: p, table: t)
+                if append { let pv = try ImportExport.previewDelimited(url: srcURL, delimiter: srcDelim, hasHeader: hasHeader, limit: 1); let td = try TableData(project: p, table: t)
                     var map: [Int: String] = [:]; for (i, h) in pv.headers.enumerated() where td.def.fields.contains(where: { $0.name.lowercased() == h.lowercased() }) { map[i] = td.def.fields.first { $0.name.lowercased() == h.lowercased() }!.name }
                     guard !map.isEmpty else { err = "No field names in the file match the destination table."; return }
-                    n = try ImportExport.importDelimited(project: p, url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, table: t, createTable: false, mapping: map) }
-                else { n = try ImportExport.importDelimited(project: p, url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, table: t) }
+                    n = try ImportExport.importDelimited(project: p, url: srcURL, delimiter: srcDelim, hasHeader: hasHeader, table: t, createTable: false, mapping: map) }
+                else { n = try ImportExport.importDelimited(project: p, url: srcURL, delimiter: srcDelim, hasHeader: hasHeader, table: t) }
             }
             app.navVersion += 1; app.openDocRefresh(t); dismiss(); app.info("Imported \(n) record(s) into '\(t)'.", title: "Import")
         } catch { err = (error as? DBError)?.message ?? "\(error)" }

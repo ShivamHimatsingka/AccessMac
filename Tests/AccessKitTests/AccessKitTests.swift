@@ -2110,4 +2110,15 @@ final class AccessKitTests: XCTestCase {
         for (n, src, want) in cases { if let b = tryRun(n, src, want) { bad.append(b) } }
         XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
     }
+
+    func testFixedWidthImport() throws {
+        let text = "ID  Name        Qty\n1   Ann Lee      12\n22  Bob           5\n333 Cy Dee     1000\n"
+        let tsv = FixedWidth.toTabSeparated(text)
+        XCTAssertEqual(tsv.split(separator: "\n").map(String.init), ["ID\tName\tQty", "1\tAnn Lee\t12", "22\tBob\t5", "333\tCy Dee\t1000"])
+        XCTAssertEqual(FixedWidth.split("abcdef", breaks: [0, 2, 4]), ["ab", "cd", "ef"])
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accfw-\(UUID().uuidString).sqlite"))
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("fw-\(UUID().uuidString).tsv"); try tsv.write(to: f, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try ImportExport.importDelimited(project: p, url: f, delimiter: "\t", table: "FW"), 3)
+        XCTAssertEqual(try p.db.query("SELECT Name FROM FW ORDER BY ID").rows.map { $0[0].description }, ["Ann Lee", "Bob", "Cy Dee"])
+    }
 }

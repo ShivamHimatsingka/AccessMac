@@ -64,3 +64,32 @@ public extension TableData {
         return added
     }
 }
+
+/// Fixed-width text import (Import Text Wizard ▸ Fixed Width): column boundaries are found where every line has a blank.
+public enum FixedWidth {
+    /// Character positions where a new column starts (always includes 0).
+    public static func detectBreaks(_ lines: [String]) -> [Int] {
+        let rows = lines.map { Array($0) }.filter { !$0.isEmpty }
+        guard !rows.isEmpty else { return [0] }
+        let width = rows.map(\.count).max() ?? 0
+        func blank(_ c: Int) -> Bool { rows.allSatisfy { c >= $0.count || $0[c] == " " } }
+        var breaks = [0]; var c = 0
+        while c < width {
+            if blank(c) { var e = c; while e < width, blank(e) { e += 1 }; if e < width, c > 0 || breaks.count > 0 { if e > c, !(breaks.last == e) { breaks.append(e) } }; c = e } else { c += 1 }
+        }
+        return Array(Set(breaks)).sorted()
+    }
+    public static func split(_ line: String, breaks: [Int]) -> [String] {
+        let ch = Array(line)
+        return breaks.indices.map { i in
+            let s = breaks[i], e = i + 1 < breaks.count ? breaks[i + 1] : ch.count
+            return s >= ch.count ? "" : String(ch[s..<min(e, ch.count)]).trimmingCharacters(in: .whitespaces)
+        }
+    }
+    /// Re-encodes the text as tab-separated values (tabs/newlines inside cells become spaces).
+    public static func toTabSeparated(_ text: String, breaks: [Int]? = nil) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let b = breaks ?? detectBreaks(lines)
+        return lines.map { split($0, breaks: b).map { $0.replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t") }.joined(separator: "\n") + "\n"
+    }
+}
