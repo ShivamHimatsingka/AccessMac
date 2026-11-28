@@ -206,6 +206,7 @@ extension AppState {
         guard o.runModal() == .OK, let u = o.url else { return }
         do {
             var source = ""; var name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent); var k = kind
+            if kind == "xlsx" { let names = (try? ImportExport.xlsxSheets(url: u).map(\.name)) ?? []; if names.count > 1 { guard let n = pickTable(names, "Link which worksheet?") else { return }; source = n; name = ImportExport.sanitizeName(u.deletingPathExtension().lastPathComponent + "_" + n) } else { source = names.first ?? "" } }
             if kind == "sqlite" { let tabs = try LinkedTables.sqliteTables(u); guard let t = pickTable(tabs, "Link which table?") else { return }; source = t; name = t }
             if kind == "csv", u.pathExtension.lowercased() == "tsv" { k = "tsv" }
             var final = name; var i = 2; let have = Set(((try? p.tableNames()) ?? []).map { $0.lowercased() }); while have.contains(final.lowercased()) { final = "\(name)\(i)"; i += 1 }

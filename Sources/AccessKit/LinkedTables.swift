@@ -50,7 +50,7 @@ public enum LinkedTables {
             let n = all.map(\.count).max() ?? h.count; var headers = h.map(ImportExport.sanitizeName); while headers.count < n { headers.append("Field\(headers.count + 1)") }
             return (headers, Array(all.dropFirst()))
         case "xlsx":
-            let all = try ImportExport.readXLSX(url: url); guard let h = all.first else { throw DBError("The worksheet is empty.") }
+            let all = try ImportExport.readXLSX(url: url, sheet: i.source.isEmpty ? nil : i.source); guard let h = all.first else { throw DBError("The worksheet is empty.") }
             return (h.map(ImportExport.sanitizeName), all.dropFirst().map { r in (0..<h.count).map { r.indices.contains($0) ? r[$0] : "" } })
         case "xml": let r = try ImportExport.parseXML(url: url); return (r.headers.map(ImportExport.sanitizeName), r.rows)
         case "json":

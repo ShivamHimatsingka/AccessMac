@@ -1175,4 +1175,27 @@ final class AccessKitTests: XCTestCase {
         p.setDatasheetLayout("T", DatasheetLayout()); XCTAssertNil(p.datasheetLayout("T"))      // the default layout stores nothing
         XCTAssertEqual(try JSONDecoder().decode(DatasheetLayout.self, from: Data("{}".utf8)), DatasheetLayout())
     }
+
+    func testExcelWorkbookWithSeveralSheets() throws {
+        // build a minimal two-sheet .xlsx by hand: the second sheet is listed first in the workbook, as Excel allows
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("xlsx-\(UUID().uuidString)"); try FileManager.default.createDirectory(at: dir.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true); try FileManager.default.createDirectory(at: dir.appendingPathComponent("xl/_rels"), withIntermediateDirectories: true)
+        try """
+        <workbook xmlns="x" xmlns:r="r"><sheets><sheet name="Totals" sheetId="2" r:id="rId2"/><sheet name="People" sheetId="1" r:id="rId1"/></sheets></workbook>
+        """.write(to: dir.appendingPathComponent("xl/workbook.xml"), atomically: true, encoding: .utf8)
+        try """
+        <Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>
+        """.write(to: dir.appendingPathComponent("xl/_rels/workbook.xml.rels"), atomically: true, encoding: .utf8)
+        func sheet(_ rows: [[String]]) -> String { "<worksheet><sheetData>" + rows.enumerated().map { (r, cols) in "<row r=\"\(r + 1)\">" + cols.enumerated().map { (c, v) in "<c r=\"\(Character(UnicodeScalar(65 + c)!))\(r + 1)\" t=\"inlineStr\"><is><t>\(v)</t></is></c>" }.joined() + "</row>" }.joined() + "</sheetData></worksheet>" }
+        try sheet([["Name", "City"], ["Ann", "Oslo"]]).write(to: dir.appendingPathComponent("xl/worksheets/sheet1.xml"), atomically: true, encoding: .utf8)
+        try sheet([["Region", "Total"], ["East", "10"], ["West", "20"]]).write(to: dir.appendingPathComponent("xl/worksheets/sheet2.xml"), atomically: true, encoding: .utf8)
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("book-\(UUID().uuidString).xlsx")
+        let z = Process(); z.currentDirectoryURL = dir; z.executableURL = URL(fileURLWithPath: "/usr/bin/zip"); z.arguments = ["-qr", book.path, "xl"]; try z.run(); z.waitUntilExit()
+        XCTAssertEqual(try ImportExport.xlsxSheets(url: book).map(\.name), ["Totals", "People"])
+        XCTAssertEqual(try ImportExport.readXLSX(url: book, sheet: "People")[1], ["Ann", "Oslo"])
+        XCTAssertEqual(try ImportExport.readXLSX(url: book).count, 3)                       // no sheet named: the first one in tab order
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accxs-\(UUID().uuidString).sqlite"))
+        XCTAssertEqual(try ImportExport.importXLSX(project: p, url: book, table: "Tot", sheet: "Totals"), 2)
+        XCTAssertEqual(try LinkedTables.link(project: p, url: book, kind: "xlsx", source: "People", table: "Ppl"), 1)
+        XCTAssertEqual(try p.loadTable("Ppl").fields.map(\.name), ["Name", "City"])
+    }
 }

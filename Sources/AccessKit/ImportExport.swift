@@ -228,16 +228,37 @@ public enum ImportExport {
     }
 
     /// Reads first worksheet of an .xlsx into rows of strings.
-    public static func readXLSX(url: URL) throws -> [[String]] {
+    /// The worksheets of a workbook in tab order: (name, path inside the zip).
+    public static func xlsxSheets(url: URL) throws -> [(name: String, path: String)] {
+        func entry(_ p: String) -> Data? { try? shellData("/usr/bin/unzip", ["-p", url.path, p]) }
+        guard let wb = entry("xl/workbook.xml"), !wb.isEmpty else { return [("Sheet1", "xl/worksheets/sheet1.xml")] }
+        final class WB: NSObject, XMLParserDelegate {
+            var sheets: [(String, String)] = []; var rels: [String: String] = [:]
+            func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
+                if e == "sheet", let n = a["name"], let rid = a["r:id"] ?? a.first(where: { $0.key.hasSuffix(":id") })?.value { sheets.append((n, rid)) }
+                if e == "Relationship", let id = a["Id"], let t = a["Target"] { rels[id] = t }
+            }
+        }
+        let w = WB(); let x = XMLParser(data: wb); x.delegate = w; x.parse()
+        if let rd = entry("xl/_rels/workbook.xml.rels") { let rp = XMLParser(data: rd); rp.delegate = w; rp.parse() }
+        let out = w.sheets.map { (name, rid) -> (String, String) in
+            var t = w.rels[rid] ?? "worksheets/sheet1.xml"; if t.hasPrefix("/") { t.removeFirst() } else { t = "xl/" + t }
+            return (name, t)
+        }
+        return out.isEmpty ? [("Sheet1", "xl/worksheets/sheet1.xml")] : out
+    }
+    public static func readXLSX(url: URL, sheet: String? = nil) throws -> [[String]] {
         func entry(_ p: String) -> Data? { try? shellData("/usr/bin/unzip", ["-p", url.path, p]) }
         var shared: [String] = []
         if let d = entry("xl/sharedStrings.xml") { let p = SSParser(); let x = XMLParser(data: d); x.delegate = p; x.parse(); shared = p.items }
-        guard let sheet = entry("xl/worksheets/sheet1.xml"), !sheet.isEmpty else { throw DBError("Could not read worksheet from XLSX.") }
-        let p = SheetParser(shared: shared); let x = XMLParser(data: sheet); x.delegate = p; x.parse()
+        let sheets = try xlsxSheets(url: url)
+        guard let pick = sheet.flatMap({ n in sheets.first { $0.name.caseInsensitiveCompare(n) == .orderedSame } }) ?? sheets.first else { throw DBError("The workbook has no worksheets.") }
+        guard let data = entry(pick.path), !data.isEmpty else { throw DBError("Could not read worksheet '\(pick.name)' from the workbook.") }
+        let p = SheetParser(shared: shared); let x = XMLParser(data: data); x.delegate = p; x.parse()
         return p.rows
     }
-    public static func importXLSX(project: Project, url: URL, table: String) throws -> Int {
-        let all = try readXLSX(url: url)
+    public static func importXLSX(project: Project, url: URL, table: String, sheet: String? = nil) throws -> Int {
+        let all = try readXLSX(url: url, sheet: sheet)
         guard let h = all.first else { throw DBError("The worksheet is empty.") }
         return try importRows(project: project, headers: h.map(sanitizeName), body: Array(all.dropFirst()).map { r in (0..<h.count).map { r.indices.contains($0) ? r[$0] : "" } }, table: table, createTable: true, mapping: nil)
     }

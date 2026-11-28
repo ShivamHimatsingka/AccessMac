@@ -131,6 +131,8 @@ struct ImportWizard: View {
     @State private var preview: ImportPreview?; @State private var hasHeader = true
     @State private var table = ""; @State private var append = false; @State private var existing = ""
     @State private var err = ""
+    @State private var sheetNames: [String] = []
+    @State private var sheet = ""
     var ext: String { url.pathExtension.lowercased() }
     var delim: Character { ext == "tsv" ? "\t" : "," }
     var body: some View {
@@ -138,6 +140,7 @@ struct ImportWizard: View {
             Text("Import: \(url.lastPathComponent)").font(.headline)
             if ["csv", "tsv", "txt"].contains(ext) { Toggle("First row contains field names", isOn: $hasHeader).onChange(of: hasHeader) { _ in load() }
                 Picker("Delimiter", selection: Binding(get: { delimChoice }, set: { delimChoice = $0; load() })) { Text("Comma").tag(","); Text("Tab").tag("\t"); Text("Semicolon").tag(";") }.pickerStyle(.segmented).frame(width: 280) }
+            if ext == "xlsx", sheetNames.count > 1 { Picker("Worksheet", selection: Binding(get: { sheet }, set: { sheet = $0; load() })) { ForEach(sheetNames, id: \.self) { Text($0).tag($0) } }.frame(width: 320) }
             Picker("Destination", selection: $append) { Text("New table").tag(false); Text("Append to existing table").tag(true) }.pickerStyle(.segmented).frame(width: 320)
             if append { Picker("Table", selection: $existing) { ForEach((try? app.project?.tableNames()) ?? [], id: \.self) { Text($0).tag($0) } }.frame(width: 300) } else { TextField("New table name", text: $table).frame(width: 300) }
             if let p = preview {
@@ -157,7 +160,9 @@ struct ImportWizard: View {
         err = ""
         do {
             switch ext {
-            case "xlsx": let rows = try ImportExport.readXLSX(url: url); guard let h = rows.first else { return }
+            case "xlsx":
+                if sheetNames.isEmpty { sheetNames = (try? ImportExport.xlsxSheets(url: url).map(\.name)) ?? []; if sheet.isEmpty { sheet = sheetNames.first ?? "" } }
+                let rows = try ImportExport.readXLSX(url: url, sheet: sheet.isEmpty ? nil : sheet); guard let h = rows.first else { return }
                 let n = h.count; let body = Array(rows.dropFirst()); preview = ImportPreview(headers: h, rows: Array(body.prefix(25)), types: (0..<n).map { i in TypeDetector.detect(body.map { $0.indices.contains(i) ? $0[i] : "" }) })
             case "json":
                 let arr = (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]]) ?? []; var h: [String] = []; for o in arr { for k in o.keys.sorted() where !h.contains(k) { h.append(k) } }
@@ -173,8 +178,8 @@ struct ImportWizard: View {
             let n: Int
             switch ext {
             case "xlsx":
-                if append { let rows = try ImportExport.readXLSX(url: url); let h = rows[0]; let td = try TableData(project: p, table: t); n = try p.db.transaction { var c = 0; for r in rows.dropFirst() { var v: [String: String] = [:]; for (i, name) in h.enumerated() where r.indices.contains(i) && !r[i].isEmpty && td.def.fields.contains(where: { $0.name == name }) { v[name] = r[i] }; try td.insert(v); c += 1 }; return c } }
-                else { n = try ImportExport.importXLSX(project: p, url: url, table: t) }
+                if append { let rows = try ImportExport.readXLSX(url: url, sheet: sheet.isEmpty ? nil : sheet); let h = rows[0]; let td = try TableData(project: p, table: t); n = try p.db.transaction { var c = 0; for r in rows.dropFirst() { var v: [String: String] = [:]; for (i, name) in h.enumerated() where r.indices.contains(i) && !r[i].isEmpty && td.def.fields.contains(where: { $0.name == name }) { v[name] = r[i] }; try td.insert(v); c += 1 }; return c } }
+                else { n = try ImportExport.importXLSX(project: p, url: url, table: t, sheet: sheet.isEmpty ? nil : sheet) }
             case "json": n = try ImportExport.importJSON(project: p, url: url, table: t)
             default:
                 if append { let pv = try ImportExport.previewDelimited(url: url, delimiter: Character(delimChoice), hasHeader: hasHeader, limit: 1); let td = try TableData(project: p, table: t)
