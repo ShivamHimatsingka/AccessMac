@@ -1548,4 +1548,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(f.map(\.numberSize), ["Long Integer", "Byte", "Integer"]); XCTAssertEqual(f[1].inputMask, "000"); XCTAssertEqual(f[1].caption, "Bee")
         XCTAssertEqual(try again.project.db.scalar("SELECT B FROM N").description, "200"); try again.close()
     }
+
+    func testDefaultValueExpressions() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdv-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "D", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true),
+            FieldDef(name: "Created", type: .dateTime, defaultValue: "Date()"), FieldDef(name: "Stamp", type: .dateTime, defaultValue: "Now()"),
+            FieldDef(name: "Status", type: .shortText, defaultValue: "\"Open\""), FieldDef(name: "Qty", type: .integer, defaultValue: "1"), FieldDef(name: "Active", type: .boolean, defaultValue: "True"),
+            FieldDef(name: "Pay", type: .currency, defaultValue: "0")]))
+        let td = try TableData(project: p, table: "D")
+        let id = try td.insert([:])
+        let row = try p.db.query("SELECT Created, Stamp, Status, Qty, Active, Pay FROM D WHERE ID=?", [.int(id)]).rows[0].map(\.description)
+        let today = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }()
+        XCTAssertTrue(row[0].hasPrefix(today), row[0]); XCTAssertTrue(row[1].hasPrefix(today), row[1])
+        XCTAssertEqual(Array(row[2...]), ["Open", "1", "1", "0"])
+    }
 }

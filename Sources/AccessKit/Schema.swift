@@ -95,6 +95,23 @@ public struct TableDef: Equatable {
     public var primaryKeys: [FieldDef] { fields.filter { $0.isPrimaryKey } }
 }
 
+extension Project {
+    /// Access default-value expression -> SQL usable in a column DEFAULT (double-quoted text becomes a single-quoted literal).
+    static func defaultSQL(_ text: String) -> String {
+        var sql = AccessSQL.translate(text.hasPrefix("=") ? String(text.dropFirst()) : text, bracketsAreColumns: true).sql
+        var out = "", inSingle = false, i = sql.startIndex
+        while i < sql.endIndex {
+            let ch = sql[i]
+            if ch == "'" { inSingle.toggle(); out.append(ch); i = sql.index(after: i); continue }
+            if ch == "\"" && !inSingle, let e = sql[sql.index(after: i)...].firstIndex(of: "\"") {
+                out += "'" + sql[sql.index(after: i)..<e].replacingOccurrences(of: "'", with: "''") + "'"; i = sql.index(after: e); continue
+            }
+            out.append(ch); i = sql.index(after: i)
+        }
+        sql = out; return sql
+    }
+}
+
 public enum ObjectKind: String, Codable, CaseIterable {
     case table = "Tables", query = "Queries", form = "Forms", report = "Reports", macro = "Macros", module = "Modules"
     public var singular: String {
@@ -183,7 +200,7 @@ public final class Project {
                 if f.required || f.isPrimaryKey { c += " NOT NULL" }
                 if f.unique { c += " UNIQUE" }
             }
-            if !f.defaultValue.isEmpty { c += " DEFAULT (\(AccessSQL.translate(f.defaultValue.hasPrefix("=") ? String(f.defaultValue.dropFirst()) : f.defaultValue, bracketsAreColumns: true).sql))" }
+            if !f.defaultValue.isEmpty { c += " DEFAULT (\(Project.defaultSQL(f.defaultValue)))" }
             if f.type == .boolean { c += " CHECK(\(quoteIdent(f.name)) IN (0,1) OR \(quoteIdent(f.name)) IS NULL)" }
             if !f.validationRule.isEmpty { c += " CHECK(\(quoteIdent(f.name)) IS NULL OR (\(AccessSQL.fieldRule(field: f.name, rule: f.validationRule))))" }
             cols.append(c)
