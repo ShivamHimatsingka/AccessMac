@@ -56,14 +56,17 @@ public enum AccessSQL {
             if c == "'" {
                 var lit = "'"; i += 1
                 while i < chars.count { lit.append(chars[i]); if chars[i] == "'" { if i + 1 < chars.count, chars[i + 1] == "'" { lit.append("'"); i += 2; continue }; i += 1; break }; i += 1 }
-                if prevWord == "LIKE" { lit = likePattern(lit) }
+                if prevWord == "LIKE" { if needsGlob(lit), out.range(of: "LIKE", options: [.caseInsensitive, .backwards]) != nil { replaceLastLike(&out); lit = globPattern(lit) } else { lit = likePattern(lit) } }
                 out += lit; prevWord = ""; continue
             }
             // double-quoted: a string literal in Access; wildcard patterns after LIKE
             if c == "\"" {
                 var body = ""; i += 1
                 while i < chars.count { if chars[i] == "\"" { if i + 1 < chars.count, chars[i + 1] == "\"" { body.append("\""); i += 2; continue }; i += 1; break }; body.append(chars[i]); i += 1 }
-                if prevWord == "LIKE" { out += likePattern("'" + body.replacingOccurrences(of: "'", with: "''") + "'") }
+                if prevWord == "LIKE" {
+                    let q = "'" + body.replacingOccurrences(of: "'", with: "''") + "'"
+                    if needsGlob(q) { replaceLastLike(&out); out += globPattern(q) } else { out += likePattern(q) }
+                }
                 else { out += "\"" + body.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }   // SQLite falls back to a string when no such column exists
                 prevWord = ""; continue
             }
@@ -150,6 +153,33 @@ public enum AccessSQL {
     }
 
     /// `*` `?` `#` → SQL LIKE wildcards inside a quoted pattern.
+    /// Patterns with `[list]` / `[!list]` classes or `#` (one digit) need SQLite GLOB (made case-insensitive by expanding letters).
+    static func needsGlob(_ quoted: String) -> Bool { let inner = quoted.dropFirst().dropLast(); return inner.contains("[") || inner.contains("#") }
+    static func replaceLastLike(_ out: inout String) { if let r = out.range(of: "LIKE", options: [.caseInsensitive, .backwards]) { out.replaceSubrange(r, with: "GLOB") } }
+    static func globPattern(_ quoted: String) -> String {
+        let chars = Array(quoted.dropFirst().dropLast().replacingOccurrences(of: "''", with: "'")); var out = ""; var i = 0
+        func both(_ c: Character) -> String { c.isLetter && c.lowercased() != c.uppercased() ? "[\(c.lowercased())\(c.uppercased())]" : (c == "*" || c == "?" || c == "[" ? "[\(c)]" : String(c)) }
+        while i < chars.count {
+            let c = chars[i]
+            switch c {
+            case "*": out += "*"; i += 1
+            case "?": out += "?"; i += 1
+            case "#": out += "[0-9]"; i += 1
+            case "[":
+                guard let e = chars[(i + 1)...].firstIndex(of: "]") else { out += "[[]"; i += 1; break }
+                var body = Array(chars[(i + 1)..<e]); var neg = false
+                if body.first == "!" || body.first == "^" { neg = true; body.removeFirst() }
+                var cls = ""; var j = 0
+                while j < body.count {
+                    if j + 2 < body.count, body[j + 1] == "-" { let a = body[j], b = body[j + 2]; cls += "\(a)-\(b)"; if a.isLetter && b.isLetter { cls += "\(Character(a.lowercased() == String(a) ? a.uppercased() : a.lowercased()))-\(Character(b.lowercased() == String(b) ? b.uppercased() : b.lowercased()))" }; j += 3 }
+                    else { let x = body[j]; cls += String(x); if x.isLetter { cls += x.lowercased() == String(x) ? x.uppercased() : x.lowercased() }; j += 1 }
+                }
+                out += "[" + (neg ? "^" : "") + cls + "]"; i = e + 1
+            default: out += both(c); i += 1
+            }
+        }
+        return "'" + out.replacingOccurrences(of: "'", with: "''") + "'"
+    }
     static func likePattern(_ quoted: String) -> String {
         var s = quoted
         guard s.count >= 2 else { return s }

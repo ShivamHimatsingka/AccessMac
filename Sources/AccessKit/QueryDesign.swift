@@ -111,7 +111,7 @@ public struct QueryDef: Codable, Equatable {
 
     /// Generates SQLite SQL; parameter placeholders become `?`, returned with their names.
     public func generateSQL(knownColumns: Set<String>? = nil) throws -> (sql: String, params: [String]) {
-        if let raw = rawSQL, !raw.isEmpty { if passThrough { return (raw, []) }; let r = AccessSQL.translate(raw, knownColumns: knownColumns); return (r.sql, r.parameters) }
+        if let raw = rawSQL, !raw.isEmpty { if passThrough { return (raw, []) }; let r = AccessSQL.translate(AccessDML.rewrite(raw), knownColumns: knownColumns); return (r.sql, r.parameters) }
         guard !tables.isEmpty else { throw DBError("Add at least one table to the query.") }
         var sql: String
         switch type {
@@ -259,6 +259,7 @@ public final class QueryRunner {
 
     public func execute(sql: String, params: [DBValue] = [], alreadyTranslated: Bool = false, recordHistory: Bool = true) throws -> QueryResult {
         var sql = sql, params = params
+        if !alreadyTranslated { sql = AccessDML.rewrite(sql) }
         if !alreadyTranslated, params.isEmpty, let r = try special(sql, [:]) { return r }
         if !alreadyTranslated, params.isEmpty { let t = AccessSQL.translate(sql, knownColumns: project.knownColumnNames()); if t.parameters.isEmpty { sql = t.sql } }   // raw SQL typed in SQL view / Database Tools
         let r = try project.db.query(sql, params)

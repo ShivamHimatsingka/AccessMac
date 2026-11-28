@@ -2017,4 +2017,35 @@ final class AccessKitTests: XCTestCase {
         XCTAssertTrue(try p.relationships().contains { $0.parentTable == "Customer" && $0.childTable == "Ord" })
         XCTAssertThrowsError(try p.db.execute("INSERT INTO Ord(CID) VALUES (99)"))        // integrity is enforced again afterwards
     }
+
+    func testAccessDMLProbe() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdml-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "A", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        try p.createTable(TableDef(name: "B", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "AID", type: .integer), FieldDef(name: "Bonus", type: .integer)]))
+        try p.db.execute("INSERT INTO A(N,Qty) VALUES ('x',1),('y',2),('z',3)"); try p.db.execute("INSERT INTO B(AID,Bonus) VALUES (1,10),(3,30)")
+        let r = QueryRunner(project: p)
+        var bad: [String] = []
+        func run(_ sql: String, expect: String? = nil, check: String? = nil) {
+            do { _ = try r.execute(sql: sql); if let c = check { let got = try r.execute(sql: c).rows.map { $0.map(\.description).joined(separator: ",") }.joined(separator: ";"); if got != expect { bad.append("\(sql) => \(got) (want \(expect ?? ""))") } } }
+            catch { bad.append("\(sql) => ERR \((error as? DBError)?.message ?? "\(error)")") }
+        }
+        run("UPDATE A INNER JOIN B ON A.ID = B.AID SET A.Qty = A.Qty + B.Bonus", expect: "11;2;33", check: "SELECT Qty FROM A ORDER BY ID")
+        run("DELETE A.* FROM A INNER JOIN B ON A.ID = B.AID WHERE B.Bonus = 30", expect: "1,x;2,y", check: "SELECT ID,N FROM A ORDER BY ID")
+        run("DELETE * FROM B WHERE Bonus = 10", expect: "1", check: "SELECT COUNT(*) FROM B")
+        run("INSERT INTO A(N, Qty) SELECT N & '2', Qty FROM A WHERE ID = 1", expect: "3", check: "SELECT COUNT(*) FROM A")
+        run("SELECT N, Qty INTO Copy1 FROM A", expect: "3", check: "SELECT COUNT(*) FROM Copy1")
+        run("UPDATE A SET N = UCase(N) WHERE Qty > 5", expect: "X;y;X2", check: "SELECT N FROM A ORDER BY ID")
+        run("SELECT ID FROM A WHERE N Like '[a-x]*'", expect: "1;4", check: "SELECT ID FROM A WHERE N Like '[a-x]*' ORDER BY ID")
+        run("ALTER TABLE A ADD COLUMN Note TEXT(20)", expect: "1", check: "SELECT COUNT(Note) + 1 FROM A")
+        run("SELECT A.N FROM A LEFT JOIN B ON A.ID = B.AID WHERE B.ID Is Null AND A.ID = 2", expect: "y", check: "SELECT A.N FROM A LEFT JOIN B ON A.ID = B.AID WHERE B.ID Is Null AND A.ID = 2")
+        XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
+    }
+
+    func testLikeCharacterClassesAndDigitWildcard() throws {
+        let db = try SQLiteDB(path: ":memory:"); AccessFunctions.register(on: db)
+        func hit(_ v: String, _ pat: String) throws -> Bool { try db.scalar(AccessSQL.translate("SELECT '\(v)' Like '\(pat)'").sql).intValue == 1 }
+        XCTAssertTrue(try hit("Bob", "[A-C]*")); XCTAssertTrue(try hit("bob", "[A-C]*")); XCTAssertFalse(try hit("Dan", "[A-C]*")); XCTAssertTrue(try hit("Dan", "[!A-C]*"))
+        XCTAssertTrue(try hit("A12", "A##")); XCTAssertFalse(try hit("A1x", "A##")); XCTAssertTrue(try hit("cat", "c?t")); XCTAssertTrue(try hit("a*b", "a[*]b"))
+        XCTAssertFalse(try hit("Cab", "[!a-c]*"))
+    }
 }
