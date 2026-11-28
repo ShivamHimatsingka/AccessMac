@@ -35,6 +35,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
     public var lookupSource: String = ""        // Lookup: value list "a;b;c", "Table.Field", "Table" (id, name) or a SELECT (bound column first)
     public var inputMask = ""                   // Access input mask, e.g. (000) 000-0000 or >LL00
     public var caption = ""                     // column heading shown instead of the field name
+    public var decimalPlaces: Int? = nil        // Decimal Places for Single/Double/Decimal/Currency (nil = Auto)
     public var numberSize = "Long Integer"      // whole-number Field Size: Byte (0–255), Integer (16-bit), Long Integer (32-bit)
     public var allowZeroLength = true           // text fields: a typed "" is stored as an empty string (otherwise rejected)
     public var limitToList = true               // Lookup: only values from the list are accepted
@@ -45,7 +46,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         self.required = required; self.unique = unique; self.indexed = indexed; self.defaultValue = defaultValue
         self.validationRule = validationRule; self.validationText = validationText; self.format = format; self.calculation = calculation
     }
-    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation, lookupSource, limitToList, inputMask, caption, allowZeroLength, numberSize }
+    enum CodingKeys: String, CodingKey { case name, type, description, isPrimaryKey, required, unique, indexed, defaultValue, validationRule, validationText, format, maxLength, calculation, lookupSource, limitToList, inputMask, caption, allowZeroLength, numberSize, decimalPlaces }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name); type = try c.decode(FieldType.self, forKey: .type)
@@ -62,6 +63,7 @@ public struct FieldDef: Codable, Equatable, Identifiable {
         calculation = try c.decodeIfPresent(String.self, forKey: .calculation) ?? ""
         allowZeroLength = try c.decodeIfPresent(Bool.self, forKey: .allowZeroLength) ?? true
         numberSize = try c.decodeIfPresent(String.self, forKey: .numberSize) ?? "Long Integer"
+        decimalPlaces = try c.decodeIfPresent(Int.self, forKey: .decimalPlaces)
         lookupSource = try c.decodeIfPresent(String.self, forKey: .lookupSource) ?? ""; limitToList = try c.decodeIfPresent(Bool.self, forKey: .limitToList) ?? true
         inputMask = try c.decodeIfPresent(String.self, forKey: .inputMask) ?? ""; caption = try c.decodeIfPresent(String.self, forKey: .caption) ?? ""
     }
@@ -405,5 +407,23 @@ public final class Project {
             return
         }
         try db.execute("UPDATE _mx_objects SET folder=? WHERE kind=? AND name=?", [.text(folder), .text(kind.rawValue), .text(name)])
+    }
+}
+
+
+public extension FieldDef {
+    /// The text a datasheet shows for a numeric value: Decimal Places and Format honoured (named formats or custom pictures such as `#,##0.0`).
+    func displayNumber(_ v: DBValue) -> String? {
+        guard let d = v.doubleValue else { return nil }
+        let named = ["Fixed", "Standard", "Percent", "Scientific", "Currency", "Euro", "General Number"]
+        let fmt = named.first { $0.lowercased() == format.lowercased() } ?? format
+        if type == .currency {
+            if !format.isEmpty && !named.contains(fmt) { return AccessFormat.format(.real(d), format) }
+            return NumberFormat.apply(String(d), format: fmt == "Euro" ? "Euro" : "Currency", decimals: decimalPlaces ?? 2)
+        }
+        if let dp = decimalPlaces { return NumberFormat.apply(String(d), format: format.isEmpty || !named.contains(fmt) ? "Fixed" : fmt, decimals: dp) }
+        if format.isEmpty || fmt == "General Number" { return nil }
+        if named.contains(fmt) { return NumberFormat.apply(String(d), format: fmt, decimals: nil) }
+        return AccessFormat.format(.real(d), format)
     }
 }

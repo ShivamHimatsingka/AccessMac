@@ -9,9 +9,11 @@ enum ValueFormat {
         case .boolean: return v.intValue == 0 ? "☐" : "☑"
         case .currency:
             guard let d = v.doubleValue else { return v.description }
+            if let t = f.displayNumber(v) { return t }
             let nf = NumberFormatter(); nf.numberStyle = .currency; nf.currencySymbol = "$"; return nf.string(from: NSNumber(value: d)) ?? v.description
         case .decimal, .single, .double:
             guard let d = v.doubleValue else { return v.description }
+            if let t = f.displayNumber(v) { return t }
             switch f.format.lowercased() {
             case "fixed": return String(format: "%.2f", d)
             case "standard": let nf = NumberFormatter(); nf.numberStyle = .decimal; nf.minimumFractionDigits = 2; nf.maximumFractionDigits = 2; return nf.string(from: NSNumber(value: d)) ?? v.description

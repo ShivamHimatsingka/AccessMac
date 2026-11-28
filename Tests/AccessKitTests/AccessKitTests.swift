@@ -2067,4 +2067,16 @@ final class AccessKitTests: XCTestCase {
         XCTAssertTrue(g.locked); XCTAssertEqual(g.controlTip, "Name"); XCTAssertEqual(g.defaultValue, "=Date()")
         XCTAssertFalse(FormDef.from(json: "{\"controls\":[{\"name\":\"x\"}]}").controls[0].locked)
     }
+
+    func testNumericDisplayHonoursDecimalPlacesAndFormat() {
+        var f = FieldDef(name: "X", type: .double)
+        XCTAssertNil(f.displayNumber(.real(3.14159)))
+        f.decimalPlaces = 1; XCTAssertEqual(f.displayNumber(.real(3.14159)), "3.1")
+        f.format = "Standard"; f.decimalPlaces = 0; XCTAssertEqual(f.displayNumber(.real(12345.6)), "12,346")
+        f.format = "#,##0.000"; f.decimalPlaces = nil; XCTAssertEqual(f.displayNumber(.real(1234.5)), "1,234.500")
+        f.format = "Percent"; XCTAssertEqual(f.displayNumber(.real(0.256)), "25.60%")
+        var c = FieldDef(name: "P", type: .currency); XCTAssertEqual(c.displayNumber(.real(1234.5)), "$1,234.50"); c.decimalPlaces = 0; XCTAssertEqual(c.displayNumber(.real(1234.5)), "$1,235")
+        XCTAssertEqual(try JSONDecoder().decode(FieldDef.self, from: JSONEncoder().encode(f)).decimalPlaces, nil)
+        f.decimalPlaces = 3; XCTAssertEqual(try JSONDecoder().decode(FieldDef.self, from: JSONEncoder().encode(f)).decimalPlaces, 3)
+    }
 }

@@ -121,6 +121,8 @@ struct TableDesignView: View {
             if t == .integer { prop("Field Size") { AccessPicker(selection: f.numberSize, options: [("Byte", "Byte"), ("Integer", "Integer"), ("Long Integer", "Long Integer")]) } }
             if t == .shortText { prop("Field Size") { TextField("255", value: f.maxLength, formatter: NumberFormatter()).textFieldStyle(.plain) } }
             if [.decimal, .single, .double].contains(t) { prop("Format") { AccessPicker(selection: f.format, options: [("General Number", ""), ("Fixed", "Fixed"), ("Standard", "Standard"), ("Percent", "Percent"), ("Scientific", "Scientific")]) } }
+            if [.decimal, .single, .double, .currency].contains(t) { prop("Custom Format") { TextField("e.g. #,##0.00;(#,##0.00)", text: f.format).textFieldStyle(.plain) } }
+            if [.decimal, .single, .double, .currency].contains(t) { prop("Decimal Places") { AccessPicker(selection: Binding(get: { f.wrappedValue.decimalPlaces ?? -1 }, set: { f.wrappedValue.decimalPlaces = $0 < 0 ? nil : $0 }), options: [("Auto", -1)] + (0...6).map { (String($0), $0) }) } }
             if t == .dateTime { prop("Format") { AccessPicker(selection: f.format, options: [("General Date", ""), ("Short Date", "Short Date"), ("Medium Date", "Medium Date"), ("Long Date", "Long Date")]) } }
             if t == .shortText || t == .longText { prop("Format") { AccessPicker(selection: f.format, options: [("(none)", ""), ("> (UPPERCASE)", ">"), ("< (lowercase)", "<")]) } }
             if t == .calculated { prop("Expression") { TextField("e.g. Price * Qty", text: f.calculation).textFieldStyle(.plain) } }
