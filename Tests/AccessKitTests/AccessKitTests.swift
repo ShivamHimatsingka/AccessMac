@@ -1382,7 +1382,7 @@ final class AccessKitTests: XCTestCase {
             ReDim Preserve words(0 To 3)
             Debug.Print UBound(words)
             With CurrentDb
-                .Execute "CREATE TABLE T9(a)"
+                .Execute "CREATE TABLE T9(a LONG)"
                 .Execute "INSERT INTO T9 VALUES (1),(2)"
                 Debug.Print .OpenRecordset("SELECT COUNT(*) AS n FROM T9").Fields("n").Value
             End With
