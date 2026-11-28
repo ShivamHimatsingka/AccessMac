@@ -1970,4 +1970,23 @@ final class AccessKitTests: XCTestCase {
             MacroStep(.lookUpRecord, ["table": "Log", "where": "Who = 'Bob'", "field": "Qty", "into": "found"])]))
         XCTAssertEqual(m.variables["found"], "40"); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Log").description, "2"); XCTAssertEqual(try p.db.scalar("SELECT Who FROM Log WHERE ID=1").description, "Ann")
     }
+
+    func testRenamingATableAutoCorrectsReferences() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accnc-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Cust", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText)]))
+        var f = FormDef(); f.recordSource = "Cust"; try p.saveObject(.form, name: "F", definition: f.json())
+        var r = ReportDef(); r.recordSource = "Cust"; try p.saveObject(.report, name: "R", definition: r.json())
+        var q = QueryDef(); q.tables = ["Cust"]; q.fields = [QueryField(table: "Cust", field: "Name")]; try p.saveObject(.query, name: "Q", definition: String(data: try JSONEncoder().encode(q), encoding: .utf8)!)
+        var q2 = QueryDef(); q2.rawSQL = "SELECT [Cust].Name FROM Cust WHERE Cust.ID > 0 AND Custom = 1"; try p.saveObject(.query, name: "Q2", definition: String(data: try JSONEncoder().encode(q2), encoding: .utf8)!)
+        try p.saveObject(.macro, name: "M", definition: MacroDef(steps: [MacroStep(.openTable, ["table": "Cust"]), MacroStep(.runSQL, ["sql": "DELETE FROM Cust"])]).json())
+        var dl = DatasheetLayout(); dl.bold = true; p.setDatasheetLayout("Cust", dl)
+        try p.renameObject(.table, "Cust", "Customer")
+        XCTAssertEqual(FormDef.from(json: try XCTUnwrap(try p.object(.form, "F")).definition).recordSource, "Customer")
+        XCTAssertEqual(ReportDef.from(json: try XCTUnwrap(try p.object(.report, "R")).definition).recordSource, "Customer")
+        let q1 = try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q")).definition.utf8)); XCTAssertEqual(q1.tables, ["Customer"]); XCTAssertEqual(q1.fields[0].table, "Customer")
+        let raw = try JSONDecoder().decode(QueryDef.self, from: Data(try XCTUnwrap(try p.object(.query, "Q2")).definition.utf8)).rawSQL
+        XCTAssertEqual(raw, "SELECT [Customer].Name FROM Customer WHERE Customer.ID > 0 AND Custom = 1")
+        let m = MacroDef.from(json: try XCTUnwrap(try p.object(.macro, "M")).definition); XCTAssertEqual(m.steps[0].args["table"], "Customer"); XCTAssertEqual(m.steps[1].args["sql"], "DELETE FROM Customer")
+        XCTAssertEqual(p.datasheetLayout("Customer")?.bold, true); XCTAssertNil(p.datasheetLayout("Cust"))
+    }
 }

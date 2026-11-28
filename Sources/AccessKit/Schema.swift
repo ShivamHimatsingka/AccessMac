@@ -363,7 +363,7 @@ public final class Project {
     }
     public func object(_ kind: ObjectKind, _ name: String) throws -> DBObject? { try objects(kind).first { $0.name == name } }
     public func renameObject(_ kind: ObjectKind, _ old: String, _ new: String) throws {
-        if kind == .table { try renameTable(old, new); return }
+        if kind == .table { try renameTableWithAutoCorrect(old, new); return }
         try db.execute("UPDATE _mx_objects SET name=?, modified=? WHERE kind=? AND name=?", [.text(new), .real(Date().timeIntervalSince1970), .text(kind.rawValue), .text(old)])
     }
     public func deleteObject(_ kind: ObjectKind, _ name: String) throws {
