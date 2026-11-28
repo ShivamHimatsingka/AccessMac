@@ -130,6 +130,7 @@ struct TableDesignView: View {
                 prop("Required") { AccessPicker(selection: f.required, options: [("No", false), ("Yes", true)]) }
                 prop("Indexed") { AccessPicker(selection: Binding(get: { f.wrappedValue.unique ? 2 : (f.wrappedValue.indexed ? 1 : 0) }, set: { v in var x = f.wrappedValue; x.unique = v == 2; x.indexed = v == 1; f.wrappedValue = x }), options: [("No", 0), ("Yes (Duplicates OK)", 1), ("Yes (No Duplicates)", 2)]) }
                 prop("Caption") { TextField("Column heading (optional)", text: f.caption).textFieldStyle(.plain) }
+                if t == .shortText || t == .longText || t == .hyperlink { prop("Allow Zero Length") { AccessPicker(selection: f.allowZeroLength, options: [("No", false), ("Yes", true)]) } }
                 if t == .shortText || t == .hyperlink { prop("Input Mask") { TextField("e.g. (000) 000-0000  or  >LL00", text: f.inputMask).textFieldStyle(.plain) } }
                 if [.shortText, .integer, .bigInteger, .decimal, .double, .single, .currency, .hyperlink].contains(t) {
                     prop("Row Source") { TextField("a;b;c  |  Table.Field  |  Table  |  SELECT …", text: f.lookupSource).textFieldStyle(.plain) }

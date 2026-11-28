@@ -85,6 +85,10 @@ public final class TableData {
                 else if f.limitToList { throw DBError("The text you entered isn't an item in the list.\n\nSelect an item from the list, or enter text that matches one of the listed items.") }
             }
         }
+        if t == "\"\"", [.shortText, .longText, .hyperlink].contains(f.type) {      // typing "" enters a zero-length string
+            if f.allowZeroLength { return .text("") }
+            throw DBError("The field '\(f.name)' cannot contain a zero-length string.")
+        }
         if t.isEmpty {
             if f.required && f.type != .autoNumber { throw DBError("Field '\(f.name)' cannot contain a Null value because the Required property is set to True.") }
             return .null

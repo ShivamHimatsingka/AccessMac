@@ -1442,4 +1442,16 @@ final class AccessKitTests: XCTestCase {
         tp.indexes = []; try p.setTableProperties("Ev", tp)
         _ = try TableData(project: p, table: "Ev").insert(["Start": "1", "Stop": "9", "Room": "A"])
     }
+
+    func testAllowZeroLength() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acczl-\(UUID().uuidString).sqlite"))
+        var a = FieldDef(name: "A", type: .shortText); a.allowZeroLength = true
+        var b = FieldDef(name: "B", type: .shortText); b.allowZeroLength = false
+        try p.createTable(TableDef(name: "Z", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), a, b]))
+        let td = try TableData(project: p, table: "Z")
+        let id = try td.insert(["A": "\"\"", "B": "x"])
+        XCTAssertEqual(try p.db.scalar("SELECT length(A) FROM Z WHERE ID=?", [.int(id)]).description, "0"); XCTAssertFalse(try p.db.scalar("SELECT A FROM Z WHERE ID=?", [.int(id)]).isNull)
+        XCTAssertThrowsError(try td.update(rowid: id, field: "B", text: "\"\""))
+        try td.update(rowid: id, field: "A", text: ""); XCTAssertTrue(try p.db.scalar("SELECT A FROM Z WHERE ID=?", [.int(id)]).isNull)
+    }
 }
