@@ -69,6 +69,7 @@ extension AccessFunctions {
         f("SYD", 4) { a in real(FinancialMath.syd(cost: d(a[0]), salvage: d(a[1]), life: d(a[2]), period: d(a[3]))) }
         for n in Int32(4)...5 { f("DDB", n) { a in real(FinancialMath.ddb(cost: d(a[0]), salvage: d(a[1]), life: d(a[2]), period: d(a[3]), factor: a.count > 4 ? d(a[4], 2) : 2)) } }
         f("AccPow", 2) { a in guard let x = num(a[0]), let y = num(a[1]) else { return .null }; return number(pow(x, y)) }
+        f("AccIDiv", 2) { a in guard let x = num(a[0]), let y = num(a[1]) else { return .null }; let d = y.rounded(.toNearestOrEven); if d == 0 { return .null }; return number((x.rounded(.toNearestOrEven) / d).rounded(.towardZero)) }
         // --- conversion / inspection
         f("StrConv", 2) { a in
             if a[0].isNull { return .null }

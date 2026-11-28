@@ -1480,4 +1480,31 @@ final class AccessKitTests: XCTestCase {
         try p.copyObject(.report, "R", "R2"); XCTAssertEqual(try p.objects(.report).map(\.name).sorted(), ["R", "R2"])
         XCTAssertThrowsError(try p.copyObject(.report, "R", "R2")); XCTAssertThrowsError(try p.copyObject(.report, "Nope", "X")); XCTAssertThrowsError(try p.copyObject(.report, "R", "  "))
     }
+
+    func testAccessSQLResultBattery() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accsb-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Emp", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Dept", type: .shortText), FieldDef(name: "Pay", type: .currency), FieldDef(name: "Hired", type: .dateTime)]))
+        try p.db.execute("INSERT INTO Emp(Name,Dept,Pay,Hired) VALUES ('Ann','IT',5000,'2020-03-01'),('Bob','IT',4000,'2021-07-15'),('Cy','HR',3000,'2019-01-10'),('Di','HR',3500,'2022-11-30'),('Ed',NULL,1000,NULL)")
+        let r = QueryRunner(project: p)
+        func col(_ sql: String) throws -> [String] { try r.execute(sql: sql).rows.map { $0.map(\.description).joined(separator: "|") } }
+        XCTAssertEqual(try col("SELECT TOP 2 Name FROM Emp ORDER BY Pay DESC"), ["Ann", "Bob"])
+        XCTAssertEqual(try col("SELECT TOP 40 PERCENT Name FROM Emp ORDER BY Pay DESC"), ["Ann", "Bob"])
+        XCTAssertEqual(try col("SELECT Name FROM Emp WHERE Name Like 'A*' OR Name LIKE '?o?'"), ["Ann", "Bob"])
+        XCTAssertEqual(try col("SELECT Name FROM Emp WHERE Hired > #1/1/2021#"), ["Bob", "Di"])
+        XCTAssertEqual(try col("SELECT TOP 50 PERCENT Name FROM Emp WHERE Pay > ? ORDER BY Pay DESC".replacingOccurrences(of: "?", with: "500")), ["Ann", "Bob", "Di"])
+        XCTAssertEqual(try col("SELECT Name & ' (' & Dept & ')' AS L FROM Emp WHERE Dept = 'HR'"), ["Cy (HR)", "Di (HR)"])
+        XCTAssertEqual(try col("SELECT Dept, Count(*) AS N FROM Emp GROUP BY Dept HAVING Count(*) > 1 ORDER BY Dept"), ["HR|2", "IT|2"])
+        XCTAssertEqual(try col("SELECT Format(Hired,'yyyy') AS Y, Sum(Pay) FROM Emp WHERE Hired Is Not Null GROUP BY Format(Hired,'yyyy') ORDER BY 1"), ["2019|3000", "2020|5000", "2021|4000", "2022|3500"])
+        XCTAssertEqual(try col("SELECT Name FROM Emp WHERE Pay > (SELECT Avg(Pay) FROM Emp)"), ["Ann", "Bob", "Di"])
+        XCTAssertEqual(try col("SELECT Name, Nz(Dept,'none') FROM Emp WHERE ID = 5"), ["Ed|none"])
+        XCTAssertEqual(try col("SELECT DateDiff('yyyy', Hired, #1/1/2023#) FROM Emp WHERE Name='Ann'"), ["3"])
+        XCTAssertEqual(try col("SELECT Switch(Pay>4500,'A',Pay>3000,'B',True,'C') FROM Emp ORDER BY ID"), ["A", "B", "C", "B", "C"])
+        XCTAssertEqual(try col("SELECT Name FROM Emp WHERE Month(Hired) = 3"), ["Ann"])
+        XCTAssertEqual(try col("SELECT Sum(IIf(Dept='IT',Pay,0)) FROM Emp"), ["9000"])
+        XCTAssertEqual(try col("SELECT Count(*) FROM (SELECT DISTINCT Dept FROM Emp)"), ["3"])
+        XCTAssertEqual(try col("SELECT Name FROM Emp WHERE Name Not Like 'A*' AND Dept Is Not Null ORDER BY ID"), ["Bob", "Cy", "Di"])
+        XCTAssertEqual(try col("SELECT DLookup('Name','Emp','ID=2'), DCount('*','Emp'), DSum('Pay','Emp','Dept=\"IT\"') FROM Emp WHERE ID=1"), ["Bob|5|9000"])
+        XCTAssertEqual(try col("SELECT Int(Pay/1000), Pay Mod 1000, Pay \\ 1000 FROM Emp WHERE Name='Di'"), ["3|500|3"])
+        XCTAssertEqual(try col("SELECT Choose(2,'a','b','c'), IsNull(NULL), Sgn(-4), Abs(-3), Fix(-7/2) FROM Emp WHERE ID=1"), ["b|1|-1|3|-3"])
+    }
 }

@@ -26,7 +26,7 @@ public enum AccessSQL {
         }
         var out = ""; var params: [String] = []
         var i = 0; var prevWord = ""
-        var topN: String? = nil
+        var topN: String? = nil; var topPercent = false
 
         func isIdentChar(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" }
         func nextNonSpace(_ from: Int) -> Character? { var k = from; while k < chars.count, chars[k] == " " || chars[k] == "\t" || chars[k] == "\n" { k += 1 }; return k < chars.count ? chars[k] : nil }
@@ -84,8 +84,7 @@ public enum AccessSQL {
             // Table!Field
             if c == "!" { out.append("."); i += 1; continue }
             if c == "&" { out += "||"; i += 1; continue }
-            if c == "\\" { out += "/"; i += 1; continue }
-            if c == "^" {   // power operator: Left ^ Right -> AccPow(Left, Right)
+            if c == "^" || c == "\\" {   // power / integer-division operators: Left op Right -> AccPow / AccIDiv(Left, Right)
                 let leftRe = "(?:[A-Za-z_][A-Za-z0-9_]*\\s*)?\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\)$|\"[^\"]*\"(?:\\.\"[^\"]*\")?$|[A-Za-z0-9_\\.]+$"
                 while out.hasSuffix(" ") { out.removeLast() }
                 if var r = out.range(of: leftRe, options: .regularExpression) {
@@ -97,8 +96,9 @@ public enum AccessSQL {
                     if j < chars.count, chars[j] == "-" || chars[j] == "+" { right.append(chars[j]); j += 1 }
                     if j < chars.count, chars[j] == "(" { var d = 0; while j < chars.count { right.append(chars[j]); if chars[j] == "(" { d += 1 } else if chars[j] == ")" { d -= 1; if d == 0 { j += 1; break } }; j += 1 } }
                     else { while j < chars.count, isIdentChar(chars[j]) || chars[j] == "." { right.append(chars[j]); j += 1 } }
-                    if !right.isEmpty { out.replaceSubrange(r, with: "AccPow(\(left), \(right))"); i = j; prevWord = ""; continue }
+                    if !right.isEmpty { out.replaceSubrange(r, with: "\(c == "^" ? "AccPow" : "AccIDiv")(\(left), \(right))"); i = j; prevWord = ""; continue }
                 }
+                if c == "\\" { out += "/"; i += 1; continue }
             }
             if isIdentChar(c) {
                 var w = ""; var k = i
@@ -127,7 +127,7 @@ public enum AccessSQL {
                     var p = k; while p < chars.count, chars[p] == " " { p += 1 }
                     var num = ""; while p < chars.count, chars[p].isNumber { num.append(chars[p]); p += 1 }
                     if !num.isEmpty { topN = num; k = p; var s = p; while s < chars.count, chars[s] == " " { s += 1 }
-                        if s + 6 < chars.count, String(chars[s..<(s + 7)]).uppercased() == "PERCENT" { k = s + 7 } }
+                        if s + 6 < chars.count, String(chars[s..<(s + 7)]).uppercased() == "PERCENT" { k = s + 7; topPercent = true } }
                     else { out += w }
                 default: out += w
                 }
@@ -141,7 +141,10 @@ public enum AccessSQL {
         if let n = topN {
             var trailing = ""
             if result.hasSuffix(";") { result.removeLast(); trailing = ";" }
-            result += " LIMIT \(n)" + trailing
+            if topPercent {      // TOP n PERCENT: the first ceil(n% of the rows)
+                params += params
+                result = "SELECT * FROM (\(result)) LIMIT (SELECT (COUNT(*) * \(n) + 99) / 100 FROM (\(result)))" + trailing
+            } else { result += " LIMIT \(n)" + trailing }
         }
         return Result(sql: result, parameters: params)
     }
