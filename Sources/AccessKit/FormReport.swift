@@ -31,9 +31,12 @@ public struct ControlDef: Codable, Equatable, Identifiable {
     public var format = "", decimals: Int? = nil     // number format (see NumberFormat)
     public var rules: [ControlRule] = []            // conditional formatting
     public var textAlign: String? = nil      // nil/"left", "center", "right"
+    public var locked = false                  // Locked: the value can be selected and copied but not edited
+    public var controlTip = ""                // tooltip shown on hover
+    public var defaultValue = ""               // Default Value for new records (literal or =expression)
     public var events: [String: String] = [:]   // control events: AfterUpdate, OnDblClick, OnGotFocus, OnLostFocus -> "macro:X" / "script:X"
     public var page: String = ""             // tab page this control belongs to (parent Tab Control)
-    enum CodingKeys: String, CodingKey { case events, id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals, rules }
+    enum CodingKeys: String, CodingKey { case locked, controlTip, defaultValue, events, id, type, name, x, y, w, h, caption, field, rowSource, options, subformName, linkChild, linkMaster, onClick, fontName, fontSize, bold, italic, underline, foreColor, backColor, borderColor, validationRule, validationText, tabIndex, enabled, visible, page, textAlign, format, decimals, rules }
     /// Tolerant decoding: forms saved by older versions (missing newer keys) must still load.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -54,6 +57,7 @@ public struct ControlDef: Codable, Equatable, Identifiable {
         tabIndex = try c.decodeIfPresent(Int.self, forKey: .tabIndex) ?? 0
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true; visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
         events = try c.decodeIfPresent([String: String].self, forKey: .events) ?? [:]
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false; controlTip = try c.decodeIfPresent(String.self, forKey: .controlTip) ?? ""; defaultValue = try c.decodeIfPresent(String.self, forKey: .defaultValue) ?? ""
         page = try c.decodeIfPresent(String.self, forKey: .page) ?? ""; textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign)
         format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""; decimals = try c.decodeIfPresent(Int.self, forKey: .decimals)
         rules = try c.decodeIfPresent([ControlRule].self, forKey: .rules) ?? []

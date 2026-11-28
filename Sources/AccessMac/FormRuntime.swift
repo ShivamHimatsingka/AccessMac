@@ -150,7 +150,11 @@ final class FormRuntime: ObservableObject {
         do { let id = try td.insert(pending); isNew = false; pending = [:]; reload(keep: id); runEvent("AfterInsert"); runEvent("AfterUpdate"); return true } catch { onError(error); return false }
     }
     func newRecord() { guard def.allowAdditions, td != nil else { return }; if isNew, !saveRecord() { return }; isNew = true; pending = [:]; values = [:]
-        for f in fields where !f.defaultValue.isEmpty { /* defaults applied by DB on insert */ }; syncHost() }
+        for c in def.controls where !c.defaultValue.isEmpty && !c.field.isEmpty && !c.field.hasPrefix("=") && fields.contains(where: { $0.name == c.field }) {
+            let v = c.defaultValue.hasPrefix("=") ? evaluate(c.defaultValue) : c.defaultValue.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            pending[c.field] = v
+        }
+        syncHost() }
     func deleteRecord() {
         guard def.allowDeletions, let td = td else { return }
         if isNew { isNew = false; pending = [:]; reload(); return }

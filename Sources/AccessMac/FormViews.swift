@@ -59,7 +59,7 @@ struct ControlView: View {
             case .label: Text(ov("caption") ?? c.caption).font(font).underline(c.underline).foregroundColor(fore).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlign)
             case .textBox:
                 if live && !c.field.isEmpty && !c.field.hasPrefix("=") {
-                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable, font: font, align: textAlignmentValue, display: c.format.isEmpty || c.format == "General Number" ? nil : { NumberFormat.apply($0, format: c.format, decimals: c.decimals) }, requestFocus: rt.focusControl?.caseInsensitiveCompare(c.name) == .orderedSame, onFocused: { rt.focusControl = nil }, fore: fore, revision: rt.revision) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
+                    BoundText(initial: val, multiline: c.h > 40, enabled: c.enabled && rt.editable && !c.locked, font: font, align: textAlignmentValue, display: c.format.isEmpty || c.format == "General Number" ? nil : { NumberFormat.apply($0, format: c.format, decimals: c.decimals) }, requestFocus: rt.focusControl?.caseInsensitiveCompare(c.name) == .orderedSame, onFocused: { rt.focusControl = nil }, fore: fore, revision: rt.revision) { rt.commit(c.field, $0, control: c) }.padding(.horizontal, 3)
                 } else { Text(showData ? NumberFormat.apply(val, format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "Unbound" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.h > 40 ? (c.textAlign == "center" ? .top : (c.textAlign == "right" ? .topTrailing : .topLeading)) : frameAlign).padding(.horizontal, 3) }
             case .calculated: Text(showData ? NumberFormat.apply(rt.evaluate(c.field), format: c.format, decimals: c.decimals) : (c.field.isEmpty ? "=expression" : c.field)).font(font).underline(c.underline).foregroundColor(showData ? fore : .secondary).padding(.horizontal, 3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             case .button:
@@ -96,6 +96,7 @@ struct ControlView: View {
             }
         }
         .frame(width: c.w, height: c.h)
+        .help(c.controlTip)
         .simultaneousGesture(TapGesture(count: 2).onEnded { if live, c.events["OnDblClick"] != nil { rt.runControlEvent(c, "OnDblClick") } })
         .background(c.type == .label || c.type == .button ? Color.clear : Color(hexString: ov("backcolor") ?? (activeRule.flatMap { $0.backColor.isEmpty ? nil : $0.backColor }) ?? c.backColor))
         .overlay(c.type == .label || c.type == .button || c.type == .navigation ? nil : Rectangle().stroke(Color(hexString: c.borderColor), lineWidth: 1))
@@ -507,6 +508,9 @@ struct PropertySheet: View {
             row("Link Child Fields") { tf(c.linkChild) }; row("Link Master Fields") { tf(c.linkMaster) } }
         if t == .button { row("On Click") { actionPicker(c.onClick) } }
         if t != .label && t != .button { row("After Update") { actionPicker(Binding(get: { c.wrappedValue.events["AfterUpdate"] ?? "" }, set: { c.wrappedValue.events["AfterUpdate"] = $0.isEmpty ? nil : $0 })) } }
+        if t != .label { row("Locked") { Toggle("", isOn: c.locked).labelsHidden() } }
+        if t != .label && t != .button && t != .subform { row("Default Value") { TextField("", text: c.defaultValue).textFieldStyle(.plain) } }
+        row("ControlTip Text") { TextField("", text: c.controlTip).textFieldStyle(.plain) }
         row("On Dbl Click") { actionPicker(Binding(get: { c.wrappedValue.events["OnDblClick"] ?? "" }, set: { c.wrappedValue.events["OnDblClick"] = $0.isEmpty ? nil : $0 })) }
         if t != .tab { row("Tab Page") { tf(c.page) } }
         Divider()

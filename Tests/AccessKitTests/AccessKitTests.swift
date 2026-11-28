@@ -2059,4 +2059,12 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(cats, ["a", "", "b", "", "a"])
         XCTAssertTrue(ReportDef.from(json: r.json()).columns[ci].hideDuplicates)
     }
+
+    func testControlLockedTipAndDefaultPersist() {
+        var c = ControlDef(type: .textBox, name: "t", field: "N"); c.locked = true; c.controlTip = "Name"; c.defaultValue = "=Date()"
+        var f = FormDef(); f.controls = [c]
+        let g = FormDef.from(json: f.json()).controls[0]
+        XCTAssertTrue(g.locked); XCTAssertEqual(g.controlTip, "Name"); XCTAssertEqual(g.defaultValue, "=Date()")
+        XCTAssertFalse(FormDef.from(json: "{\"controls\":[{\"name\":\"x\"}]}").controls[0].locked)
+    }
 }
