@@ -1816,4 +1816,19 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try p.db.query("SELECT Name FROM R ORDER BY ID").rows.map { $0[0].description }, ["X Lee", "Xds"])
         XCTAssertThrowsError(try td.replaceAll(spec: FindSpec(find: "ab", match: .whole), with: "toolongvalue"))
     }
+
+    func testVBAModulesShareProceduresAndClassModules() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accvm-\(UUID().uuidString).sqlite"))
+        try p.saveObject(.module, name: "Shapes", definition: "' @classmodule\nPrivate w As Double\nPublic Property Get Width() As Double\n Width = w\nEnd Property\nPublic Property Let Width(v As Double)\n w = v\nEnd Property\nPublic Function Area() As Double\n Area = w * w\nEnd Function\n")
+        try p.saveObject(.module, name: "Helpers", definition: "Function Twice(n As Long) As Long\n Twice = n * 2\nEnd Function\nPrivate Function Hidden() As Long\n Hidden = 1\nEnd Function\n")
+        let out = try vba("""
+        ' @permissions read
+        Sub Main()
+            Dim s As New Shapes
+            s.width = 4
+            Debug.Print twice(s.Area()), s.Width
+        End Sub
+        """, project: p)
+        XCTAssertEqual(out, "32\t4")
+    }
 }

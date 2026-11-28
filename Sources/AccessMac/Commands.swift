@@ -157,6 +157,11 @@ extension AppState {
             saveWizardQuery(named: "\(a) Without Matching \(b)", sql: QueryWizards.unmatchedSQL(table: a, field: fa, other: b, otherField: fb))
         case "new.macro": createObject(.macro)
         case "new.module": createObject(.module)
+        case "new.classmodule":
+            guard let p = project else { break }
+            var n = "Class1"; var i = 1; let have = Set(((try? p.objects(.module)) ?? []).map(\.name)); while have.contains(n) { i += 1; n = "Class\(i)" }
+            try? p.saveObject(.module, name: n, definition: "' @classmodule\n' @permissions read, write\nOption Explicit\n\n' Use from any module:  Dim x As New \(n)\nPrivate mValue As Long\n\nPublic Property Get Value() As Long\n    Value = mValue\nEnd Property\n\nPublic Property Let Value(ByVal v As Long)\n    mValue = v\nEnd Property\n\nPublic Sub Class_Initialize()\n    mValue = 0\nEnd Sub\n")
+            navVersion += 1; openDoc(.module(n))
         case "new.vba":
             guard let p = project else { break }
             var n = "Module1"; var i = 1; let have = Set(((try? p.objects(.module)) ?? []).map(\.name)); while have.contains(n) { i += 1; n = "Module\(i)" }

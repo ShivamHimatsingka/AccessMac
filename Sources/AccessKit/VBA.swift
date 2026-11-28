@@ -85,7 +85,20 @@ public enum VBA {
 
     struct Block { enum Kind { case ifB, forB, doB, whileB, select(Int), with(Int), proc(String, Bool), cls }; var kind: Kind }
 
-    public static func transpile(_ source: String) throws -> Result {
+    /// Names of the procedures and classes a VBA source declares (used to share them between modules).
+    public static func declaredNames(_ source: String) -> (procs: [String], classes: [String]) {
+        var procs: [String] = [], classes: [String] = []
+        for line in source.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if let r = t.range(of: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)*(?:sub|function)\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { if !t.lowercased().hasPrefix("private ") { procs.append(String(t[r]).split(separator: " ").last.map(String.init)?.components(separatedBy: "(")[0] ?? "") } }
+            if let r = t.range(of: "^(?:public\\s+|private\\s+|friend\\s+)*property\\s+(?:get|let|set)\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { procs.append(String(t[r]).split(separator: " ").last.map(String.init)?.components(separatedBy: "(")[0] ?? "") }
+            if let r = t.range(of: "^public\\s+(?!sub|function|property|class|const|type)(\\w+)", options: [.regularExpression, .caseInsensitive]) { procs.append(String(t[r]).split(separator: " ").last.map(String.init) ?? "") }
+            if let r = t.range(of: "^(?:public\\s+|private\\s+)?class\\s+(\\w+)", options: [.regularExpression, .caseInsensitive]) { classes.append(String(t[r]).split(separator: " ").last.map(String.init) ?? "") }
+        }
+        return (procs.filter { !$0.isEmpty }, classes.filter { !$0.isEmpty })
+    }
+
+    public static func transpile(_ source: String, externalClasses: [String] = [], externalNames: [String] = []) throws -> Result {
         // 1. line continuations, comments, strings
         var strings: [String] = []
         var logical: [String] = []; var carry = ""
@@ -139,6 +152,8 @@ public enum VBA {
         var errLabel: String? = nil; var errOpen = false; var errInHandler = false
         // classes: names, member names
         var userClasses: [String: String] = [:]; var memberNames = Set<String>()
+        for c in externalClasses { userClasses[c.lowercased()] = c }
+        for n in externalNames { memberNames.insert(n.lowercased()) }
         do {
             var inCls = false
             let memRe = try NSRegularExpression(pattern: "^(?:public\\s+|private\\s+|friend\\s+|static\\s+)?(?:sub|function|property\\s+(?:get|let|set))\\s+([A-Za-z_]\\w*)", options: .caseInsensitive)
@@ -157,6 +172,7 @@ public enum VBA {
         var canon: [String: String] = [:]; var arrays = Set<String>()
         for n in builtins + extraBuiltins { canon[n.lowercased()] = n }
         canon["date"] = "Date_"; canon["time"] = "Time_"; canon["string"] = "String_"; canon["array"] = "Array_"; canon["dictionary"] = "Dictionary_"; canon["createobject"] = "CreateObject"; canon["me"] = "Me"
+        for n in externalNames + externalClasses { canon[n.lowercased()] = n }
         let identRe = try NSRegularExpression(pattern: "[A-Za-z_][A-Za-z0-9_]*")
         for l in logical {
             let low = l.lowercased()

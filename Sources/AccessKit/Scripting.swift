@@ -35,6 +35,8 @@ public final class ScriptEngine {
         return (s.hasPrefix("select") || s.hasPrefix("with") || s.hasPrefix("explain")) && !s.contains(";")
     }
 
+    /// First line of a class module's source.
+    public static let classMarker = "' @classmodule"
     @discardableResult
     public func run(name: String, source: String) throws -> String {
         let req = ScriptEngine.requestedPermissions(source)
@@ -107,8 +109,17 @@ public final class ScriptEngine {
 
         var program = source
         if VBA.looksLikeVBA(source) {
-            let t = try VBA.transpile(source)
-            program = VBA.runtime + "\n" + t.js + "\n" + (t.entry.map { "\($0)();" } ?? "")
+            // other modules in the database share their public procedures; class modules supply classes
+            var libJS = ""; var names: [String] = [], classes: [String] = []
+            var libs: [(String, String)] = []
+            for o in (try? project.objects(.module)) ?? [] where o.name != name && VBA.looksLikeVBA(o.definition) {
+                let isClass = o.definition.hasPrefix(ScriptEngine.classMarker)
+                let src = isClass ? "Class \(o.name)\n\(o.definition)\nEnd Class" : o.definition
+                let d = VBA.declaredNames(src); names += d.procs; classes += d.classes; libs.append((o.name, src))
+            }
+            for (_, src) in libs { if let t = try? VBA.transpile(src, externalClasses: classes, externalNames: names) { libJS += t.js + "\n" } }
+            let t = try VBA.transpile(source.hasPrefix(ScriptEngine.classMarker) ? "Class \(name)\n\(source)\nEnd Class" : source, externalClasses: classes, externalNames: names)
+            program = VBA.runtime + "\n" + libJS + t.js + "\n" + (source.hasPrefix(ScriptEngine.classMarker) ? "" : (t.entry.map { "\($0)();" } ?? ""))
         }
         let result = ctx.evaluateScript(program)
         if let f = failure { throw DBError(f) }
