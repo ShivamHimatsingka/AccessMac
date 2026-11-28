@@ -1884,4 +1884,16 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try p.relationships().count, 1)
         XCTAssertThrowsError(try TableAnalyzer.split(p, table: "Sales", fields: ["ID"], lookup: "X"))
     }
+
+    func testSwitchboardManager() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accsw-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Items", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true)]))
+        try p.saveObject(.form, name: "Orders", definition: FormDef().json()); try p.saveObject(.report, name: "Sales", definition: ReportDef().json())
+        let items = Switchboard.parse("form:Orders, report:Sales = Sales Report, table:Items")
+        XCTAssertEqual(items.map(\.label), ["Orders", "Sales Report", "Items"])
+        let f = try Switchboard.create(p, items: items)
+        XCTAssertEqual(f.controls.filter { $0.type == .button }.map(\.caption), ["Orders", "Sales Report", "Items"])
+        let m = MacroDef.from(json: try XCTUnwrap(try p.object(.macro, "Switchboard: Sales Report")).definition); XCTAssertEqual(m.steps.first?.action, .openReport)
+        XCTAssertThrowsError(try Switchboard.create(p, name: "S2", items: [Switchboard.Item(kind: .form, name: "Nope")]))
+    }
 }

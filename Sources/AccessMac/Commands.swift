@@ -138,6 +138,10 @@ extension AppState {
             guard let v = promptText("Table Analyzer", "Fields that repeat: \(hint.isEmpty ? "none" : hint)\n\nFields to move into a new table (comma separated):", initial: "") , !v.isEmpty else { break }
             guard let name = promptText("Table Analyzer", "Name for the new table:", initial: "\(t)Lookup") else { break }
             do { let n = try TableAnalyzer.split(p, table: t, fields: v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }, lookup: name); navVersion += 1; openDocRefresh(t); info("Created '\(name)' with \(n) records and linked it to '\(t)'.", title: "Table Analyzer") } catch { showError(error) }
+        case "new.switchboard":
+            guard let p = project else { break }
+            guard let v = promptText("Switchboard Manager", "Items: kind:Name[=Button text], comma separated (forms, reports, tables, queries, macros):", initial: ((try? p.objects(.form)) ?? []).prefix(3).map { "form:\($0.name)" }.joined(separator: ", ")) else { break }
+            do { try Switchboard.create(p, items: Switchboard.parse(v)); navVersion += 1; openDoc(.form("Switchboard")) } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }
