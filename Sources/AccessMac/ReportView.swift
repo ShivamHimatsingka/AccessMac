@@ -206,6 +206,7 @@ struct ReportDocView: View {
             row("Sort By") { AccessPicker(selection: $def.sortBy, options: [("(none)", "")] + fields.map { ($0.name, $0.name) }) }
             row("Orientation") { Picker("", selection: $def.landscape) { Text("Portrait").tag(false); Text("Landscape").tag(true) }.pickerStyle(.segmented).labelsHidden() }
             row("Paper") { AccessPicker(selection: Binding(get: { def.pageWidth == 595 ? "A4" : (def.pageHeight == 1008 ? "Legal" : "Letter") }, set: { switch $0 { case "A4": def.pageWidth = 595; def.pageHeight = 842; case "Legal": def.pageWidth = 612; def.pageHeight = 1008; default: def.pageWidth = 612; def.pageHeight = 792 } }), options: [("Letter", "Letter"), ("A4", "A4"), ("Legal", "Legal")]) }
+            row("Page Break Every (rows)") { TextField("0", value: $def.pageBreakEvery, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
             row("Margins") { Picker("", selection: Binding(get: { ReportMargins.preset(for: def.margin)?.rawValue ?? "Custom" }, set: { if let m = ReportMargins(rawValue: $0) { def.margin = m.points } })) { ForEach(ReportMargins.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }; Text("Custom").tag("Custom") }.labelsHidden() }
             row("Margin (pt)") { TextField("", value: $def.margin, formatter: NumberFormatter()).textFieldStyle(.roundedBorder) }
             row("Page Header") { TextField("e.g. Confidential — [Date]", text: $def.pageHeaderText).textFieldStyle(.roundedBorder) }

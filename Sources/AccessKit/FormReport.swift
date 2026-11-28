@@ -223,10 +223,11 @@ public struct ReportDef: Codable, Equatable {
     public var hideDetails = false              // show only group headers/footers and totals
     public var groupInterval = ""              // "", firstLetter, year, quarter, month, day
     public var sortDescending = false
+    public var pageBreakEvery = 0                // Insert Page Break: start a new page after this many detail rows (0 = off)
     public var pageBreakAfterGroup = false       // force a new page after each group
     public var chartField = ""     // optional: bar chart of the first aggregate column per group
     public init() {}
-    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakAfterGroup, groupBy2, controls, theme, bandColor, titleColor, chartField, pageFooterText, pageHeaderText }
+    enum CodingKeys: String, CodingKey { case recordSource, title, columns, groupBy, sortBy, landscape, pageWidth, pageHeight, margin, showPageNumbers, showDate, conditional, grandTotals, hideDetails, groupInterval, sortDescending, pageBreakEvery, pageBreakAfterGroup, groupBy2, controls, theme, bandColor, titleColor, chartField, pageFooterText, pageHeaderText }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         recordSource = try c.decodeIfPresent(String.self, forKey: .recordSource) ?? ""; title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
@@ -235,6 +236,7 @@ public struct ReportDef: Codable, Equatable {
         margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 40; showPageNumbers = try c.decodeIfPresent(Bool.self, forKey: .showPageNumbers) ?? true; showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
         pageFooterText = try c.decodeIfPresent(String.self, forKey: .pageFooterText) ?? "Page [Page] of [Pages]"; pageHeaderText = try c.decodeIfPresent(String.self, forKey: .pageHeaderText) ?? ""
         conditional = try c.decodeIfPresent([ConditionalFormat].self, forKey: .conditional) ?? []; grandTotals = try c.decodeIfPresent(Bool.self, forKey: .grandTotals) ?? true; chartField = try c.decodeIfPresent(String.self, forKey: .chartField) ?? ""
+        pageBreakEvery = try c.decodeIfPresent(Int.self, forKey: .pageBreakEvery) ?? 0
         hideDetails = try c.decodeIfPresent(Bool.self, forKey: .hideDetails) ?? false; groupInterval = try c.decodeIfPresent(String.self, forKey: .groupInterval) ?? ""; sortDescending = try c.decodeIfPresent(Bool.self, forKey: .sortDescending) ?? false; pageBreakAfterGroup = try c.decodeIfPresent(Bool.self, forKey: .pageBreakAfterGroup) ?? false; groupBy2 = try c.decodeIfPresent(String.self, forKey: .groupBy2) ?? ""; controls = try c.decodeIfPresent([ReportControl].self, forKey: .controls) ?? []; theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? ""; bandColor = try c.decodeIfPresent(String.self, forKey: .bandColor) ?? "#D5DBE6"; titleColor = try c.decodeIfPresent(String.self, forKey: .titleColor) ?? "#3E5A80"
     }
     public func json() -> String { String(data: (try? JSONEncoder().encode(self)) ?? Data(), encoding: .utf8) ?? "{}" }
@@ -330,6 +332,12 @@ public enum ReportEngine {
             }
         }
         if report.grandTotals && report.columns.contains(where: { !$0.aggregate.isEmpty }) { lines.append(Line(kind: .grandTotal, cells: totals(r.rows), colors: [])) }
+        if report.pageBreakEvery > 0 {
+            var out: [Line] = []; var n = 0
+            for l in lines { out.append(l); if l.kind == .detail { n += 1; if n % report.pageBreakEvery == 0 { out.append(Line(kind: .pageBreak, cells: [], colors: [])) } } }
+            if let last = out.last, last.kind == .pageBreak { out.removeLast() }
+            return out
+        }
         return lines
     }
 

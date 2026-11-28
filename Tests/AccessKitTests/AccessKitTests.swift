@@ -1923,4 +1923,16 @@ final class AccessKitTests: XCTestCase {
         let d = try Data(contentsOf: u); XCTAssertTrue(d.starts(with: Data("%PDF".utf8))); XCTAssertGreaterThan(d.count, 1500)
         XCTAssertEqual(PDFDocument(url: u)?.pageCount, 1); XCTAssertTrue(PDFDocument(url: u)?.string?.contains("cascade delete") == true)
     }
+
+    func testReportPageBreakEveryNRows() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpb-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "I", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText)]))
+        for k in 1...7 { try p.db.execute("INSERT INTO I(N) VALUES ('r\(k)')") }
+        var r = ReportDef.generate(for: try p.loadTable("I")); r.pageBreakEvery = 3
+        let lines = try ReportEngine.layout(project: p, report: r)
+        XCTAssertEqual(lines.filter { $0.kind == .pageBreak }.count, 2); XCTAssertEqual(lines.filter { $0.kind == .detail }.count, 7)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("pb-\(UUID().uuidString).pdf")
+        try ReportEngine.renderPDF(project: p, report: r, to: u); XCTAssertGreaterThanOrEqual(PDFDocument(url: u)?.pageCount ?? 0, 3)
+        XCTAssertEqual(ReportDef.from(json: r.json()).pageBreakEvery, 3)
+    }
 }
