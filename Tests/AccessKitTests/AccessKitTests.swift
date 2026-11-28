@@ -2245,4 +2245,28 @@ final class AccessKitTests: XCTestCase {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("rg-\(UUID().uuidString).pdf"); try ReportEngine.renderPDF(project: p, report: r, to: u)
         XCTAssertGreaterThan(PDFDocument(url: u)?.pageCount ?? 0, 0)
     }
+
+    func testQueryDesignerTypesBattery() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accqd-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "S", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Region", type: .shortText), FieldDef(name: "Qtr", type: .shortText), FieldDef(name: "Amt", type: .integer)]))
+        try p.db.execute("INSERT INTO S(Region,Qtr,Amt) VALUES ('N','Q1',10),('N','Q2',20),('S','Q1',5),('S','Q1',7),('S','Q2',30)")
+        let r = QueryRunner(project: p)
+        // totals query with criteria + sort
+        var q = QueryDef(); q.tables = ["S"]; q.useGrouping = true
+        q.fields = [QueryField(table: "S", field: "Region", sort: "ASC"), { var f = QueryField(table: "S", field: "Amt", alias: "Total"); f.aggregate = .sum; return f }()]
+        XCTAssertEqual(try r.run(q).rows.map { $0.map(\.description).joined(separator: ",") }, ["N,30", "S,42"])
+        // parameter query
+        var pq = QueryDef(); pq.tables = ["S"]; pq.fields = [QueryField(table: "S", field: "Amt", sort: "ASC", criteria: "> [Min amount]")]
+        XCTAssertEqual(try r.run(pq, parameters: ["Min amount": "9"]).rows.map { $0[0].description }, ["10", "20", "30"])
+        // crosstab through SQL
+        let ct = try r.execute(sql: "TRANSFORM Sum(Amt) AS T SELECT Region FROM S GROUP BY Region PIVOT Qtr")
+        XCTAssertEqual(ct.columns, ["Region", "Q1", "Q2"]); XCTAssertEqual(ct.rows.map { $0.map(\.description).joined(separator: ",") }, ["N,10,20", "S,12,30"])
+        // make-table, append, update, delete designer queries
+        var mk = QueryDef(); mk.type = .makeTable; mk.targetTable = "Big"; mk.tables = ["S"]; mk.fields = [QueryField(table: "S", field: "Region"), QueryField(table: "S", field: "Amt", criteria: ">= 20")]
+        _ = try r.run(mk); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Big").description, "2")
+        var up = QueryDef(); up.type = .update; up.tables = ["S"]; var uf = QueryField(table: "S", field: "Amt", criteria: "< 10"); uf.updateTo = "Amt * 10"; up.fields = [uf]
+        _ = try r.run(up); XCTAssertEqual(try p.db.scalar("SELECT Sum(Amt) FROM S").description, "180")
+        var del = QueryDef(); del.type = .delete; del.tables = ["S"]; del.fields = [QueryField(table: "S", field: "Region", criteria: "= 'N'")]
+        _ = try r.run(del); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM S").description, "3")
+    }
 }
