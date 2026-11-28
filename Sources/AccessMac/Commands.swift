@@ -131,6 +131,13 @@ extension AppState {
                     info("Moved \(moved.count) table\(moved.count == 1 ? "" : "s") to \(u.lastPathComponent). This database now links to them.", title: "Database Splitter")
                 } catch { showError(error) }
             }
+        case "tools.analyzetable":
+            guard let p = project, let t = currentTableName() ?? pickTable((try? p.tableNames()) ?? [], "Analyze which table?") else { break }
+            guard let rep = try? TableAnalyzer.repetitionReport(p, table: t) else { break }
+            let hint = rep.filter { $0.total > 1 && $0.distinct < $0.total }.map { "\($0.field) (\($0.distinct) distinct of \($0.total))" }.joined(separator: ", ")
+            guard let v = promptText("Table Analyzer", "Fields that repeat: \(hint.isEmpty ? "none" : hint)\n\nFields to move into a new table (comma separated):", initial: "") , !v.isEmpty else { break }
+            guard let name = promptText("Table Analyzer", "Name for the new table:", initial: "\(t)Lookup") else { break }
+            do { let n = try TableAnalyzer.split(p, table: t, fields: v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }, lookup: name); navVersion += 1; openDocRefresh(t); info("Created '\(name)' with \(n) records and linked it to '\(t)'.", title: "Table Analyzer") } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }

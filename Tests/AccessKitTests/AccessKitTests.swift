@@ -1872,4 +1872,16 @@ final class AccessKitTests: XCTestCase {
         """)
         XCTAssertEqual(out, "100")
     }
+
+    func testTableAnalyzerSplitsRepeatingFields() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accta-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Sales", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Item", type: .shortText), FieldDef(name: "Cust", type: .shortText), FieldDef(name: "City", type: .shortText)]))
+        try p.db.execute("INSERT INTO Sales(Item,Cust,City) VALUES ('a','Ann','Oslo'),('b','Ann','Oslo'),('c','Bob','Rome'),('d','Bob',NULL),('e','Ann','Oslo')")
+        let rep = try TableAnalyzer.repetitionReport(p, table: "Sales"); XCTAssertEqual(rep.first { $0.field == "Cust" }?.distinct, 2)
+        XCTAssertEqual(try TableAnalyzer.split(p, table: "Sales", fields: ["Cust", "City"], lookup: "Customer"), 3)
+        XCTAssertEqual(try p.loadTable("Sales").fields.map(\.name), ["ID", "Item", "CustomerID"])
+        XCTAssertEqual(try p.db.query("SELECT s.Item, c.Cust, c.City FROM Sales s JOIN Customer c ON s.CustomerID = c.CustomerID ORDER BY s.ID").rows.map { $0.map(\.description).joined(separator: "|") }, ["a|Ann|Oslo", "b|Ann|Oslo", "c|Bob|Rome", "d|Bob|", "e|Ann|Oslo"])
+        XCTAssertEqual(try p.relationships().count, 1)
+        XCTAssertThrowsError(try TableAnalyzer.split(p, table: "Sales", fields: ["ID"], lookup: "X"))
+    }
 }
