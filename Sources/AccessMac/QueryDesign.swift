@@ -235,11 +235,11 @@ struct QueryDocView: View {
                 if t == .append { let ts = (try? project.tableNames()) ?? []; if let n = app.pickTable(ts, "Append to table") { q.targetTable = n } }
                 if t == .crosstab { app.info("Set one field to Row Heading, one to Column Heading and one to Value (with a Total) in the Crosstab row.") }
             }
-        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.html", "export.xml":
+        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.html", "export.xml", "export.txt", "export.rtf":
             guard let m = result ?? { run(forceSelect: true); return result }() else { return }
             let ext = String(cmd.dropFirst(7)); let sp = NSSavePanel(); sp.nameFieldStringValue = "\(name).\(ext)"
             guard sp.runModal() == .OK, let u = sp.url else { return }
-            do { switch ext { case "json": try ImportExport.exportJSON(m.result, to: u); case "html": try ImportExport.exportHTML(headers: m.result.columns, rows: m.result.rows, title: name, to: u); case "xml": try ImportExport.exportXML(headers: m.result.columns, rows: m.result.rows, rowName: name, to: u); case "xlsx": try ImportExport.exportXLSX(headers: m.result.columns, rows: m.result.rows, to: u); case "tsv": try ImportExport.exportResult(m.result, to: u, delimiter: "\t"); default: try ImportExport.exportResult(m.result, to: u) }
+            do { switch ext { case "txt": try ImportExport.exportFixedWidth(headers: m.result.columns, rows: m.result.rows, to: u); case "rtf": try ImportExport.exportRTF(headers: m.result.columns, rows: m.result.rows, title: name, to: u); case "json": try ImportExport.exportJSON(m.result, to: u); case "html": try ImportExport.exportHTML(headers: m.result.columns, rows: m.result.rows, title: name, to: u); case "xml": try ImportExport.exportXML(headers: m.result.columns, rows: m.result.rows, rowName: name, to: u); case "xlsx": try ImportExport.exportXLSX(headers: m.result.columns, rows: m.result.rows, to: u); case "tsv": try ImportExport.exportResult(m.result, to: u, delimiter: "\t"); default: try ImportExport.exportResult(m.result, to: u) }
                 app.info("Exported \(m.result.rows.count) rows.") } catch { app.showError(error) }
         default: break
         }

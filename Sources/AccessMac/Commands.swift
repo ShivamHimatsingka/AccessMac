@@ -200,7 +200,7 @@ extension AppState {
             guard AccessBridge.isAvailable || ImportExport.mdbToolsAvailable else { info(AccessBridge.missingReason); return }
             do { let n = try ImportExport.importAccessFile(project: proj, url: u); navVersion += 1; info("Imported \(n.count) table(s) from the Access file.\n\n" + ImportExport.lastAccessWarnings.joined(separator: "\n"), title: "Access import") } catch { showError(error) }
         case "export.accdb", "export.mdb": exportAccess(id == "export.mdb" ? "mdb" : "accdb")
-        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.html", "export.xml", "export.sqlite": exportFormat = id; sheet = .exportDialog(currentTableName() ?? "")
+        case "export.csv", "export.tsv", "export.xlsx", "export.json", "export.html", "export.xml", "export.txt", "export.rtf", "export.sqlite": exportFormat = id; sheet = .exportDialog(currentTableName() ?? "")
         case "find": if let t = currentTableName() { activeController?.perform?("find") ; _ = t } 
         case "replace": if let t = currentTableName() { sheet = .findReplace(t) } else { info("Open a table first.") }
         case "view.datasheet":

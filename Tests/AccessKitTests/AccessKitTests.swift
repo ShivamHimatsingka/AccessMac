@@ -1408,4 +1408,11 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM B").description, "2")
         XCTAssertEqual(try p.objects(.form).map(\.name), ["F3"]); XCTAssertEqual(m.variables["_warnings"], "off")
     }
+
+    func testFixedWidthAndRTFExport() {
+        let rows: [[DBValue]] = [[.int(1), .text("Ann")], [.int(22), .null]]
+        XCTAssertEqual(ImportExport.fixedWidthText(headers: ["ID", "Name"], rows: rows), "ID Name\n-- ----\n1  Ann\n22\n")
+        let r = ImportExport.rtfDocument(headers: ["A"], rows: [[.text("x{y}\\é")]], title: "T")
+        XCTAssertTrue(r.hasPrefix("{\\rtf1")); XCTAssertTrue(r.contains("x\\{y\\}\\\\\\u233?")); XCTAssertTrue(r.contains("\\trowd"))
+    }
 }
