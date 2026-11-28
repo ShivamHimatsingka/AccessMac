@@ -1687,4 +1687,37 @@ final class AccessKitTests: XCTestCase {
         """)
         XCTAssertEqual(out.split(separator: "\n").map(String.init), ["3\t3.5\t0.125\t2", "11\tDivision by zero", "11", "caught 11"])
     }
+
+    func testVBAGoToAndLabels() throws {
+        let out = try vba("""
+        ' @permissions read
+        Function Collatz(ByVal n As Long) As Long
+            Dim steps As Long
+        Again:
+            If n = 1 Then GoTo Done
+            If n Mod 2 = 0 Then
+                n = n / 2
+            Else
+                n = 3 * n + 1
+            End If
+            steps = steps + 1
+            GoTo Again
+        Done:
+            Collatz = steps
+        End Function
+        Sub Main()
+            Dim i As Long
+            i = 0
+        Top:
+            i = i + 1
+            If i < 3 Then GoTo Top
+            Debug.Print i, Collatz(6)
+            GoTo Finish
+            Debug.Print "skipped"
+        Finish:
+            Debug.Print "end"
+        End Sub
+        """)
+        XCTAssertEqual(out.split(separator: "\n").map(String.init), ["3\t8", "end"])
+    }
 }

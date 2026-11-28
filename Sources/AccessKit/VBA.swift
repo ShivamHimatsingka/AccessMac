@@ -137,6 +137,18 @@ public enum VBA {
             }
         }
         var curRefs: [String] = []
+        // GoTo / labels: per procedure (in source order) the top-level labels, numbered for a switch-based state machine
+        var gotoMaps: [[String: Int]] = []; var procCounter = 0; var curLabels: [String: Int] = [:]
+        do {
+            var labels: [String] = []; var hasGoto = false; var inProc = false
+            for l in logical {
+                let t = l.trimmingCharacters(in: .whitespaces).lowercased()
+                if t.range(of: "^(public |private |friend |static )*(sub|function) ", options: .regularExpression) != nil { inProc = true; labels = []; hasGoto = false; continue }
+                if t.hasPrefix("end sub") || t.hasPrefix("end function") { if inProc { gotoMaps.append(hasGoto ? Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset + 1) }) : [:]) }; inProc = false; continue }
+                if t.range(of: "^[a-z_]\\w*:$", options: .regularExpression) != nil { labels.append(String(t.dropLast())) }
+                if t.contains("goto ") && !t.contains("on error goto") { hasGoto = true }
+            }
+        }
         var errLabel: String? = nil; var errOpen = false; var errInHandler = false
         // 2. declared names (for case-normalisation) and arrays
         var canon: [String: String] = [:]; var arrays = Set<String>()
@@ -242,7 +254,8 @@ public enum VBA {
                 let isFn = restLow.hasPrefix("function ")
                 let sig = String(rest.dropFirst(isFn ? 9 : 4)); guard let open = sig.firstIndex(of: "(") else {
                     let name = sig.trimmingCharacters(in: .whitespaces); if entry == nil || name.lowercased() == "main" { entry = name }
-                    js.append("function \(name)() {" + (isFn ? " var _r;" : "")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
+                    curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
+                    js.append("function \(name)() {" + (isFn ? " var _r;" : "") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil; return }
                 let name = sig[..<open].trimmingCharacters(in: .whitespaces)
                 let close = sig.lastIndex(of: ")") ?? sig.endIndex
                 let params = splitTop(String(sig[sig.index(after: open)..<close]), ",").map { p -> String in
@@ -255,14 +268,15 @@ public enum VBA {
                 }.filter { !$0.isEmpty }
                 if !isFn, entry == nil || name.lowercased() == "main", !restLow.hasPrefix("private ") { entry = name }
                 curRefs = refProcs[name.lowercased()].map { idx in idx.compactMap { params.indices.contains($0) ? params[$0].components(separatedBy: " = ")[0] : nil } } ?? []
-                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
+                curLabels = procCounter < gotoMaps.count ? gotoMaps[procCounter] : [:]; procCounter += 1
+                js.append("function \(name)(\(params.joined(separator: ", "))) {" + (isFn ? " var _r;" : "") + (curRefs.isEmpty ? "" : " try {") + (curLabels.isEmpty ? "" : " var _pc = 0; _L: while (true) { switch (_pc) { case 0:")); blocks.append(Block(kind: .proc(name, isFn))); currentFn = isFn ? name : nil
                 resumeNext = false; return
             }
             if starts("end") {
                 let k = after("end").lowercased()
                 switch k {
-                case "sub": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
-                case "function": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
+                case "sub": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; if !curLabels.isEmpty { js.append("} break; }"); curLabels = [:] }; js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
+                case "function": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; if !curLabels.isEmpty { js.append("} break; }"); curLabels = [:] }; js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
                 case "if": js.append("}"); closeBlock()
                 case "select": js.append("} }"); closeBlock()
                 case "with": js.append("}"); closeBlock()
@@ -273,6 +287,11 @@ public enum VBA {
             if starts("exit") {
                 switch after("exit").lowercased() { case "sub": js.append("return;"); case "function": js.append("return _r;"); default: js.append("break;") }
                 return
+            }
+            if starts("goto") {
+                let lab = after("goto").trimmingCharacters(in: .whitespaces).lowercased()
+                guard let idx = curLabels[lab] else { throw DBError("VBA: label '\(lab)' not found in this procedure.") }
+                emit("{ _pc = \(idx); continue _L; }"); return
             }
             if starts("on") {
                 let a = after("on").lowercased()
@@ -411,6 +430,7 @@ public enum VBA {
             if inType { if lt.hasPrefix("end type") { inType = false }; continue }
             if let el = errLabel, errOpen, !errInHandler, lt == el + ":" {          // the On Error GoTo handler label: everything below runs when an error is raised
                 js.append("} catch (_e) { Err.Number = _e.vbNumber || 5; Err.Description = String(_e.message || _e);"); errInHandler = true; continue }
+            if !curLabels.isEmpty, blocks.count == 1, !errOpen, lt.range(of: "^[a-z_]\\w*:$", options: .regularExpression) != nil, let idx = curLabels[String(lt.dropLast())] { js.append("case \(idx):"); continue }
             if lt.range(of: "^(public |private )?type \\w+", options: .regularExpression) != nil { inType = true; continue }
             if l.lowercased().hasPrefix("if ") { try statement(l); continue }       // single-line If keeps its own ':' separators
             for part in splitTop(l, ":") where !part.trimmingCharacters(in: .whitespaces).isEmpty { try statement(part) }
