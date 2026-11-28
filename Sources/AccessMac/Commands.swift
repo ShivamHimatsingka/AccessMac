@@ -109,6 +109,10 @@ extension AppState {
             guard !chosen.isEmpty else { info("None of those are existing forms."); break }
             var n = "Navigation Form"; var i = 2; while forms.contains(n) { n = "Navigation Form \(i)"; i += 1 }
             do { try p.saveObject(.form, name: n, definition: FormDef.navigation(title: n, forms: chosen).json()); navVersion += 1; openDoc(.form(n)) } catch { showError(error) }
+        case "edit.pasteappend":
+            guard let p = project, let t = currentTableName() ?? pickTable((try? p.tableNames()) ?? [], "Paste the clipboard rows as new records in which table?") else { break }
+            guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { info("The clipboard has no rows to paste."); break }
+            do { let n = try TableData(project: p, table: t).pasteAppend(text: text); navVersion += 1; openDocRefresh(t); statusText = "Pasted \(n) record\(n == 1 ? "" : "s") into \(t)." } catch { showError(error) }
         case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }

@@ -1462,4 +1462,15 @@ final class AccessKitTests: XCTestCase {
         r.pageHeaderText = "Draft"; XCTAssertEqual(ReportDef.from(json: r.json()).pageHeaderText, "Draft")
         XCTAssertEqual(ReportDef.from(json: "{\"title\":\"Old\"}").pageFooterText, "Page [Page] of [Pages]")
     }
+
+    func testPasteAppend() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accpa-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "P", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        let td = try TableData(project: p, table: "P")
+        XCTAssertEqual(try td.pasteAppend(text: "Ann\t3\nBob\t4\n"), 2)
+        XCTAssertEqual(try td.pasteAppend(text: "Qty\tName\n9\tCy\n"), 1)          // header row maps columns by name
+        XCTAssertEqual(try p.db.query("SELECT Name, Qty FROM P ORDER BY ID").rows.map { "\($0[0])=\($0[1])" }, ["Ann=3", "Bob=4", "Cy=9"])
+        XCTAssertThrowsError(try td.pasteAppend(text: "Dee\tnotanumber"))
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM P").description, "3")
+    }
 }

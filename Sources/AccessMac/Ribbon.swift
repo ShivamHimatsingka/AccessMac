@@ -115,7 +115,7 @@ struct RibbonView: View {
             if case .form = kind { viewItems = [RItem("view.form", "Form View", "rectangle.and.pencil.and.ellipsis"), RItem("view.layout", "Layout View", "square.grid.2x2"), RItem("view.design", "Design View", "ruler")] }
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: viewItems))]),
-                RGroup(title: "Clipboard", cols: [.large(RItem("paste", "Paste", "doc.on.clipboard")), .smalls([RItem("cut", "Cut", "scissors"), RItem("copy", "Copy", "doc.on.doc")])]),
+                RGroup(title: "Clipboard", cols: [.large(RItem("paste", "Paste", "doc.on.clipboard", menu: [RItem("paste", "Paste", "doc.on.clipboard"), RItem("edit.pasteappend", "Paste Append", "plus.rectangle.on.rectangle")])), .smalls([RItem("cut", "Cut", "scissors"), RItem("copy", "Copy", "doc.on.doc")])]),
                 RGroup(title: "Sort & Filter", cols: [.smalls([RItem("sort.asc", "Ascending", "arrow.up"), RItem("sort.desc", "Descending", "arrow.down"), RItem("sort.clear", "Remove Sort", "xmark.circle")]),
                                                       .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.byform", "Filter by Form", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3"), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
                 RGroup(title: "Records", cols: [.large(RItem("record.refresh", "Refresh All", "arrow.clockwise")),

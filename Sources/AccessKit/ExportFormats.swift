@@ -40,3 +40,27 @@ public extension ImportExport {
         let r = try project.db.query("SELECT * FROM \(quoteIdent(table))"); try exportRTF(headers: r.columns, rows: r.rows, title: table, to: url)
     }
 }
+
+public extension TableData {
+    /// Paste Append: adds each clipboard row (tab-separated) as a new record. A first row that names the table's fields is treated as a header
+    /// (and fields are matched by name); otherwise values fill the editable fields in table order. Returns the number of records added.
+    @discardableResult func pasteAppend(text: String) throws -> Int {
+        var rows = text.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+        guard !rows.isEmpty else { return 0 }
+        let editable = def.fields.filter { $0.type != .calculated && $0.type != .autoNumber && $0.type != .blob && $0.type != .attachment }
+        var order = editable.map(\.name)
+        let names = Dictionary(uniqueKeysWithValues: def.fields.map { ($0.name.lowercased(), $0.name) })
+        if rows[0].count > 0, rows[0].allSatisfy({ names[$0.trimmingCharacters(in: .whitespaces).lowercased()] != nil }) {
+            order = rows[0].map { names[$0.trimmingCharacters(in: .whitespaces).lowercased()]! }; rows.removeFirst()
+        }
+        var added = 0
+        try project.db.transaction {
+            for r in rows {
+                var v: [String: String] = [:]
+                for (i, cell) in r.enumerated() where i < order.count && !cell.isEmpty { v[order[i]] = cell }
+                _ = try insert(v); added += 1
+            }
+        }
+        return added
+    }
+}
