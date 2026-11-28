@@ -360,7 +360,7 @@ struct WizardSheet: View {
                 HStack(spacing: 8) { Text(kind == "form" ? "Form title:" : (kind == "report" ? "Report title:" : "Query title:")).font(.system(size: 12)); TextField("", text: $name).textFieldStyle(.plain).padding(.horizontal, 5).frame(width: 240, height: 22).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.72), lineWidth: 1)) }
                 HStack { Spacer(); flat("Cancel", w: 90) { dismiss() }; flat("Finish", w: 90, primary: true, enabled: !chosen.isEmpty && !name.isEmpty) { finish() } }
             }.padding(16)
-        }.frame(width: 560).background(Color(hex: 0xF0F0F0)).onAppear { table = tables.first ?? ""; name = "" }
+        }.frame(width: 560).background(Color(hex: 0xF0F0F0)).onAppear { table = app.currentTableName().flatMap { tables.contains($0) ? $0 : nil } ?? tables.first ?? ""; name = "" }
         .onChange(of: table) { _ in chosen = []; name = table }
     }
     func flat(_ t: String, w: CGFloat = 34, primary: Bool = false, enabled: Bool = true, _ a: @escaping () -> Void) -> some View {
@@ -465,7 +465,7 @@ struct LabelWizardSheet: View {
             HStack { Text("Only records where"); TextField("optional, e.g. [Country] = \"UK\"", text: $filter).textFieldStyle(.roundedBorder).frame(width: 330) }
             if !status.isEmpty { Text(status).font(.caption).foregroundColor(.secondary) }
             HStack { Spacer(); Button("Close") { dismiss() }; Button("Print…") { go(print: true) }.disabled(table.isEmpty); Button("Preview") { go(print: false) }.keyboardShortcut(.defaultAction).disabled(table.isEmpty) }
-        }.padding(16).frame(width: 560).onAppear { table = tables.first ?? ""; template = defaultTemplate() }
+        }.padding(16).frame(width: 560).onAppear { table = app.currentTableName().flatMap { tables.contains($0) ? $0 : nil } ?? tables.first ?? ""; template = defaultTemplate() }
     }
     func defaultTemplate() -> String {
         let f = fields; let pick = { (names: [String]) in f.first { n in names.contains { n.localizedCaseInsensitiveContains($0) } } }
