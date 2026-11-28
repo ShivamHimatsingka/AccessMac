@@ -7,6 +7,10 @@ struct SheetHost: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) var dismiss
     let kind: AppState.SheetKind
+    /// Sheets that bring their own Cancel / Close / OK buttons don't get the host's Close button on top of them.
+    var showsHostClose: Bool {
+        switch kind { case .labels, .linkManager, .importWizard, .exportDialog, .findReplace, .wizard, .dbProperties: return false; default: return true }
+    }
     var body: some View {
         Group {
             switch kind {
@@ -28,7 +32,7 @@ struct SheetHost: View {
             case .dbProperties: DatabasePropertiesSheet()
             default: Text("Not available")
             }
-        }.overlay(alignment: .bottomTrailing) { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).padding(12) }
+        }.overlay(alignment: .bottomTrailing) { if showsHostClose { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).padding(12) } }
     }
 }
 
@@ -140,7 +144,7 @@ struct FindReplaceSheet: View {
                     app.confirm("Replace All", "Replace all occurrences of “\(find)” with “\(rep)” in \(table)? This can't be undone.", ok: "Replace") {
                         do { let n = try TableData(project: app.project!, table: table).replaceAll(spec: spec, with: rep); app.openDocRefresh(table); status = "Replaced \(n) value\(n == 1 ? "" : "s")." } catch { app.showError(error) }
                     } }
-                Spacer() }
+                Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
         }.padding(16).frame(width: 470, height: 310)
     }
 }
@@ -501,7 +505,7 @@ struct DatabasePropertiesSheet: View {
             }
             Toggle("Compact on Close", isOn: $p.compactOnClose)
             if let d = app.document { Text("\(d.url.path)\n\(ByteCountFormatter.string(fromByteCount: ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: ""))").font(.system(size: 11)).foregroundColor(.secondary) }
-            HStack { Button("OK") { if let pr = app.project { try? pr.setProperties(p) }; app.navVersion += 1; dismiss() }.keyboardShortcut(.defaultAction); Spacer() }
+            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("OK") { if let pr = app.project { try? pr.setProperties(p) }; app.navVersion += 1; dismiss() }.keyboardShortcut(.defaultAction) }
             Spacer().frame(height: 14)
         }.padding(16).frame(width: 430, height: 400)
         .onAppear { if let pr = app.project { p = pr.properties } }
