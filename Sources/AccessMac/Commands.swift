@@ -357,6 +357,14 @@ extension AppState {
 }
 
 extension AppState {
+    /// Creates a database from one of the start-screen templates (asks where to save it).
+    func newDatabaseFromTemplate(_ t: DatabaseTemplates.Template) {
+        let sp = NSSavePanel(); sp.title = "New Database"; sp.nameFieldStringValue = "\(t.name).\(AppOptions.defaultFormat)"; sp.directoryURL = AppOptions.defaultFolder; sp.allowedContentTypes = [Self.accdbType, Self.mdbType]; sp.prompt = "Create"
+        guard sp.runModal() == .OK, var url = sp.url else { return }
+        if !AccessDocument.isAccessFile(url) { url.appendPathExtension("accdb") }
+        guard closeCurrent() else { return }
+        do { try? FileManager.default.removeItem(at: url); let d = try AccessDocument.create(at: url); attach(d); let main = try DatabaseTemplates.create(t, in: d.project); navVersion += 1; openDoc(.datasheet(main)) } catch { showError(error, title: "Cannot create database") }
+    }
     func newSampleDatabase() {
         let p = NSSavePanel(); p.title = "New Sample Database"; p.nameFieldStringValue = "Sales Sample.accdb"; p.allowedContentTypes = [Self.accdbType, Self.mdbType]
         guard p.runModal() == .OK, var url = p.url else { return }

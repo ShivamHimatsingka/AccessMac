@@ -2269,4 +2269,15 @@ final class AccessKitTests: XCTestCase {
         var del = QueryDef(); del.type = .delete; del.tables = ["S"]; del.fields = [QueryField(table: "S", field: "Region", criteria: "= 'N'")]
         _ = try r.run(del); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM S").description, "3")
     }
+
+    func testDatabaseTemplatesCreateObjects() throws {
+        for t in DatabaseTemplates.all {
+            let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("acctpl-\(UUID().uuidString).sqlite"))
+            let main = try DatabaseTemplates.create(t, in: p)
+            XCTAssertEqual(Set(try p.tableNames()), Set(t.tables.map(\.name))); XCTAssertTrue(try p.tableNames().contains(main))
+            XCTAssertEqual(try p.objects(.form).count, t.tables.count); XCTAssertEqual(try p.objects(.report).count, t.tables.count)
+            let td = try TableData(project: p, table: main); XCTAssertNoThrow(try td.insert([:]))
+        }
+        XCTAssertEqual(DatabaseTemplates.all.map(\.name), ["Contacts", "Asset tracking", "Students", "Event management"])
+    }
 }
