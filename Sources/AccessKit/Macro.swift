@@ -9,6 +9,7 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case setProperty = "SetProperty", goToControl = "GoToControl"
     case setField = "SetField", raiseError = "RaiseError"       // data macros (table events)
     case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
+    case createRecord = "CreateRecord", editRecords = "EditRecords", lookUpRecord = "LookUpRecord"
     case copyObject = "CopyObject", deleteObject = "DeleteObject", renameObject = "Rename", delay = "Delay", setWarnings = "SetWarnings", hourglass = "Hourglass", echo = "Echo"
     public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
 }
@@ -96,6 +97,12 @@ public final class MacroEngine {
     public func run(_ m: MacroDef) throws { stopped = false; cancelled = false; fieldWrites = [:]; try exec(m.steps) }
 
     /// Substitute [Name] with control values / variables; returns text.
+    /// "Field=expr; Field2=expr" -> field values (each expr goes through evalExpression: literals, [Variables] or =expressions).
+    func fieldValues(_ spec: String) throws -> [String: String] {
+        var out: [String: String] = [:]
+        for part in spec.split(separator: ";") { let kv = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; if kv.count == 2 { out[kv[0]] = try evalExpression(kv[1]) } }
+        return out
+    }
     func expand(_ s: String) -> String {
         var out = "", i = s.startIndex
         while i < s.endIndex {
@@ -149,6 +156,20 @@ public final class MacroEngine {
             case .deleteRecord: host?.deleteRecord()
             case .cancelEvent: cancelled = true; stopped = true
             case .runMenuCommand: host?.runMenuCommand(expand(s.args["command"] ?? ""))
+            case .createRecord:
+                guard let t = s.args["table"], !t.isEmpty else { throw DBError("CreateRecord needs a table.") }
+                _ = try TableData(project: project, table: expand(t)).insert(try fieldValues(s.args["values"] ?? ""))
+            case .editRecords:
+                guard let t = s.args["table"], !t.isEmpty else { throw DBError("EditRecords needs a table.") }
+                let td = try TableData(project: project, table: expand(t)); let vals = try fieldValues(s.args["values"] ?? "")
+                let w = AccessSQL.translate(expand(s.args["where"] ?? ""), bracketsAreColumns: true).sql
+                let ids = try project.db.query("SELECT rowid FROM \(quoteIdent(td.table))" + (w.isEmpty ? "" : " WHERE \(w)")).rows.compactMap { $0[0].intValue }
+                for id in ids { for (f, v) in vals { try td.update(rowid: id, field: f, text: v) } }
+            case .lookUpRecord:
+                guard let t = s.args["table"], let f = s.args["field"], !t.isEmpty, !f.isEmpty else { throw DBError("LookUpRecord needs a table and a field.") }
+                let w = AccessSQL.translate(expand(s.args["where"] ?? ""), bracketsAreColumns: true).sql
+                let v = try project.db.scalar("SELECT \(quoteIdent(f)) FROM \(quoteIdent(expand(t)))" + (w.isEmpty ? "" : " WHERE \(w)") + " LIMIT 1")
+                variables[s.args["into"] ?? "Result"] = v.isNull ? "" : v.description
             case .copyObject:
                 guard let k = Self.objectKind(s.args["type"] ?? ""), let src = s.args["source"], let dst = s.args["destination"] else { throw DBError("CopyObject needs type, source and destination.") }
                 try Self.copy(project, k, expand(src), expand(dst))

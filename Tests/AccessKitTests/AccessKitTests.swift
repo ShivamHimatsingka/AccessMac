@@ -1958,4 +1958,16 @@ final class AccessKitTests: XCTestCase {
         for (expr, want) in cases { let got = (try? db.scalar("SELECT \(expr)").description) ?? "ERR"; if got != want { bad.append("\(expr) => \(got)  (want \(want))") } }
         XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
     }
+
+    func testMacroCreateEditLookUpRecord() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accmr-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Log", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Who", type: .shortText), FieldDef(name: "Qty", type: .integer)]))
+        let m = MacroEngine(project: p)
+        try m.run(MacroDef(steps: [
+            MacroStep(.setVariable, ["name": "who", "value": "Ann"]),
+            MacroStep(.createRecord, ["table": "Log", "values": "Who=[who]; Qty=3"]), MacroStep(.createRecord, ["table": "Log", "values": "Who=Bob; Qty=4"]),
+            MacroStep(.editRecords, ["table": "Log", "where": "Who = 'Bob'", "values": "Qty=40"]),
+            MacroStep(.lookUpRecord, ["table": "Log", "where": "Who = 'Bob'", "field": "Qty", "into": "found"])]))
+        XCTAssertEqual(m.variables["found"], "40"); XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM Log").description, "2"); XCTAssertEqual(try p.db.scalar("SELECT Who FROM Log WHERE ID=1").description, "Ann")
+    }
 }
