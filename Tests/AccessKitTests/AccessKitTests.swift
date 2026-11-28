@@ -1208,4 +1208,14 @@ final class AccessKitTests: XCTestCase {
         let old = FormDef.from(json: #"{"recordSource":"S"}"#); XCTAssertFalse(old.dataEntry); XCTAssertEqual(old.bandColor, "#D5DBE6")
         XCTAssertEqual(ReportDef.from(json: #"{"recordSource":"S"}"#).bandColor, "#D5DBE6"); XCTAssertEqual(DesignTheme.all.count, 6)
     }
+
+    func testDateAndCustomDisplayFormats() {
+        XCTAssertEqual(NumberFormat.apply("2026-03-05", format: "Short Date"), "3/5/2026")
+        XCTAssertEqual(NumberFormat.apply("2026-03-05", format: "Long Date"), "Thursday, March 5, 2026")
+        XCTAssertEqual(NumberFormat.apply("2026-03-05 14:30:00", format: "Short Time"), "14:30")
+        XCTAssertEqual(NumberFormat.apply("not a date", format: "Short Date"), "not a date")
+        XCTAssertEqual(NumberFormat.apply("1", format: "Yes/No"), "Yes"); XCTAssertEqual(NumberFormat.apply("0", format: "On/Off"), "Off")
+        XCTAssertEqual(NumberFormat.apply("2026-03-05", format: "dd/mm/yyyy"), "05/03/2026"); XCTAssertEqual(NumberFormat.apply("0.256", format: "0.0%"), "25.6%")
+        XCTAssertEqual(NumberFormat.apply("1234.5", format: "Currency"), "$1,234.50")      // existing behaviour unchanged
+    }
 }

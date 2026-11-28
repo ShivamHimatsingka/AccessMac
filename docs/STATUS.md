@@ -104,3 +104,10 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 
 ## Round 6
 * Free-form report controls can be **dragged, resized (corner handle) and deleted (context menu)** directly in the report's Layout view; hand-verified by dragging a label.
+
+## Rounds 7–11
+* Datasheet **layout persistence** (widths, hidden/frozen fields, row height, sort saved in the database; hand-verified across quit/reopen).
+* **Excel worksheet picker** (import and link; multi-sheet workbooks read correctly).
+* **Themes** (Office, Facet, Ion, Retrospect, Slate, Wisp) for forms and reports; form **Data Entry** property.
+* Datasheet **Zoom box** (⇧F2) and **Pick Date…** (unit-built, not hand-tested: modal dialogs).
+* **Date and custom display formats** (Short/Medium/Long Date, times, Yes/No, picture strings like `dd/mm/yyyy`) for form controls.
