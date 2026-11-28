@@ -16,10 +16,11 @@ public enum VBA {
     }
 
     // MARK: runtime (JavaScript prelude)
-    public static let runtime = #"""
+    public static var runtime: String { runtimeBase + runtimeExtra }
+    static let runtimeBase = #"""
     var vbCrLf="\r\n",vbNewLine="\n",vbTab="\t",vbCr="\r",vbLf="\n",vbOKOnly=0,vbOKCancel=1,vbYesNo=4,vbYes=6,vbNo=7,vbOK=1,vbCancel=2,vbCritical=16,vbQuestion=32,vbExclamation=48,vbInformation=64,vbNullString="";
     function MsgBox(p,b,t){ app.message(String(p)); return 1; }
-    var Debug={Print:function(){ console.log(Array.prototype.slice.call(arguments).join(" ")); }};
+    var Debug={_b:"",Print:function(){ console.log(this._b+Array.prototype.slice.call(arguments).join("\t")); this._b=""; },Append:function(){ this._b+=Array.prototype.slice.call(arguments).join(""); }};
     function Nz(v,d){ return (v===null||v===undefined)?(d===undefined?"":d):v; }
     function IIf(c,a,b){ return c?a:b; }
     function IsNull(v){ return v===null||v===undefined; }
@@ -122,10 +123,11 @@ public enum VBA {
         }
         if !carry.isEmpty { logical.append(carry) }
 
+        logical = logical.map { $0.replacingOccurrences(of: "(?i)\\b(left|right|mid|trim|ltrim|rtrim|ucase|lcase|format|chr|space|string|hex|oct|environ|strconv|instr|str)\\$", with: "$1", options: .regularExpression) }
         // 2. declared names (for case-normalisation) and arrays
         var canon: [String: String] = [:]; var arrays = Set<String>()
-        for n in builtins { canon[n.lowercased()] = n }
-        canon["date"] = "Date_"; canon["createobject"] = "CreateObject"
+        for n in builtins + extraBuiltins { canon[n.lowercased()] = n }
+        canon["date"] = "Date_"; canon["time"] = "Time_"; canon["string"] = "String_"; canon["array"] = "Array_"; canon["dictionary"] = "Dictionary_"; canon["createobject"] = "CreateObject"
         let identRe = try NSRegularExpression(pattern: "[A-Za-z_][A-Za-z0-9_]*")
         for l in logical {
             let low = l.lowercased()
@@ -194,7 +196,7 @@ public enum VBA {
             }
             return s
         }
-        func emit(_ s: String) { js.append(resumeNext && !s.hasPrefix("}") && !s.hasSuffix("{") && !s.hasPrefix("function ") ? "try { \(s) } catch (_e) {}" : s) }
+        func emit(_ s: String) { js.append(resumeNext && !s.hasPrefix("}") && !s.hasSuffix("{") && !s.hasPrefix("function ") ? "try { \(s) } catch (_e) { Err.Number = _e.vbNumber || 5; Err.Description = String(_e.message || _e); }" : s) }
         func closeBlock() { if !blocks.isEmpty { blocks.removeLast() } }
 
         func statement(_ line0: String) throws {
@@ -243,7 +245,7 @@ public enum VBA {
                 switch after("exit").lowercased() { case "sub": js.append("return;"); case "function": js.append("return _r;"); default: js.append("break;") }
                 return
             }
-            if starts("on") { let a = after("on").lowercased(); if a.hasPrefix("error resume next") { resumeNext = true } else if a.hasPrefix("error goto 0") { resumeNext = false }; return }
+            if starts("on") { let a = after("on").lowercased(); if a.hasPrefix("error resume next") { resumeNext = true; js.append("Err.Clear();") } else if a.hasPrefix("error goto 0") { resumeNext = false }; return }
             if starts("dim") || starts("static") || starts("redim") || (starts("private") || starts("public")) && !restLow.hasPrefix("sub") {
                 let kw = line.split(separator: " ").first.map(String.init) ?? ""
                 let vars = splitTop(after(kw), ",").map { p -> String in
@@ -252,6 +254,7 @@ public enum VBA {
                     var initial = ""
                     if let sp = q.range(of: " as ", options: .caseInsensitive) {
                         let ty = q[sp.upperBound...].trimmingCharacters(in: .whitespaces).lowercased()
+                        if ty.hasPrefix("new collection") { initial = "new Collection()" } else if ty.hasPrefix("new dictionary") || ty.hasPrefix("new scripting.dictionary") { initial = "new Dictionary_()" }
                         if ["integer", "long", "single", "double", "currency", "byte", "longlong", "decimal"].contains(where: { ty.hasPrefix($0) }) { initial = "0" }
                         else if ty.hasPrefix("string") { initial = "\"\"" } else if ty.hasPrefix("boolean") { initial = "false" }
                         q = String(q[..<sp.lowerBound])
@@ -263,7 +266,11 @@ public enum VBA {
                 return
             }
             if starts("const") { let b = after("const"); if let eq = b.firstIndex(of: "=") { var n = String(b[..<eq]).trimmingCharacters(in: .whitespaces); if let sp = n.range(of: " as ", options: .caseInsensitive) { n = String(n[..<sp.lowerBound]) }; js.append("var \(n) = \(ex(String(b[b.index(after: eq)...])));") }; return }
-            if starts("set") || starts("let") { try statement(after(starts("set") ? "set" : "let")); return }
+            if starts("set") || starts("let") {
+                var st = after(starts("set") ? "set" : "let")
+                st = st.replacingOccurrences(of: "(?i)\\bNew\\s+Collection\\b", with: "new Collection()", options: .regularExpression).replacingOccurrences(of: "(?i)\\bNew\\s+(Scripting\\.)?Dictionary\\b", with: "new Dictionary_()", options: .regularExpression)
+                try statement(st); return }
+            if false { try statement(after(starts("set") ? "set" : "let")); return }
             if starts("call") { try statement(after("call")); return }
             // control flow
             if starts("if") {
@@ -326,7 +333,10 @@ public enum VBA {
                 js.append("} else if (\(conds.joined(separator: " || "))) {"); return
             }
             if starts("with") { counter += 1; js.append("{ var _w\(counter) = \(ex(after("with")));"); blocks.append(Block(kind: .with(counter))); return }
-            if low.hasPrefix("debug.print") { emit("console.log(\(splitTop(after("debug.print"), ",").map { ex($0.trimmingCharacters(in: CharacterSet(charactersIn: ";"))) }.joined(separator: ", ")));"); return }
+            if low.hasPrefix("debug.print") {
+                var body = after("debug.print").trimmingCharacters(in: .whitespaces); let noNL = body.hasSuffix(";"); if noNL { body = String(body.dropLast()) }
+                let args = body.isEmpty ? [] : splitTop(body, ",").flatMap { splitTop($0, ";") }.map { ex($0.trimmingCharacters(in: .whitespaces)) }
+                emit("Debug.\(noNL ? "Append" : "Print")(\(args.joined(separator: ", ")));"); return }
 
             // assignment: target = expression
             if let eq = topLevelEquals(line) {

@@ -1297,4 +1297,52 @@ final class AccessKitTests: XCTestCase {
         XCTAssertTrue(b.bold); XCTAssertEqual(b.fontSize, 18); XCTAssertEqual(b.foreColor, "#C00000"); XCTAssertEqual(b.textAlign, "right"); XCTAssertEqual(b.format, "Currency")
         XCTAssertEqual(l.format, "keep"); XCTAssertEqual(l.fontSize, 18)
     }
+
+    func testVBAExtendedLanguage() throws {
+        let out = try vba("""
+        ' @permissions read
+        Option Explicit
+        Const LIMIT As Integer = 3
+        Private Function Sq(ByVal x As Double) As Double
+            Sq = x * x
+        End Function
+        Sub Main()
+            Dim a(1 To 3) As Integer, i As Integer, n As Long
+            Dim arr As Variant, c As New Collection, s As String
+            arr = Array(10, 20, 30)
+            Debug.Print UBound(arr) & "," & LBound(arr)
+            i = 0
+            Do While i < LIMIT
+                i = i + 1
+                If i <> 2 Then n = n + i
+            Loop
+            Debug.Print n
+            Do
+                n = n - 1
+            Loop Until n <= 0
+            Debug.Print n
+            c.Add "x": c.Add "y"
+            Debug.Print c.Count & c.Item(2)
+            For Each s In Split("a,b,c", ",")
+                Debug.Print UCase(s);
+            Next s
+            Debug.Print
+            Select Case n
+                Case Is < 0: Debug.Print "neg"
+                Case 0 To 5: Debug.Print "small"
+                Case Else: Debug.Print "big"
+            End Select
+            Debug.Print Sq(1.5), Format(1234.5, "#,##0.00"), Mid("abcdef", 2, 3), Left$("xyz", 2)
+            On Error Resume Next
+            Dim z As Long
+            Err.Raise 11
+            Debug.Print Err.Number
+            Debug.Print IIf(IsNumeric("12"), "num", "nan"), TypeName(n)
+            Dim d As Object: Set d = CreateObject("Scripting.Dictionary")
+            d.Add "k", 5: Debug.Print d.Item("k"), d.Exists("k"), d.Count
+        End Sub
+        """)
+        let lines = out.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines, ["2\t0".replacingOccurrences(of: "\t", with: ","), "4", "0", "2y", "ABC", "small", "2.25\t1,234.50\tbcd\txy", "11", "num\tLong", "5\ttrue\t1"])
+    }
 }
