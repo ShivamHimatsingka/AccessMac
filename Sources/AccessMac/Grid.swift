@@ -245,6 +245,8 @@ struct GridRepresentable: NSViewRepresentable {
     var rowMarkers = true
     var rowHeight: CGFloat? = nil          // Records ▸ More ▸ Row Height
     var showVScroll = true, showHScroll = true      // frozen-columns split uses two tables
+    var savedWidths: [String: Double] = [:]          // restored datasheet layout
+    var savedHidden: Set<String> = []
 
     func makeCoordinator() -> GridCoordinator { GridCoordinator() }
     func makeNSView(context: Context) -> NSScrollView {
@@ -287,7 +289,8 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
                 self.peer?.syncing = true; pc.scroll(to: NSPoint(x: pc.bounds.origin.x, y: y)); pc.enclosingScrollView?.reflectScrolledClipView(pc); self.peer?.syncing = false }
         }
     }
-    func tableViewColumnDidResize(_ n: Notification) { onResize?() }
+    var onLayoutChange: (() -> Void)?
+    func tableViewColumnDidResize(_ n: Notification) { onResize?(); onLayoutChange?() }
     /// Automation: choose a Lookup list item for a cell exactly as the dropdown would.
     /// Datasheet keyboard shortcuts; returns true when handled.
     func shortcut(_ tag: String) -> Bool {
@@ -342,7 +345,8 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         for (i, title) in model.columnTitles.enumerated() {
             let c = NSTableColumn(identifier: .init("c\(i)")); c.width = max(96, CGFloat(title.count) * 6.6 + 26); c.minWidth = 40
             let h = AccessHeaderCell(textCell: title); h.coord = Unmanaged.passUnretained(self); h.colIndex = i
-            c.headerCell = h; c.isHidden = parent.hiddenColumns.contains(title)
+            c.headerCell = h; c.isHidden = parent.hiddenColumns.contains(title) || parent.savedHidden.contains(title)
+            if let w = parent.savedWidths[title] { c.width = CGFloat(w) }
             c.sortDescriptorPrototype = NSSortDescriptor(key: "c\(i)", ascending: true); t.addTableColumn(c)
         }
         if parent.addColumn {
@@ -455,13 +459,13 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             MenuEntry(title: "Sort Z to A", icon: "arrow.down", action: { [weak self] in self?.model.sortBy(col: ci, ascending: false); t.reloadData(); self?.onSortChanged?() }), .divider,
             MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.copySelection() }), .divider,
             MenuEntry(title: "Field Width…", icon: "arrow.left.and.right", action: { if let v = promptText("Column Width", "Width in pixels:", initial: String(Int(tc.width))), let w = Double(v), w >= 10 { tc.width = CGFloat(w) } }),
-            MenuEntry(title: "Hide Fields", icon: "eye.slash", action: { tc.isHidden = true }),
+            MenuEntry(title: "Hide Fields", icon: "eye.slash", action: { [weak self] in tc.isHidden = true; self?.onLayoutChange?() }),
             MenuEntry(title: "Freeze Fields", icon: "pin", action: { [weak self] in self?.onHeaderAction?("freeze", ci) }),
             MenuEntry(title: "Unfreeze All Fields", icon: "pin.slash", action: { [weak self] in self?.onHeaderAction?("unfreeze", ci) }),
         ]
         let hidden = t.tableColumns.filter { $0.isHidden && $0.identifier.rawValue.hasPrefix("c") }
         m.append(MenuEntry(title: "Unhide Fields…", icon: "eye", enabled: !hidden.isEmpty, action: { [weak self] in
-            AccessMenuController.shared.show(hidden.map { h in MenuEntry(title: h.headerCell.stringValue, action: { h.isHidden = false; self?.table?.reloadData() }) } + [.divider, MenuEntry(title: "Unhide All", action: { hidden.forEach { $0.isHidden = false } })], topLeft: NSEvent.mouseLocation, minWidth: 170) }))
+            AccessMenuController.shared.show(hidden.map { h in MenuEntry(title: h.headerCell.stringValue, action: { h.isHidden = false; self?.table?.reloadData(); self?.onLayoutChange?() }) } + [.divider, MenuEntry(title: "Unhide All", action: { hidden.forEach { $0.isHidden = false } })], topLeft: NSEvent.mouseLocation, minWidth: 170) }))
         if model.editable { m += [.divider, MenuEntry(title: "Insert Field", icon: "plus", action: { [weak self] in self?.onHeaderAction?("insert", ci) }), MenuEntry(title: "Rename Field", icon: "pencil", action: { [weak self] in self?.onHeaderAction?("rename", ci) }), MenuEntry(title: "Delete Field", icon: "xmark", tint: Color(hex: 0xC0392B), action: { [weak self] in self?.onHeaderAction?("delete", ci) })] }
         AccessMenuController.shared.show(m, topLeft: NSEvent.mouseLocation, minWidth: 190)
     }

@@ -22,9 +22,32 @@ final class DatasheetVM: ObservableObject {
     @Published var frozen: [String] = []          // Freeze Fields: names of the columns that stay put while the rest scroll
     @Published var frozenWidth: CGFloat = 0
     weak var coordL: GridCoordinator?, coordR: GridCoordinator?
-    func freeze(upTo ci: Int) { let t = model.columnTitles; guard ci >= 0, ci < t.count else { return }; frozen = Array(t[0...ci]); frozenWidth = CGFloat(22) + frozen.reduce(0) { $0 + max(96, CGFloat($1.count) * 6.6 + 26) + 1 }; version += 1 }
-    func unfreeze() { frozen = []; version += 1 }
+    func freeze(upTo ci: Int) { let t = model.columnTitles; guard ci >= 0, ci < t.count else { return }; frozen = Array(t[0...ci]); persistLayout(); frozenWidth = CGFloat(22) + frozen.reduce(0) { $0 + max(96, CGFloat($1.count) * 6.6 + 26) + 1 }; version += 1 }
+    func unfreeze() { frozen = []; version += 1; persistLayout() }
     func updateFrozenWidth() { if let t = coordL?.table { let w = t.tableColumns.filter { !$0.isHidden }.reduce(CGFloat(0)) { $0 + $1.width + 1 }; if abs(w - frozenWidth) > 0.5 { DispatchQueue.main.async { self.frozenWidth = w } } } }
+    var savedLayout = DatasheetLayout()
+    private var layoutWork: DispatchWorkItem?
+    /// Saves widths / hidden fields / freeze / row height / sort (debounced) into the database.
+    func persistLayout() {
+        layoutWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            var l = DatasheetLayout()
+            let split = !self.frozen.isEmpty
+            let tables: [(GridCoordinator, Bool)] = split ? [self.coordL, self.coordR].compactMap { $0 }.map { ($0, $0 === self.coordL) } : [self.coord].compactMap { $0 }.map { ($0, false) }
+            for (c, isLeft) in tables {
+                for tc in c.table?.tableColumns ?? [] where tc.identifier.rawValue.hasPrefix("c") {
+                    let name = tc.headerCell.stringValue
+                    if split && (self.frozen.contains(name) != isLeft) { continue }      // that column lives in the other table; it is only hidden here by the split
+                    if tc.isHidden { if !l.hidden.contains(name) { l.hidden.append(name) } } else { l.widths[name] = Double(tc.width) }
+                }
+            }
+            l.frozen = self.frozen; l.rowHeight = self.rowHeight.map { Double($0) }
+            if let s = self.model.td.sorts.first { l.sortField = s.field; l.sortAscending = s.ascending }
+            if l != self.savedLayout { self.savedLayout = l; self.project.setDatasheetLayout(self.table, l) }
+        }
+        layoutWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+    }
     var undoStack: [(Int64, String, String)] = []
     var redoStack: [(Int64, String, String)] = []
 
@@ -32,6 +55,11 @@ final class DatasheetVM: ObservableObject {
         self.project = project; self.table = table
         model = TableGridModel(td: try TableData(project: project, table: table))
         model.onEdit = { [weak self] id, f, old in self?.undoStack.append((id, f, old)); self?.redoStack = [] }
+        if let l = project.datasheetLayout(table) {          // restore the saved layout
+            savedLayout = l; frozen = l.frozen.filter { model.columnTitles.contains($0) }; rowHeight = l.rowHeight.map { CGFloat($0) }
+            if !frozen.isEmpty { frozenWidth = CGFloat(22) + frozen.reduce(0) { $0 + CGFloat(l.widths[$1] ?? Double(max(96, CGFloat($1.count) * 6.6 + 26))) + 1 } }
+            if let sf = l.sortField, model.td.def.fields.contains(where: { $0.name == sf }) { model.td.sorts = [SortSpec(field: sf, ascending: l.sortAscending)]; model.reload() }
+        }
         if ProcessInfo.processInfo.environment["ACCESSMAC_TOTALS"] != nil { totalsOn = true; if let n = model.td.def.fields.first(where: { $0.type.isNumeric && !$0.isPrimaryKey }) { totalFn[n.name] = "SUM" } }
     }
     func reload() { try? model.td.reloadDef(); model.reload(); version += 1; tick += 1 }
@@ -108,13 +136,13 @@ struct DatasheetBody: View {
             GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
-                                vm.coord = c
+                                vm.coord = c; c.onLayoutChange = { vm.persistLayout() }
                                 c.onDeleteRows = { rows in confirmDelete(rows) }
                                 c.onPasteRows = { rows in paste(rows) }
                                 c.onFilterSelection = { col, row, op in vm.filterBySelection(col: col, row: row, op: op) }
                                 c.onMarkerClick = { row, rect, view in showSubdatasheet(row, rect, view) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
-                              }, rowHeight: vm.rowHeight)
+                              }, rowHeight: vm.rowHeight, savedWidths: vm.savedLayout.widths, savedHidden: Set(vm.savedLayout.hidden))
                 .id(vm.version)
     }
 
@@ -124,18 +152,18 @@ struct DatasheetBody: View {
         return HStack(spacing: 0) {
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               hiddenColumns: Set(all.filter { !fz.contains($0) }), fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: false,
-                              coordinatorHook: { c in vm.coord = c; vm.coordL = c; c.onResize = { vm.updateFrozenWidth() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
+                              coordinatorHook: { c in vm.coord = c; vm.coordL = c; c.onLayoutChange = { vm.persistLayout() }; c.onResize = { vm.updateFrozenWidth() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordR; vm.coordR?.peer = c; c.linkScroll(); vm.coordR?.linkScroll(); vm.updateFrozenWidth() },
-                              rowMarkers: true, rowHeight: vm.rowHeight, showVScroll: false, showHScroll: false)
+                              rowMarkers: true, rowHeight: vm.rowHeight, showVScroll: false, showHScroll: false, savedWidths: vm.savedLayout.widths)
                 .id(vm.version).frame(width: max(vm.frozenWidth, 60))
             Rectangle().fill(Color(white: 0.55)).frame(width: 2)
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
                               hiddenColumns: fz, fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
-                              coordinatorHook: { c in vm.coordR = c; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
+                              coordinatorHook: { c in vm.coordR = c; c.onLayoutChange = { vm.persistLayout() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordL; vm.coordL?.peer = c; c.linkScroll(); vm.coordL?.linkScroll() },
-                              rowMarkers: false, rowHeight: vm.rowHeight)
+                              rowMarkers: false, rowHeight: vm.rowHeight, savedWidths: vm.savedLayout.widths, savedHidden: Set(vm.savedLayout.hidden))
                 .id(vm.version)
         }
     }
@@ -280,7 +308,7 @@ struct DatasheetBody: View {
                 case "ds.unfreeze": vm.unfreeze()
                 case "ds.condfmt": showRules = true
                 case "ds.rowheight":
-                    if let t = promptText("Row Height", "Row height in points (blank = standard):", initial: vm.rowHeight.map { String(Int($0)) } ?? ""), true { vm.rowHeight = Double(t).map { CGFloat(min(max($0, 14), 120)) }; vm.tick += 1 }
+                    if let t = promptText("Row Height", "Row height in points (blank = standard):", initial: vm.rowHeight.map { String(Int($0)) } ?? ""), true { vm.rowHeight = Double(t).map { CGFloat(min(max($0, 14), 120)) }; vm.tick += 1; vm.persistLayout() }
                 case "spell": spellCheck()
                 case let t where t.hasPrefix("field.type:"): if let ft = FieldType(rawValue: String(t.dropFirst(11))) { modifyField { $0.type = ft; if ft == .calculated && $0.calculation.isEmpty { $0.calculation = "1" } } }
                 case let t where t.hasPrefix("field.format:"): modifyField { f in let v = String(t.dropFirst(13)); if v == "Currency" { f.type = .currency; f.format = "" } else { f.format = v } }

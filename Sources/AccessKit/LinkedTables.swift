@@ -132,3 +132,32 @@ public extension Project {
         return out
     }
 }
+
+/// A table's saved datasheet layout (column widths, hidden/frozen fields, row height, sort), kept in the database like Access does.
+public struct DatasheetLayout: Codable, Equatable {
+    public var widths: [String: Double] = [:]
+    public var hidden: [String] = []
+    public var frozen: [String] = []
+    public var rowHeight: Double? = nil
+    public var sortField: String? = nil
+    public var sortAscending = true
+    public init() {}
+    enum CodingKeys: String, CodingKey { case widths, hidden, frozen, rowHeight, sortField, sortAscending }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        widths = try c.decodeIfPresent([String: Double].self, forKey: .widths) ?? [:]; hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
+        frozen = try c.decodeIfPresent([String].self, forKey: .frozen) ?? []; rowHeight = try c.decodeIfPresent(Double.self, forKey: .rowHeight)
+        sortField = try c.decodeIfPresent(String.self, forKey: .sortField); sortAscending = try c.decodeIfPresent(Bool.self, forKey: .sortAscending) ?? true
+    }
+}
+public extension Project {
+    func datasheetLayout(_ table: String) -> DatasheetLayout? {
+        guard let j = try? db.scalar("SELECT json FROM _mx_layout WHERE key=?", [.text("dslayout:\(table)")]), !j.isNull else { return nil }
+        return try? JSONDecoder().decode(DatasheetLayout.self, from: Data(j.description.utf8))
+    }
+    func setDatasheetLayout(_ table: String, _ l: DatasheetLayout?) {
+        let key = "dslayout:\(table)"
+        if let l = l, l != DatasheetLayout(), let d = try? JSONEncoder().encode(l) { try? db.execute("INSERT OR REPLACE INTO _mx_layout(key,json) VALUES(?,?)", [.text(key), .text(String(data: d, encoding: .utf8) ?? "{}")]) }
+        else { try? db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(key)]) }
+    }
+}

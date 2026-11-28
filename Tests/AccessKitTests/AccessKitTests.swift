@@ -1165,4 +1165,14 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try QueryRunner(project: p).run(q, parameters: ["Enter code": "007", "From date": "3/1/2026"]).rows.map { $0[0].description }, ["1"])
         let back = try JSONDecoder().decode(QueryDef.self, from: JSONEncoder().encode(q)); XCTAssertEqual(back.parameterTypes["From date"], "Date/Time")
     }
+
+    func testDatasheetLayoutPersistence() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdl-\(UUID().uuidString).sqlite"))
+        XCTAssertNil(p.datasheetLayout("T"))
+        var l = DatasheetLayout(); l.widths = ["Name": 180, "Qty": 60]; l.hidden = ["Notes"]; l.frozen = ["ID"]; l.rowHeight = 24; l.sortField = "Qty"; l.sortAscending = false
+        p.setDatasheetLayout("T", l)
+        XCTAssertEqual(p.datasheetLayout("T"), l)
+        p.setDatasheetLayout("T", DatasheetLayout()); XCTAssertNil(p.datasheetLayout("T"))      // the default layout stores nothing
+        XCTAssertEqual(try JSONDecoder().decode(DatasheetLayout.self, from: Data("{}".utf8)), DatasheetLayout())
+    }
 }
