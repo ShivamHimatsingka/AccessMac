@@ -56,7 +56,7 @@ struct QuickAccessBar: View {
         _ = app.navVersion                                              // refresh after File ▸ Info ▸ Database Properties
         let appTitle = d.project.properties.title.trimmingCharacters(in: .whitespaces)       // Application Title
         if !appTitle.isEmpty { return "\(appTitle)\(d.isReadOnly ? " (Read-Only)" : "")  -  Access" }
-        return "\(d.url.deletingPathExtension().lastPathComponent) : Database- \(d.url.path) (Access \(year))\(d.isReadOnly ? " [Read-Only]" : "")  -  Access"
+        return "\(d.url.deletingPathExtension().lastPathComponent) : Database- \(d.url.path) (\(d.url.pathExtension.lowercased() == "mdb" ? "Access 2000 file format" : "Access 2007 - 2016 file format"))\(d.isReadOnly ? " [Read-Only]" : "")  -  Access"
     }
     var body: some View {
         HStack(spacing: 2) {

@@ -2175,4 +2175,33 @@ final class AccessKitTests: XCTestCase {
         let again = try AccessDocument.open(url: file)
         XCTAssertEqual(try again.project.db.scalar("SELECT COUNT(*) FROM T").description, "1"); try again.close()
     }
+
+    func testAdvancedSQLBattery() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accadv-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Emp", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText), FieldDef(name: "Dept", type: .shortText), FieldDef(name: "Pay", type: .currency), FieldDef(name: "Hired", type: .dateTime)]))
+        try p.createTable(TableDef(name: "Dept", fields: [FieldDef(name: "Code", type: .shortText, isPrimaryKey: true), FieldDef(name: "Title", type: .shortText)]))
+        try p.db.execute("INSERT INTO Emp(Name,Dept,Pay,Hired) VALUES ('Ann','IT',5000,'2020-03-01'),('Bob','IT',4000,'2021-07-15'),('Cy','HR',3000,'2019-01-10'),('Di','HR',3500,'2022-11-30'),('Ed',NULL,1000,NULL)")
+        try p.db.execute("INSERT INTO Dept VALUES ('IT','Technology'),('HR','People'),('FN','Finance')")
+        let r = QueryRunner(project: p)
+        func q(_ sql: String) throws -> String { try r.execute(sql: sql).rows.map { $0.map(\.description).joined(separator: ",") }.joined(separator: ";") }
+        var bad: [String] = []
+        func chk(_ sql: String, _ want: String) { do { let got = try q(sql); if got != want { bad.append("\(sql) => \(got) (want \(want))") } } catch { bad.append("\(sql) => ERR \((error as? DBError)?.message ?? "\(error)")") } }
+        chk("SELECT Name FROM Emp WHERE Pay = (SELECT Max(Pay) FROM Emp)", "Ann")
+        chk("SELECT Name FROM Emp AS e WHERE Pay > (SELECT Avg(Pay) FROM Emp WHERE Dept = e.Dept) ORDER BY Name", "Ann;Di")
+        chk("SELECT Dept, Sum(Pay) AS Tot FROM Emp GROUP BY Dept HAVING Sum(Pay) > 6000 ORDER BY Dept", "HR,6500;IT,9000")
+        chk("SELECT d.Title, Count(e.ID) AS N FROM Dept AS d LEFT JOIN Emp AS e ON d.Code = e.Dept GROUP BY d.Title ORDER BY d.Title", "Finance,0;People,2;Technology,2")
+        chk("SELECT Name FROM Emp WHERE Dept IN (SELECT Code FROM Dept WHERE Title Like 'T*') ORDER BY Name", "Ann;Bob")
+        chk("SELECT Name FROM Emp WHERE Name Not In ('Ann','Bob') AND Dept Is Not Null ORDER BY Name", "Cy;Di")
+        chk("SELECT Name FROM Emp WHERE Hired >= #1/1/2020# AND Hired < #1/1/2022# ORDER BY Hired", "Ann;Bob")
+        chk("SELECT Name, IIf(Pay>=4000, IIf(Pay>=5000,'A','B'), 'C') AS G FROM Emp WHERE ID <= 3 ORDER BY ID", "Ann,A;Bob,B;Cy,C")
+        chk("SELECT Dept FROM Emp WHERE Dept Is Not Null UNION SELECT Code FROM Dept ORDER BY 1", "FN;HR;IT")
+        chk("SELECT TOP 2 Name FROM Emp ORDER BY Pay DESC, Name", "Ann;Bob")
+        chk("SELECT Format(Hired, 'yyyy') AS Y, Count(*) AS N FROM Emp WHERE Hired Is Not Null GROUP BY Format(Hired, 'yyyy') ORDER BY 1", "2019,1;2020,1;2021,1;2022,1")
+        chk("SELECT Name FROM Emp WHERE Left(Name,1) Between 'B' And 'D' ORDER BY Name", "Bob;Cy;Di")
+        chk("SELECT DISTINCTROW Dept FROM Emp WHERE Dept Is Not Null ORDER BY Dept", "HR;IT")
+        chk("SELECT Name FROM Emp WHERE Exists (SELECT 1 FROM Dept WHERE Code = Emp.Dept AND Title = 'People') ORDER BY Name", "Cy;Di")
+        chk("SELECT Count(*) FROM Emp WHERE Hired Is Null", "1")
+        chk("SELECT Name FROM Emp WHERE Year(Hired) = 2021 Or Month(Hired) = 1 ORDER BY Name", "Bob;Cy")
+        XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
+    }
 }
