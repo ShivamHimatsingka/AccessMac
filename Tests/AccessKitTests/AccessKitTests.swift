@@ -1562,4 +1562,25 @@ final class AccessKitTests: XCTestCase {
         XCTAssertTrue(row[0].hasPrefix(today), row[0]); XCTAssertTrue(row[1].hasPrefix(today), row[1])
         XCTAssertEqual(Array(row[2...]), ["Open", "1", "1", "0"])
     }
+
+    func testAccessStyleValidationRules() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accvr-\(UUID().uuidString).sqlite"))
+        let rules: [(String, FieldType, String, [String], [String])] = [
+            ("Pct", .integer, ">=0 And <=100", ["0", "100", "50"], ["-1", "101"]),
+            ("Code", .shortText, "Like \"A*\"", ["Ab", "A"], ["bA"]),
+            ("Kind", .shortText, "In (\"x\",\"y\")", ["x", "y"], ["z"]),
+            ("Born", .dateTime, ">=#1/1/2000#", ["2001-05-05"], ["1999-12-31"]),
+            ("Name", .shortText, "<>\"\"", ["ok"], []),
+            ("Qty", .integer, "Is Not Null And <>13", ["1"], ["13"]),
+            ("Amt", .currency, "[Amt] > 0", ["0.5"], ["0", "-3"]),
+            ("Mail", .shortText, "Like \"*@*.*\"", ["a@b.co"], ["nope"]),
+        ]
+        for (n, t, rule, good, bad) in rules {
+            var f = FieldDef(name: n, type: t); f.validationRule = rule
+            try p.createTable(TableDef(name: "V\(n)", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), f]))
+            let td = try TableData(project: p, table: "V\(n)")
+            for g in good { XCTAssertNoThrow(try td.insert([n: g]), "\(n) rule \(rule) should accept \(g)") }
+            for b in bad { XCTAssertThrowsError(try td.insert([n: b]), "\(n) rule \(rule) should reject \(b)") }
+        }
+    }
 }
