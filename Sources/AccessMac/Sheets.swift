@@ -139,8 +139,8 @@ struct FindReplaceSheet: View {
                     app.confirm("Replace All", "Replace all occurrences of “\(find)” with “\(rep)” in \(table)? This can't be undone.", ok: "Replace") {
                         do { let n = try TableData(project: app.project!, table: table).replaceAll(spec: spec, with: rep); app.openDocRefresh(table); status = "Replaced \(n) value\(n == 1 ? "" : "s")." } catch { app.showError(error) }
                     } }
-                Spacer(); Button("Close") { dismiss() } }
-        }.padding(16).frame(width: 470, height: 330)
+                Spacer() }
+        }.padding(16).frame(width: 470, height: 310)
     }
 }
 

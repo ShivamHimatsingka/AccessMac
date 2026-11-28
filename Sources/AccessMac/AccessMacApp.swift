@@ -54,6 +54,8 @@ struct AccessMacApp: App {
                 Button("Compact & Repair") { state.command("tools.compact") }
                 Button("Back Up…") { state.command("tools.backup") }
                 Button("Documenter") { state.command("tools.documenter") }
+                Button("Split Database…") { state.command("tools.split") }
+                Button("Database Properties…") { state.command("tools.properties") }
                 Divider()
                 Button("Design View") { state.command("view.design") }.keyboardShortcut("e", modifiers: [.command])
                 Button("Datasheet View") { state.command("view.datasheet") }.keyboardShortcut("d", modifiers: [.command, .option])
