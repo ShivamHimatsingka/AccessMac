@@ -142,3 +142,11 @@ GoSub/Return and ignored `Declare` · Table Analyzer (Database Tools ▸ Analyze
 Relationship Report PDF · report "Page Break Every N rows" · Pass-Through queries · Format(): `;` sections, text pictures (`> < @`), `w`/`ww`/`q`/`y` tokens ·
 macro actions CreateRecord/EditRecords/LookUpRecord · Name AutoCorrect (renaming a table or field updates forms, reports, queries, macros and settings that use it) ·
 hand-test fixes: form buttons now fill their frame, narrower prompt fields.
+
+## Rounds 59–68 (click-tested)
+Found by clicking through the running app and fixed: Table Analyzer and table renames failed on tables with relationships (and renaming a parent table broke its children's foreign keys) ·
+the recent-files list showed the same database several times · the Options dialog did nothing.
+New: real **Options** dialog (default format/folder, autosave frequency, datasheet defaults, confirmations, script security) · **Database Properties** dialog with Application Title ·
+Access DML (`UPDATE…INNER JOIN`, `DELETE *`, `SELECT…INTO`) · `LIKE` classes `[a-c]`, `[!x]`, `#` · report **Hide Duplicates** · control **Locked / ControlTip / Default Value** ·
+**Decimal Places** and custom number formats in datasheets · ribbon scroll arrows on narrow windows.
+Not click-tested: anything needing a row/cell selection (the background click tool cannot move focus into grid rows) and macOS save panels.
