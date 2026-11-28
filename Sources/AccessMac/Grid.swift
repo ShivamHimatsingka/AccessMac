@@ -274,7 +274,11 @@ struct GridRepresentable: NSViewRepresentable {
         let c = context.coordinator; c.parent = self
         if c.builtVersion != version { c.builtVersion = version; c.rebuildColumns() }
         c.applyStyle()
-        c.table?.reloadData()
+        if let t = c.table {
+            let keep = t.selectedRowIndexes.filteredIndexSet { $0 < c.model.rowCount }      // reloadData() drops the selection
+            t.reloadData()
+            if !keep.isEmpty { c.restoring = true; t.selectRowIndexes(keep, byExtendingSelection: false); c.restoring = false }
+        }
     }
 }
 
@@ -283,6 +287,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     /// Frozen columns: the two tables of a split datasheet stay aligned (vertical scroll and row selection).
     weak var peer: GridCoordinator?
     var syncing = false
+    var restoring = false     // selection re-applied after reloadData: no UI feedback
     var onResize: (() -> Void)?
     private var scrollObserver: NSObjectProtocol?
     func linkScroll() {
@@ -390,7 +395,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             let bid = NSUserInterfaceItemIdentifier("bool")
             let iv = (tv.makeView(withIdentifier: bid, owner: nil) as? NSImageView) ?? { let v = NSImageView(); v.identifier = bid; v.imageAlignment = .alignCenter; v.imageScaling = .scaleProportionallyDown; return v }()
             let on = model.rawText(row, ci).lowercased() == "yes"
-            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular).applying(NSImage.SymbolConfiguration(paletteColors: [on ? Theme.ns(0x005FB8) : Theme.ns(0x8A8A8A)]))      // palette colours survive the selected-row tint
             iv.image = NSImage(systemSymbolName: on ? "checkmark.square.fill" : "square", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
             iv.contentTintColor = on ? Theme.ns(0x005FB8) : Theme.ns(0x8A8A8A); return iv
         }
@@ -411,7 +416,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         return f
     }
     func tableViewSelectionDidChange(_ n: Notification) {
-        guard let t = table else { return }
+        guard let t = table, !restoring else { return }
         if !syncing, let p = peer, let pt = p.table, pt.selectedRowIndexes != t.selectedRowIndexes { p.syncing = true; pt.selectRowIndexes(t.selectedRowIndexes, byExtendingSelection: false); p.syncing = false }
         parent.onSelect(t.selectedRow, currentCol)
         t.reloadData(forRowIndexes: IndexSet(integersIn: 0..<t.numberOfRows), columnIndexes: IndexSet(integer: 0)); t.headerView?.needsDisplay = true
@@ -424,6 +429,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard let t = table else { return }
         let col = t.clickedColumn, row = t.clickedRow
         if col == 0, row >= 0, parent.rowMarkers, model.hasSubdatasheet, !model.isNewRow(row) { onMarkerClick?(row, t.frameOfCell(atColumn: 0, row: row), t); return }
+        if col >= 0, row >= 0, !t.selectedRowIndexes.contains(row), !NSEvent.modifierFlags.contains(.command), !NSEvent.modifierFlags.contains(.shift) { t.selectRowIndexes([row], byExtendingSelection: false) }
         if col >= 0, row >= 0, let ci = colIndex(t.tableColumns[col]) { currentCol = ci; t.headerView?.needsDisplay = true; parent.onSelect(row, ci)
             if model.editable, model.isBool(ci), !model.isNewRow(row) {
                 let cur = model.rawText(row, ci).lowercased(); commit(row: row, col: ci, text: cur == "yes" ? "No" : "Yes") }

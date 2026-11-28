@@ -161,6 +161,13 @@ extension AppState {
         case "new.passthrough":
             guard project != nil else { break }
             saveWizardQuery(named: "Pass-Through Query", sql: "SELECT sqlite_version() AS engine_version", passThrough: true)
+        case let w where w.hasPrefix("window.tab:"): if let id = UUID(uuidString: String(w.dropFirst(11))) { activeTab = id }
+        case "window.fit": statusText = "Size to Fit Form: the form window fits its design."
+        case "macro.runany":
+            guard let p = project else { break }
+            let macros = ((try? p.objects(.macro)) ?? []).map(\.name)
+            guard !macros.isEmpty else { info("There are no macros in this database.", title: "Run Macro"); break }
+            if let n = pickTable(macros, "Macro Name:"), let o = try? p.object(.macro, n) { do { try MacroEngine(project: p, host: self).run(MacroDef.from(json: o.definition)) } catch { showError(error) } }
         case "report.html": exportReportHTML()
         case "tools.properties": if project != nil { sheet = .dbProperties }
         case "new.dupquery":
@@ -323,6 +330,12 @@ extension AppState {
         let existing = Set(((try? p.objects(.query)) ?? []).map(\.name)); var n = base; var i = 2; while existing.contains(n) { n = "\(base) \(i)"; i += 1 }
         var q = QueryDef(); q.rawSQL = sql; q.passThrough = passThrough
         do { try p.saveObject(.query, name: n, definition: QueryDefBox(def: q).json()); navVersion += 1; openDoc(.query(n)) } catch { showError(error) }
+    }
+    /// Navigation Pane Paste: copies (or moves, when cut) an object; a copy gets the name "Copy of …".
+    func pasteObject(_ kind: ObjectKind, _ name: String, cut: Bool) {
+        guard let p = project else { return }
+        var n = "Copy of \(name)"; var i = 2; let have = Set(((try? p.objects(kind)) ?? []).map(\.name)); while have.contains(n) { n = "Copy of \(name) (\(i))"; i += 1 }
+        do { try p.copyObject(kind, name, n); navVersion += 1; statusText = "Pasted \(kind.singular.lowercased()) '\(n)'." } catch { showError(error) }
     }
     func importFile(_ id: String) {
         let exts: [String: [String]] = ["import.csv": ["csv", "txt"], "import.tsv": ["tsv", "txt"], "import.xlsx": ["xlsx"], "import.json": ["json"]]

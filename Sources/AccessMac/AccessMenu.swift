@@ -14,6 +14,7 @@ struct MenuEntry: Identifiable {
     var large = false                      // View-style row: big boxed icon + bold label
     var tint: Color? = nil
     var action: () -> Void = {}
+    var submenu: [MenuEntry]? = nil          // shows a › arrow and opens a flyout beside the item
     enum Kind { case item, divider, header }
     static var divider: MenuEntry { var e = MenuEntry(); e.kind = .divider; return e }
     static func header(_ t: String) -> MenuEntry { var e = MenuEntry(); e.kind = .header; e.title = t; return e }
@@ -24,6 +25,7 @@ struct MenuEntry: Identifiable {
 final class AccessMenuController {
     static let shared = AccessMenuController()
     private var panel: NSPanel?
+    private var childPanel: NSPanel?
     private var eventMonitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -34,7 +36,7 @@ final class AccessMenuController {
     func show(_ entries: [MenuEntry], topLeft: NSPoint, minWidth: CGFloat = 200) {
         close()
         guard !entries.isEmpty else { return }
-        let view = AccessMenuView(entries: entries, minWidth: minWidth) { [weak self] in self?.close() }
+        let view = AccessMenuView(entries: entries, minWidth: minWidth, dismiss: { [weak self] in self?.close() }, openSub: { [weak self] sub, frame in self?.showChild(sub, anchor: frame) }, hoverPlain: { [weak self] in self?.closeChild() })
         let host = NSHostingView(rootView: view)
         host.setFrameSize(host.fittingSize)
         let size = host.fittingSize
@@ -55,14 +57,29 @@ final class AccessMenuController {
         eventMonitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] e in
             guard let self = self, let panel = self.panel else { return e }
             if e.type == .keyDown { if e.keyCode == 53 { self.close(); return nil }; return e }
-            if e.window === panel { return e }
+            if e.window === panel || e.window === self.childPanel { return e }
             self.close(); return e
         } as Any)
         eventMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.close() } as Any)
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.close() })
     }
 
+    func closeChild() { childPanel?.orderOut(nil); childPanel = nil }
+    /// Opens a flyout to the right of the parent menu item (`anchor` is the item's frame in the parent's content coordinates, y down).
+    func showChild(_ entries: [MenuEntry], anchor: CGRect) {
+        guard let parent = panel, !entries.isEmpty else { return }
+        closeChild()
+        let view = AccessMenuView(entries: entries, minWidth: 190, dismiss: { [weak self] in self?.close() }, openSub: { _, _ in }, hoverPlain: {})
+        let host = NSHostingView(rootView: view); host.setFrameSize(host.fittingSize)
+        let size = host.fittingSize
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isFloatingPanel = true; p.level = .popUpMenu; p.backgroundColor = .clear; p.isOpaque = false; p.hasShadow = true; p.contentView = host
+        var x = parent.frame.maxX - 10; let topY = parent.frame.maxY - anchor.minY + 2
+        if let scr = NSScreen.main { let f = scr.visibleFrame; if x + size.width > f.maxX { x = parent.frame.minX - size.width + 10 } }
+        p.setFrameOrigin(NSPoint(x: x, y: max(8, topY - size.height))); p.orderFrontRegardless(); childPanel = p
+    }
     func close() {
+        closeChild()
         panel?.orderOut(nil); panel = nil
         for m in eventMonitors { NSEvent.removeMonitor(m) }; eventMonitors = []
         for o in observers { NotificationCenter.default.removeObserver(o) }; observers = []
@@ -71,7 +88,10 @@ final class AccessMenuController {
 
 struct AccessMenuView: View {
     let entries: [MenuEntry]; let minWidth: CGFloat; let dismiss: () -> Void
+    var openSub: (([MenuEntry], CGRect) -> Void)? = nil
+    var hoverPlain: (() -> Void)? = nil
     @State private var hover: UUID?
+    @State private var frames: [UUID: CGRect] = [:]
     static let iconBlue = Color(hex: 0x3B6BA5)
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -83,6 +103,7 @@ struct AccessMenuView: View {
                 }
             }
         }
+        .coordinateSpace(name: "accessMenu").onPreferenceChange(MenuFrameKey.self) { frames = $0 }
         .padding(.vertical, 3).frame(minWidth: minWidth, alignment: .leading).fixedSize()
         .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: 0xC6C6C6), lineWidth: 1))
@@ -108,13 +129,18 @@ struct AccessMenuView: View {
             }
             Spacer(minLength: 28)
             if let s = e.shortcut { Text(s).font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.trailing, 12) }
+            if e.submenu != nil { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundColor(Theme.text).padding(.trailing, 10) }
         }
         .foregroundColor(e.enabled ? Theme.text : Theme.textDisabled)
         .frame(height: e.large ? 40 : 27)
         .background(on ? Color(hex: 0xE9E8F2) : Color.clear)
         .contentShape(Rectangle())
-        .onHover { inside in hover = inside ? e.id : (hover == e.id ? nil : hover) }
-        .onTapGesture { if e.enabled { dismiss(); DispatchQueue.main.async { e.action() } } }
+        .background(GeometryReader { g in Color.clear.preference(key: MenuFrameKey.self, value: [e.id: g.frame(in: .named("accessMenu"))]) })
+        .onHover { inside in
+            hover = inside ? e.id : (hover == e.id ? nil : hover)
+            if inside { if let sub = e.submenu, e.enabled, let f = frames[e.id] { openSub?(sub, f) } else { hoverPlain?() } }
+        }
+        .onTapGesture { if e.enabled { if let sub = e.submenu { if let f = frames[e.id] { openSub?(sub, f) } } else { dismiss(); DispatchQueue.main.async { e.action() } } } }
     }
 }
 
@@ -214,3 +240,5 @@ struct UndoTracking<T: Equatable>: ViewModifier {
     }
 }
 extension View { func undoTracking<T: Equatable>(_ value: Binding<T>, _ controller: DocController) -> some View { modifier(UndoTracking(value: value, controller: controller)) } }
+
+struct MenuFrameKey: PreferenceKey { static let defaultValue: [UUID: CGRect] = [:]; static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } } }

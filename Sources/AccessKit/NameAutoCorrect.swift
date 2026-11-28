@@ -118,3 +118,13 @@ public extension Project {
         }
     }
 }
+
+/// Navigation Pane "Hide in this Group".
+public extension Project {
+    private func hiddenKey(_ k: ObjectKind, _ n: String) -> String { "hidden:\(k.rawValue):\(n)" }
+    func isHidden(_ k: ObjectKind, _ n: String) -> Bool { ((try? db.scalar("SELECT COUNT(*) FROM _mx_layout WHERE key=?", [.text(hiddenKey(k, n))]).intValue) ?? 0) > 0 }
+    func setHidden(_ k: ObjectKind, _ n: String, _ hidden: Bool) throws {
+        if hidden { try db.execute("INSERT OR REPLACE INTO _mx_layout(key, json) VALUES(?, '1')", [.text(hiddenKey(k, n))]) }
+        else { try db.execute("DELETE FROM _mx_layout WHERE key=?", [.text(hiddenKey(k, n))]) }
+    }
+}

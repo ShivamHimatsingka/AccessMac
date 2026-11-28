@@ -44,6 +44,8 @@ final class AppState: ObservableObject, MacroHost {
     @Published var activeTab: UUID?
     @Published var ribbonTab = "Home"
     @Published var showBackstage = false
+    var navClipboard: (kind: ObjectKind, name: String, cut: Bool)? = nil
+    @Published var showHiddenObjects = false
     @Published var navVersion = 0                 // bump to refresh nav pane + open docs
     @Published var statusText = "Ready"
     @Published var navCollapsed = false

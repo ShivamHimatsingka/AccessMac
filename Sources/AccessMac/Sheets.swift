@@ -9,7 +9,7 @@ struct SheetHost: View {
     let kind: AppState.SheetKind
     /// Sheets that bring their own Cancel / Close / OK buttons don't get the host's Close button on top of them.
     var showsHostClose: Bool {
-        switch kind { case .labels, .linkManager, .importWizard, .exportDialog, .findReplace, .wizard, .dbProperties: return false; default: return true }
+        switch kind { case .labels, .linkManager, .importWizard, .exportDialog, .findReplace, .wizard, .dbProperties, .prefs: return false; default: return true }
     }
     var body: some View {
         Group {
@@ -266,56 +266,88 @@ enum AppOptions {
 }
 
 struct PrefsSheet: View {
-    @AppStorage("autoSaveDesign") var autoSave = false
-    @AppStorage("confirmRecordDeletions") var confirmRecords = true
-    @AppStorage("confirmDocumentDeletions") var confirmDocs = true
-    @AppStorage("confirmActionQueries") var confirmQueries = true
-    @AppStorage("dsGridlines") var gridlines = true
-    @AppStorage("dsStripes") var stripes = true
-    @AppStorage("dsFontSize") var fontSize = 12.0
-    @AppStorage("defaultFormat") var format = "accdb"
-    @AppStorage("defaultFolder") var folder = ""
-    @AppStorage("scriptSecurity") var security = "prompt"
-    @AppStorage("autosaveSeconds") var autosave2 = 2
-    @State private var tab = 0
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var app: AppState
+    @State private var page = "General"
+    @State private var autoSave = UserDefaults.standard.bool(forKey: "autoSaveDesign")
+    @State private var confirmRecords = AppOptions.confirmRecordDeletions
+    @State private var confirmDocs = AppOptions.confirmDocumentDeletions
+    @State private var confirmQueries = AppOptions.confirmActionQueries
+    @State private var gridlines = AppOptions.defaultGridlines
+    @State private var stripes = AppOptions.defaultStripes
+    @State private var fontSize = AppOptions.defaultFontSize
+    @State private var format = AppOptions.defaultFormat
+    @State private var folder = UserDefaults.standard.string(forKey: "defaultFolder") ?? ""
+    @State private var security = AppOptions.scriptSecurity
+    @State private var autosaveSeconds = AppOptions.autosaveSeconds
+    @State private var compactOnClose = false
+    @State private var appTitle = ""
+    let pages = ["General", "Current Database", "Datasheet", "Client Settings", "Trust Center"]
+    func heading(_ t: String) -> some View { VStack(alignment: .leading, spacing: 3) { Text(t).font(.system(size: 12, weight: .semibold)).foregroundColor(StartTheme.text); Rectangle().fill(Color(white: 0.8)).frame(height: 1) }.padding(.top, 10) }
+    func check(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(t, isOn: b).toggleStyle(.checkbox).font(.system(size: 12)) }
+    var header: (String, String) {
+        switch page {
+        case "General": return ("slider.horizontal.3", "General options for working with Access.")
+        case "Current Database": return ("cylinder", "Options for the current database.")
+        case "Datasheet": return ("tablecells", "Change the look of datasheets.")
+        case "Client Settings": return ("gearshape", "Change advanced options for working with Access.")
+        default: return ("lock.shield", "Help keep your documents safe and your computer secure and healthy.")
+        }
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Access Options").font(.headline)
-            Picker("", selection: $tab) { Text("General").tag(0); Text("Datasheet").tag(1); Text("Client Settings").tag(2); Text("Trust Center").tag(3) }.pickerStyle(.segmented).labelsHidden()
-            Group {
-                switch tab {
-                case 0:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Creating databases").font(.system(size: 12, weight: .semibold))
-                        Picker("Default file format:", selection: $format) { Text("Access 2007–2016 (.accdb)").tag("accdb"); Text("Access 2000 (.mdb)").tag("mdb") }.frame(width: 380)
-                        HStack { Text("Default database folder:"); TextField("~/Documents", text: $folder).frame(width: 240) }
-                        Toggle("Save object designs automatically when closing", isOn: $autoSave)
-                        Picker("Save data changes to the file:", selection: $autosave2) { Text("Right away").tag(2); Text("Every 30 seconds").tag(30); Text("Every 5 minutes").tag(300); Text("Only when I save (⌘S) or close").tag(-1) }.frame(width: 420)
+        VStack(spacing: 0) {
+            HStack { Text("Access Options").font(.system(size: 12)).foregroundColor(StartTheme.text); Spacer() }.padding(.horizontal, 10).frame(height: 26).background(Color.white)
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(pages, id: \.self) { t in
+                        Text(t).font(.system(size: 12)).foregroundColor(StartTheme.text).padding(.leading, 8).frame(maxWidth: .infinity, alignment: .leading).frame(height: 22)
+                            .overlay(page == t ? RoundedRectangle(cornerRadius: 2).stroke(Color.black, lineWidth: 2) : nil).contentShape(Rectangle()).onTapGesture { page = t }
                     }
-                case 1:
+                    Spacer()
+                }.padding(6).frame(width: 140).frame(maxHeight: .infinity).background(Color.white).overlay(Rectangle().stroke(Color(white: 0.78), lineWidth: 1))
+                ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Default datasheet appearance (used for tables without their own layout)").font(.system(size: 12, weight: .semibold))
-                        Toggle("Show gridlines", isOn: $gridlines); Toggle("Alternate row color", isOn: $stripes)
-                        HStack { Text("Font size:"); Picker("", selection: $fontSize) { ForEach([9.0, 10, 11, 12, 14, 16, 18], id: \.self) { Text("\(Int($0))").tag($0) } }.labelsHidden().frame(width: 80) }
-                    }
-                case 2:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Confirm").font(.system(size: 12, weight: .semibold))
-                        Toggle("Record changes: deleting records", isOn: $confirmRecords)
-                        Toggle("Document deletions: deleting tables, queries, forms…", isOn: $confirmDocs)
-                        Toggle("Action queries: update, delete, append and make-table", isOn: $confirmQueries)
-                    }
-                default:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Macro and script security").font(.system(size: 12, weight: .semibold))
-                        Picker("", selection: $security) { Text("Disable all scripts and VBA").tag("disable"); Text("Ask me each time (recommended)").tag("prompt"); Text("Enable all scripts without asking").tag("enable") }.pickerStyle(.radioGroup).labelsHidden()
-                        Text("Scripts run in a sandbox with only the permissions they declare. Enabling all skips the prompt for databases you trust completely.").font(.system(size: 11)).foregroundColor(.secondary)
-                    }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Spacer()
-            Text("Version 1.0.0 — see docs/STATUS.md for what is and isn't implemented.").font(.caption).foregroundColor(.secondary)
-        }.padding(16).frame(width: 520, height: 330)
+                        HStack(spacing: 8) { Image(systemName: header.0).font(.system(size: 20, weight: .light)).foregroundColor(StartTheme.muted); Text(header.1).font(.system(size: 12)).foregroundColor(StartTheme.text) }
+                        switch page {
+                        case "General":
+                            heading("Creating databases")
+                            Picker("Default file format for Blank Database:", selection: $format) { Text("Access 2007 - 2016").tag("accdb"); Text("Access 2000").tag("mdb") }.font(.system(size: 12)).frame(width: 460)
+                            HStack { Text("Default database folder:").font(.system(size: 12)); TextField("~/Documents", text: $folder).textFieldStyle(.roundedBorder).frame(width: 240); Button("Browse…") { let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; if o.runModal() == .OK, let u = o.url { folder = u.path } } }
+                            heading("Saving")
+                            Picker("Save data changes to the file:", selection: $autosaveSeconds) { Text("Right away").tag(2); Text("Every 30 seconds").tag(30); Text("Every 5 minutes").tag(300); Text("Only when I save (⌘S) or close").tag(-1) }.font(.system(size: 12)).frame(width: 460)
+                            check("Save object designs automatically when closing", $autoSave)
+                        case "Current Database":
+                            heading("Application Options")
+                            HStack { Text("Application Title:").font(.system(size: 12)); TextField("", text: $appTitle).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            check("Compact on Close", $compactOnClose)
+                        case "Datasheet":
+                            heading("Default datasheet appearance")
+                            check("Show gridlines", $gridlines); check("Alternate row color", $stripes)
+                            HStack { Text("Default font size:").font(.system(size: 12)); Picker("", selection: $fontSize) { ForEach([9.0, 10, 11, 12, 14, 16, 18], id: \.self) { Text("\(Int($0))").tag($0) } }.labelsHidden().frame(width: 80) }
+                        case "Client Settings":
+                            heading("Confirm")
+                            check("Record changes: deleting records", $confirmRecords); check("Document deletions: tables, queries, forms…", $confirmDocs); check("Action queries: update, delete, append, make-table", $confirmQueries)
+                        default:
+                            heading("Macro and script security")
+                            Picker("", selection: $security) { Text("Disable all scripts and VBA").tag("disable"); Text("Ask me each time (recommended)").tag("prompt"); Text("Enable all scripts without asking").tag("enable") }.pickerStyle(.radioGroup).labelsHidden()
+                            Text("Scripts run in a sandbox with only the permissions they declare.").font(.system(size: 11)).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.background(Color.white)
+            }.frame(maxHeight: .infinity)
+            HStack { Spacer()
+                Button("OK") { save(); dismiss() }.keyboardShortcut(.defaultAction).frame(width: 80)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).frame(width: 80)
+            }.padding(10).background(Color.white)
+        }.frame(width: 700, height: 460).overlay(Rectangle().stroke(StartTheme.accent, lineWidth: 1))
+        .onAppear { if let p = app.project { let pr = p.properties; compactOnClose = pr.compactOnClose; appTitle = pr.title } }
+    }
+    func save() {
+        let d = UserDefaults.standard
+        d.set(autoSave, forKey: "autoSaveDesign"); d.set(confirmRecords, forKey: "confirmRecordDeletions"); d.set(confirmDocs, forKey: "confirmDocumentDeletions"); d.set(confirmQueries, forKey: "confirmActionQueries")
+        d.set(gridlines, forKey: "dsGridlines"); d.set(stripes, forKey: "dsStripes"); d.set(fontSize, forKey: "dsFontSize"); d.set(format, forKey: "defaultFormat"); d.set(folder, forKey: "defaultFolder"); d.set(security, forKey: "scriptSecurity"); d.set(autosaveSeconds, forKey: "autosaveSeconds")
+        if let p = app.project { var pr = p.properties; if pr.compactOnClose != compactOnClose || pr.title != appTitle { pr.compactOnClose = compactOnClose; pr.title = appTitle; try? p.setProperties(pr); app.navVersion += 1 } }
     }
 }
 

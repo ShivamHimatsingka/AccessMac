@@ -205,24 +205,26 @@ struct Backstage: View {
     @State private var page = "home"
     var greeting: String { let h = Calendar.current.component(.hour, from: Date()); return h < 12 ? "Good morning" : (h < 18 ? "Good afternoon" : "Good evening") }
     func item(_ id: String, _ title: String, _ icon: String, action: (() -> Void)? = nil) -> some View {
-        HStack(spacing: 10) { Image(systemName: icon).font(.system(size: 14, weight: .light)).frame(width: 20); Text(title).font(.system(size: 13)) }
-            .foregroundColor(Theme.text).padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 38)
-            .overlay(page == id ? Rectangle().stroke(Color.black, lineWidth: 2) : nil).contentShape(Rectangle())
+        let sel = page == id
+        return HStack(spacing: 9) { Image(systemName: icon).font(.system(size: 13, weight: .light)).foregroundColor(sel ? StartTheme.accent : StartTheme.text).frame(width: 18); Text(title).font(.system(size: 12, weight: sel ? .semibold : .regular)).foregroundColor(sel ? StartTheme.accent : StartTheme.text) }
+            .padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading).frame(height: 32)
+            .overlay(alignment: .leading) { if sel { Rectangle().fill(StartTheme.accent).frame(width: 3, height: 26) } }
+            .overlay(sel ? Rectangle().stroke(Color.black, lineWidth: 2) : nil).contentShape(Rectangle())
             .onTapGesture { if let a = action { a() } else { page = id } }
     }
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Button { app.showBackstage = false } label: { AccessIcon(name: "arrow.left.circle", size: 27, color: Theme.text) }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 40).padding(.bottom, 18)
+                Button { app.showBackstage = false } label: { AccessIcon(name: "arrow.left.circle", size: 24, color: Theme.text) }.buttonStyle(.plain).padding(.leading, 10).padding(.top, 38).padding(.bottom, 14)
                 item("home", "Home", "house"); item("new", "New", "plus.circle"); item("open", "Open", "folder")
                 Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 14).padding(.vertical, 8)
                 item("info", "Info", "info.circle"); item("save", "Save", "square.and.arrow.down", action: { app.showBackstage = false; app.saveActive() })
                 item("saveas", "Save As", "square.and.arrow.down.on.square"); item("print", "Print", "printer"); item("close", "Close", "xmark", action: { app.showBackstage = false; app.closeDatabase() })
                 Spacer()
                 Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 14)
-                item("options", "Options", "slider.horizontal.3", action: { app.showBackstage = false; app.sheet = .prefs })
+                item("account", "Account", "person", action: {}); item("options", "Options", "list.bullet.rectangle", action: { app.showBackstage = false; app.sheet = .prefs })
                 Spacer().frame(height: 14)
-            }.frame(width: 190).frame(maxHeight: .infinity).background(LinearGradient(colors: [Color(hex: 0xEFEEE8), Color(hex: 0xE4EAE0)], startPoint: .top, endPoint: .bottom))
+            }.frame(width: 128).frame(maxHeight: .infinity).background(StartTheme.chrome)
             VStack(alignment: .leading, spacing: 0) {
                 Text(page == "home" ? greeting : (page == "new" ? "New" : (page == "open" ? "Open" : (page == "saveas" ? "Save As" : (page == "print" ? "Print" : "Info"))))).font(.system(size: 26, weight: .semibold)).foregroundColor(Theme.text).padding(.leading, 44).padding(.top, 28).frame(height: 84, alignment: .topLeading)
                 ScrollView {
@@ -246,21 +248,40 @@ struct Backstage: View {
                         }
                     }.padding(.horizontal, 44).padding(.bottom, 30)
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0xF7F7F7))
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(StartTheme.page)
         }
+    }
+    func infoButton(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { HStack(spacing: 6) { Image(systemName: icon).font(.system(size: 11)); Text(title).font(.system(size: 11.5)) }.foregroundColor(StartTheme.text).padding(.horizontal, 9).frame(height: 24).background(Color.white).overlay(RoundedRectangle(cornerRadius: 3).stroke(StartTheme.border, lineWidth: 1)) }.buttonStyle(.plain)
+    }
+    func infoCard(_ title: String, _ icon: String, _ button: String, _ desc: String, _ action: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Button(action: action) { VStack(spacing: 6) { Image(systemName: icon).font(.system(size: 20, weight: .light)); Text(button).font(.system(size: 10.5, weight: .semibold)).multilineTextAlignment(.center) }.foregroundColor(StartTheme.text).frame(width: 74, height: 56).background(Color.white).overlay(RoundedRectangle(cornerRadius: 3).stroke(StartTheme.border, lineWidth: 1)) }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 6) { Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(StartTheme.text); Text(desc).font(.system(size: 11.5)).foregroundColor(StartTheme.muted).fixedSize(horizontal: false, vertical: true) }
+        }.frame(width: 470, alignment: .leading)
     }
     @ViewBuilder var infoPage: some View {
         if let d = app.document {
-            let sz = ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0
-            Text(d.url.deletingPathExtension().lastPathComponent).font(.system(size: 20)).foregroundColor(Theme.text)
-            Text(d.url.path).font(.system(size: 12)).foregroundColor(Theme.groupLabel).textSelection(.enabled)
-            Text("\(ByteCountFormatter.string(fromByteCount: sz, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: "")) file format  •  \(d.isDirty ? "Unsaved changes" : "All changes saved")").font(.system(size: 12)).foregroundColor(Theme.groupLabel)
-            Divider()
-            HStack(alignment: .top, spacing: 30) {
-                VStack(alignment: .leading, spacing: 4) { Button("Compact & Repair Database") { app.showBackstage = false; app.command("tools.compact") }; Text("Rewrites the database file and removes unused space.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
-                VStack(alignment: .leading, spacing: 4) { Button("Database Properties…") { app.showBackstage = false; app.command("tools.properties") }; Text("Title, author, company, comments and compact-on-close.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
-                VStack(alignment: .leading, spacing: 4) { Button("Database Statistics") { app.showBackstage = false; app.sheet = .stats }; Text("Tables, record counts, fields and indexes.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
+            Text(d.url.deletingPathExtension().lastPathComponent).font(.system(size: 20, weight: .light)).foregroundColor(StartTheme.accent)
+            Text(d.url.deletingLastPathComponent().path.replacingOccurrences(of: "/", with: " » ").trimmingCharacters(in: .whitespaces)).font(.system(size: 11.5)).foregroundColor(StartTheme.muted).textSelection(.enabled)
+            HStack(spacing: 8) {
+                infoButton("Copy path", "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(d.url.path, forType: .string) }
+                infoButton("Copy local path", "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(d.url.path, forType: .string) }
+                infoButton("Open file location", "folder") { NSWorkspace.shared.activateFileViewerSelecting([d.url]) }
+                Spacer()
+                Button("View and edit database properties") { app.showBackstage = false; app.command("tools.properties") }.buttonStyle(.plain).font(.system(size: 11.5)).foregroundColor(StartTheme.accent).underline().padding(.trailing, 60)
             }
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "checkmark.shield").font(.system(size: 22, weight: .light)).foregroundColor(Color(hex: 0x3A6EA5)).frame(width: 44)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Security Information").font(.system(size: 13, weight: .semibold)).foregroundColor(StartTheme.text)
+                    Text("Scripts and VBA in this database run in a sandbox with only the permissions they declare. Your Trust Center setting is \"\(AppOptions.scriptSecurity == "enable" ? "enable all" : (AppOptions.scriptSecurity == "disable" ? "disable all" : "ask each time"))\".").font(.system(size: 11.5)).foregroundColor(StartTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    Button("Trust Center Settings") { app.showBackstage = false; app.sheet = .prefs }.buttonStyle(.plain).font(.system(size: 11)).underline().foregroundColor(StartTheme.text).padding(.top, 10)
+                }
+            }.padding(10).frame(width: 470, alignment: .leading).background(Color(hex: 0xFFF8CF)).overlay(RoundedRectangle(cornerRadius: 3).stroke(Color(hex: 0xE2BC57), lineWidth: 1))
+            infoCard("Compact & Repair", "externaldrive.badge.checkmark", "Compact & Repair Database", "Help prevent and correct database file problems by using Compact and Repair.") { app.showBackstage = false; app.command("tools.compact") }
+            infoCard("Encrypt with Password", "key", "Encrypt with Password", "Use a password to restrict access to your database.") { app.showBackstage = false; app.command("tools.password") }
+            infoCard("Database Statistics", "chart.bar", "Database Statistics", "Tables, record counts, fields and indexes.") { app.showBackstage = false; app.sheet = .stats }
         }
     }
 }

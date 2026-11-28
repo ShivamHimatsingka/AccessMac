@@ -37,6 +37,7 @@ struct NavPane: View {
     func objects(_ kind: ObjectKind) -> [DBObject] {
         _ = app.navVersion
         var o = (try? app.project?.objects(kind)) ?? []
+        if !app.showHiddenObjects, let p = app.project { o = o.filter { !p.isHidden($0.kind, $0.name) } }
         if !app.navFilter.isEmpty { o = o.filter { $0.name.localizedCaseInsensitiveContains(app.navFilter) } }
         if app.navSortByDate { o.sort { $0.modified > $1.modified } }
         return o
@@ -114,15 +115,29 @@ struct NavPane: View {
         .onTapGesture { selected = "\(o.kind.rawValue)|\(o.name)" }
         .onDrag { NSItemProvider(object: "\(o.kind.rawValue)|\(o.name)" as NSString) }
         .accessContextMenu {
+            let isTable = o.kind == .table; let linked = isTable && (app.project.map { LinkedTables.info($0, o.name) != nil } ?? false)
             var m: [MenuEntry] = [MenuEntry(title: "Open", icon: "arrow.up.right.square", bold: true, action: { app.open(o.kind, o.name) })]
-            if o.kind == .table || o.kind == .form { m.append(MenuEntry(title: "Design View", icon: "ruler", action: { app.open(o.kind, o.name, design: true) })) }
-            if o.kind == .table { m.append(MenuEntry(title: "Create Form from Table", icon: "rectangle.and.pencil.and.ellipsis", action: { app.createFormForTable(o.name) })); m.append(MenuEntry(title: "Create Report from Table", icon: "doc.text.below.ecg", action: { app.createReportForTable(o.name) })) }
+            if o.kind == .table || o.kind == .form || o.kind == .report || o.kind == .query { m.append(MenuEntry(title: o.kind == .report ? "Design View" : "Design View", icon: "ruler", action: { app.open(o.kind, o.name, design: true) })) }
+            if isTable {
+                var imp = MenuEntry(title: "Import", icon: nil, action: {}); imp.submenu = [MenuEntry(title: "Text File", icon: "doc.plaintext", action: { app.command("import.csv") }), MenuEntry(title: "Excel Spreadsheet", icon: "tablecells", action: { app.command("import.xlsx") }), MenuEntry(title: "XML File", icon: "chevron.left.forwardslash.chevron.right", action: { app.command("import.xml") }), MenuEntry(title: "Access", icon: "externaldrive", action: { app.command("import.access") })]
+                var exp = MenuEntry(title: "Export", icon: nil, action: {}); exp.submenu = ["Excel": "export.xlsx", "Text File": "export.csv", "XML File": "export.xml", "PDF or XPS": "export.pdf", "HTML Document": "export.html"].sorted { $0.key < $1.key }.map { (t, c) in MenuEntry(title: t, icon: "square.and.arrow.up", action: { app.exportFormat = c; app.sheet = .exportDialog(o.name) }) }
+                m.append(imp); m.append(exp)
+            }
             m.append(.divider)
             m.append(MenuEntry(title: "Rename", icon: "pencil", action: { if let n = promptText("Rename \(o.kind.singular)", "New name for '\(o.name)':", initial: o.name) { app.rename(o.kind, o.name, n) } }))
-            m.append(MenuEntry(title: "Duplicate", icon: "plus.square.on.square", action: { app.duplicate(o.kind, o.name) }))
-            m.append(MenuEntry(title: "Move to Folder…", icon: "folder", action: { if let f = promptText("Move to folder", "Folder name (empty = none):", initial: o.folder) { try? app.project?.setFolder(o.kind, o.name, folder: f); app.navVersion += 1 } }))
-            m.append(MenuEntry(title: "Delete", icon: "xmark", tint: Color(hex: 0xC0392B), action: { app.delete(o.kind, o.name) }))
-            if o.kind == .table { m.append(.divider); m.append(MenuEntry(title: "Object Dependencies", icon: "link", action: { app.sheet = .dependencies(o.name) })) }
+            m.append(MenuEntry(title: "Hide in this Group", action: { try? app.project?.setHidden(o.kind, o.name, true); app.navVersion += 1 }))
+            m.append(MenuEntry(title: "Delete", action: { app.delete(o.kind, o.name) }))
+            m.append(.divider)
+            m.append(MenuEntry(title: "Cut", icon: "scissors", action: { app.navClipboard = (o.kind, o.name, true) }))
+            m.append(MenuEntry(title: "Copy", icon: "doc.on.doc", action: { app.navClipboard = (o.kind, o.name, false) }))
+            m.append(MenuEntry(title: "Paste", icon: "doc.on.clipboard", enabled: app.navClipboard != nil, action: { if let c = app.navClipboard { app.pasteObject(c.kind, c.name, cut: c.cut); if c.cut { app.navClipboard = nil } } }))
+            if isTable {
+                m.append(.divider)
+                m.append(MenuEntry(title: "Linked Table Manager", icon: "link", action: { app.sheet = .linkManager }))
+                m.append(MenuEntry(title: "Refresh Link", icon: "arrow.clockwise", enabled: linked, action: { if let p = app.project { do { let n = try LinkedTables.refresh(project: p, table: o.name); app.statusText = "Refreshed \(o.name): \(n) rows."; app.navVersion += 1 } catch { app.showError(error) } } }))
+                m.append(MenuEntry(title: "Convert to Local Table", icon: "xmark", enabled: linked, action: { if let p = app.project { try? LinkedTables.unlink(p, o.name); app.navVersion += 1 } }))
+                m.append(MenuEntry(title: "Table Properties", icon: "list.bullet.rectangle", action: { app.open(.table, o.name, design: true); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.activeController?.perform?("design.props") } }))
+            }
             return m
         }
     }

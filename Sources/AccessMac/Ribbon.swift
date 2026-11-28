@@ -10,7 +10,7 @@ struct RItem: Identifiable {
     var selected = false     // toggled-on look (e.g. the current Query Type)
     init(_ id: String, _ title: String, _ icon: String, menu: [RItem]? = nil, enabled: Bool = true) { self.id = id; self.title = title; self.icon = icon; self.menu = menu; self.enabled = enabled }
 }
-enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]), custom(AnyView) }
+enum RCol { case large(RItem), smalls([RItem]), iconStack([RItem]), gallery([RItem]), custom(AnyView) }
 struct RGroup: Identifiable { var title: String; var cols: [RCol]; var id: String { title } }
 
 struct RibbonWidthKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
@@ -73,6 +73,7 @@ struct RibbonView: View {
                                 switch c {
                                 case .large(let i): RibbonButton(item: i, large: true)
                                 case .smalls(let items): VStack(alignment: .leading, spacing: 0) { ForEach(items) { RibbonButton(item: $0, large: false) } }
+                                case .iconStack(let items): VStack(alignment: .leading, spacing: 0) { ForEach(items) { RibbonButton(item: $0, large: false, iconOnly: true) } }
                                 case .custom(let v): v
                                 case .gallery(let items):
                                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 2), count: (items.count + 1) / 2), spacing: 2) { ForEach(items) { RibbonButton(item: $0, large: false, iconOnly: true) } }
@@ -111,7 +112,7 @@ struct RibbonView: View {
         var out: [RItem] = []; var seen = Set<String>()
         for t in ["Home", "Create", "External Data", "Database Tools"] + app.contextualTabs {
             for g in groups(for: t) { for c in g.cols {
-                switch c { case .large(let i): out += flat(i); case .smalls(let a), .gallery(let a): for i in a { out += flat(i) }; case .custom: break } } }
+                switch c { case .large(let i): out += flat(i); case .smalls(let a), .gallery(let a), .iconStack(let a): for i in a { out += flat(i) }; case .custom: break } } }
         }
         return out.filter { seen.insert($0.id).inserted && $0.enabled }
     }
@@ -129,6 +130,7 @@ struct RibbonView: View {
     }
 
     // MARK: ribbon definitions
+    var openWindowItems: [RItem] { app.tabs.map { RItem("window.tab:\($0.id.uuidString)", $0.title, "square.on.square") } }
     func groups(for tab: String) -> [RGroup] {
         let kind = app.activeDoc?.kind
         switch tab {
@@ -139,48 +141,54 @@ struct RibbonView: View {
             return [
                 RGroup(title: "Views", cols: [.large(RItem("view.menu", "View", "rectangle.split.3x1", menu: viewItems))]),
                 RGroup(title: "Clipboard", cols: [.large(RItem("paste", "Paste", "doc.on.clipboard", menu: [RItem("paste", "Paste", "doc.on.clipboard"), RItem("edit.pasteappend", "Paste Append", "plus.rectangle.on.rectangle")])), .smalls([RItem("cut", "Cut", "scissors"), RItem("copy", "Copy", "doc.on.doc")])]),
-                RGroup(title: "Sort & Filter", cols: [.smalls([RItem("sort.asc", "Ascending", "arrow.up"), RItem("sort.desc", "Descending", "arrow.down"), RItem("sort.clear", "Remove Sort", "xmark.circle")]),
-                                                      .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.byform", "Filter by Form", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3"), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
+                RGroup(title: "Sort & Filter", cols: [.large(RItem("filter.menu", "Filter", "line.3.horizontal.decrease", menu: [RItem("filter.byform", "Filter by Form", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced Filter/Sort…", "slider.horizontal.3")])),
+                                                      .smalls([RItem("sort.asc", "Ascending", "arrow.up"), RItem("sort.desc", "Descending", "arrow.down"), RItem("sort.clear", "Remove Sort", "xmark.circle")]),
+                                                      .smalls([RItem("filter.selection", "Selection", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced", "slider.horizontal.3", menu: [RItem("filter.byform", "Filter by Form", "line.3.horizontal.decrease"), RItem("filter.advanced", "Advanced Filter/Sort…", "slider.horizontal.3")]), RItem("filter.toggle", "Toggle Filter", "line.3.horizontal.decrease.circle")])]),
                 RGroup(title: "Records", cols: [.large(RItem("record.refresh", "Refresh All", "arrow.clockwise")),
                                                 .smalls([RItem("record.new", "New", "plus.rectangle"), RItem("save", "Save", "square.and.arrow.down"), RItem("record.delete", "Delete", "trash")]),
-                                                .smalls([RItem("record.totals", "Totals", "sum"), RItem("spell", "Spelling", "textformat.abc"), RItem("ds.rowheight", "Row Height…", "arrow.up.and.down")])]),
-                RGroup(title: "Find", cols: [.large(RItem("find", "Find", "magnifyingglass")), .smalls([RItem("replace", "Replace", "arrow.left.arrow.right"),
+                                                .smalls([RItem("record.totals", "Totals", "sum"), RItem("spell", "Spelling", "textformat.abc"), RItem("records.more", "More", "ellipsis", menu: [RItem("ds.rowheight", "Row Height…", "arrow.up.and.down")])])]),
+                RGroup(title: "Find", cols: [.large(RItem("find", "Find", "magnifyingglass")), .iconStack([RItem("replace", "Replace", "arrow.left.arrow.right"),
                     RItem("goto.menu", "Go To", "arrow.right", menu: [RItem("goto:First", "First", "backward.end"), RItem("goto:Previous", "Previous", "arrowtriangle.left"), RItem("goto:Next", "Next", "arrowtriangle.right"), RItem("goto:Last", "Last", "forward.end"), RItem("goto:New", "New", "plus.rectangle")]),
-                    RItem("select.all", "Select All", "checkmark.rectangle")])]),
+                    RItem("select.all", "Select", "checkmark.rectangle")])]),
+                RGroup(title: "Window", cols: [.large(RItem("window.fit", "Size to Fit Form", "arrow.up.left.and.arrow.down.right", enabled: { if case .form = kind { return true }; return false }())), .large(RItem("window.switch", "Switch Windows", "square.on.square", menu: openWindowItems))]),
                 RGroup(title: "Text Formatting", cols: [.smalls([RItem("fmt.bold", "Bold", "bold"), RItem("fmt.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 20].map { RItem("fmt.size:\($0)", "\($0)", "textformat") })]),
                                                       .smalls([RItem("fmt.altmenu", "Alternate Row Color", "rectangle.grid.1x2", menu: [RItem("fmt.alt", "Toggle Stripes", "rectangle.grid.1x2")] + [("Light Gray", "#F4F4F4"), ("Light Blue", "#E8F1FA"), ("Light Yellow", "#FFF9E0"), ("Light Green", "#EAF4E4"), ("Light Rose", "#FBEAEA")].map { RItem("fmt.altcolor:" + $0.1, $0.0, "circle.fill") }), RItem("fmt.grid", "Gridlines", "grid"), RItem("ds.condfmt", "Conditional Formatting", "paintpalette")])]),
                 RGroup(title: "Zoom", cols: [.large(RItem("zoom.menu", "Zoom", "magnifyingglass", menu: [50, 75, 100, 125, 150, 200].map { RItem("zoom:\($0)", "\($0)%", "magnifyingglass") }))]),
             ]
         case "Create":
             return [
-                RGroup(title: "Templates", cols: [.large(RItem("new.formtemplate", "Form Templates", "square.grid.2x2", menu: FormDef.templates.map { RItem("new.formtpl:" + $0.name, $0.name, "rectangle.and.pencil.and.ellipsis") }))]),
+                RGroup(title: "Templates", cols: [.large(RItem("new.formtemplate", "Application Parts", "square.grid.2x2", menu: FormDef.templates.map { RItem("new.formtpl:" + $0.name, $0.name, "rectangle.and.pencil.and.ellipsis") }))]),
                 RGroup(title: "Tables", cols: [.large(RItem("new.table", "Table", "tablecells.badge.ellipsis")), .large(RItem("new.tabledesign", "Table Design", "ruler"))]),
-                RGroup(title: "Queries", cols: [.large(RItem("new.querywizard", "Query Wizard", "wand.and.stars", menu: [RItem("new.dupquery", "Find Duplicates Query…", "square.on.square"), RItem("new.unmatchedquery", "Find Unmatched Query…", "rectangle.on.rectangle"), RItem("new.querywizard", "Simple Query Wizard…", "wand.and.stars")])), .large(RItem("new.query", "Query Design", "rectangle.and.text.magnifyingglass")), .large(RItem("new.passthrough", "Pass-Through", "terminal")), .large(RItem("new.sql", "SQL Query", "chevron.left.forwardslash.chevron.right"))]),
-                RGroup(title: "Forms", cols: [.large(RItem("new.form", "Form", "rectangle.and.pencil.and.ellipsis")), .large(RItem("new.formdesign", "Form Design", "ruler")), .large(RItem("new.blankform", "Blank Form", "rectangle")), .large(RItem("new.navform", "Navigation", "rectangle.split.3x1")), .large(RItem("new.switchboard", "Switchboard", "square.grid.3x3")), .smalls([RItem("new.formwizard", "Form Wizard", "wand.and.stars")])]),
+                RGroup(title: "Queries", cols: [.large(RItem("new.querywizard", "Query Wizard", "wand.and.stars", menu: [RItem("new.dupquery", "Find Duplicates Query…", "square.on.square"), RItem("new.unmatchedquery", "Find Unmatched Query…", "rectangle.on.rectangle"), RItem("new.querywizard", "Simple Query Wizard…", "wand.and.stars"), RItem("new.passthrough", "Pass-Through Query", "terminal")])), .large(RItem("new.query", "Query Design", "rectangle.and.text.magnifyingglass")), .large(RItem("new.sql", "SQL Query", "chevron.left.forwardslash.chevron.right"))]),
+                RGroup(title: "Forms", cols: [.large(RItem("new.form", "Form", "rectangle.and.pencil.and.ellipsis")), .large(RItem("new.formdesign", "Form Design", "ruler")), .large(RItem("new.blankform", "Blank Form", "rectangle")),
+                    .smalls([RItem("new.formwizard", "Form Wizard", "wand.and.stars"), RItem("new.navform", "Navigation", "rectangle.split.3x1", menu: [RItem("new.navform", "Horizontal Tabs", "rectangle.split.3x1")]),
+                             RItem("new.moreforms", "More Forms", "rectangle.grid.2x2", menu: [RItem("new.switchboard", "Switchboard", "square.grid.3x3")])])]),
                 RGroup(title: "Reports", cols: [.large(RItem("new.report", "Report", "doc.text.below.ecg")), .large(RItem("new.reportdesign", "Report Design", "ruler")), .large(RItem("new.blankreport", "Blank Report", "doc")), .smalls([RItem("new.reportwizard", "Report Wizard", "wand.and.stars"), RItem("new.labels", "Labels", "rectangle.grid.2x2")])]),
-                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .large(RItem("new.module", "Script", "curlybraces")), .large(RItem("new.vba", "Visual Basic", "chevron.left.forwardslash.chevron.right")), .large(RItem("new.classmodule", "Class Module", "cube"))]),
+                RGroup(title: "Macros & Code", cols: [.large(RItem("new.macro", "Macro", "gearshape.2")), .smalls([RItem("new.module", "Module", "curlybraces"), RItem("new.classmodule", "Class Module", "cube"), RItem("new.vba", "Visual Basic", "chevron.left.forwardslash.chevron.right")])]),
             ]
         case "External Data":
             return [
                 RGroup(title: "Import & Link", cols: [.large(RItem("import.menu", "New Data Source", "square.and.arrow.down.on.square", menu: [
                     RItem("import.csv", "Text / CSV File", "doc.plaintext"), RItem("import.tsv", "Tab-Separated File", "doc.plaintext"), RItem("import.xlsx", "Excel Workbook", "tablecells"),
-                    RItem("import.json", "JSON File", "curlybraces"), RItem("import.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access Database", "externaldrive")]))]),
-                RGroup(title: "Saved Exports", cols: [.smalls([RItem("spec.save", "Save Export…", "square.and.arrow.down"), RItem("spec.run", "Run Saved Export…", "play")])]),
-                RGroup(title: "Linked Tables", cols: [.large(RItem("link.menu", "Link to Data Source", "link", menu: [
+                    RItem("import.json", "JSON File", "curlybraces"), RItem("import.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("import.sqlite", "SQLite Database", "cylinder"), RItem("import.access", "Access Database", "externaldrive")])),
+                    .smalls([RItem("spec.run", "Saved Imports", "square.and.arrow.down"), RItem("link.manager", "Linked Table Manager", "link")]),
+                    .large(RItem("link.menu", "Link to Data Source", "link", menu: [
                     RItem("link.csv", "Text / CSV File", "doc.plaintext"), RItem("link.xlsx", "Excel Workbook", "tablecells"), RItem("link.xml", "XML File", "chevron.left.forwardslash.chevron.right"),
                     RItem("link.json", "JSON File", "curlybraces"), RItem("link.sqlite", "SQLite Table", "cylinder"), RItem("link.access", "Access Database", "externaldrive")])),
-                    .smalls([RItem("link.manager", "Linked Table Manager", "link"), RItem("link.refreshall", "Refresh All Links", "arrow.clockwise"), RItem("link.refresh", "Refresh Link…", "arrow.triangle.2.circlepath"), RItem("link.unlink", "Convert to Local Table…", "xmark")])]),
-                RGroup(title: "Export", cols: [.large(RItem("export.xlsx", "Excel", "tablecells")), .large(RItem("export.csv", "Text File", "doc.plaintext")), .large(RItem("export.pdf", "PDF or XPS", "doc.richtext")),
+                    .smalls([RItem("link.refreshall", "Refresh All Links", "arrow.clockwise"), RItem("link.refresh", "Refresh Link…", "arrow.triangle.2.circlepath"), RItem("link.unlink", "Convert to Local Table…", "xmark")])]),
+                RGroup(title: "Export", cols: [.large(RItem("spec.run", "Saved Exports", "square.and.arrow.up", menu: [RItem("spec.save", "Save Export…", "square.and.arrow.down"), RItem("spec.run", "Run Saved Export…", "play")])),
+                    .large(RItem("export.xlsx", "Excel", "tablecells")), .large(RItem("export.csv", "Text File", "doc.plaintext")), .large(RItem("export.pdf", "PDF or XPS", "doc.richtext")),
                     .smalls([RItem("export.accdb", "Access", "externaldrive"), RItem("export.json", "JSON", "curlybraces"),
-                             RItem("export.more", "More", "ellipsis", menu: [RItem("export.tsv", "Tab-Separated File", "doc.plaintext"), RItem("export.html", "HTML Document", "doc.richtext"), RItem("export.txt", "Fixed-Width Text", "doc.plaintext"), RItem("export.rtf", "Rich Text / Word", "doc.richtext"), RItem("export.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("export.mdb", "Access 2000 (.mdb)", "externaldrive"), RItem("export.sqlite", "SQLite Database", "cylinder")])])]),
+                             RItem("export.more", "More", "ellipsis", menu: [RItem("export.tsv", "Tab-Separated File", "doc.plaintext"), RItem("export.html", "HTML Document", "doc.richtext"), RItem("export.txt", "Fixed-Width Text", "doc.plaintext"), RItem("export.rtf", "Rich Text / Word", "doc.richtext"), RItem("export.xml", "XML File", "chevron.left.forwardslash.chevron.right"), RItem("export.sqlite", "SQLite Database", "cylinder")])])]),
             ]
         case "Database Tools":
             return [
                 RGroup(title: "Tools", cols: [.large(RItem("tools.compact", "Compact and Repair Database", "arrow.triangle.2.circlepath")), .smalls([RItem("tools.startup", "Startup Options", "gearshape"), RItem("tools.password", "Encrypt with Password…", "key")])]),
-                RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.relreport", "Relationship Report", "doc.richtext")), .large(RItem("tools.dependencies", "Object Dependencies", "link"))]),
+                RGroup(title: "Macro", cols: [.large(RItem("new.vba", "Visual Basic", "chevron.left.forwardslash.chevron.right")), .large(RItem("macro.runany", "Run Macro", "play"))]),
+                RGroup(title: "Relationships", cols: [.large(RItem("tools.relationships", "Relationships", "point.3.connected.trianglepath.dotted")), .large(RItem("tools.dependencies", "Object Dependencies", "link")), .large(RItem("tools.relreport", "Relationship Report", "doc.richtext"))]),
+                RGroup(title: "Analyze", cols: [.smalls([RItem("tools.documenter", "Database Documenter", "doc.text"), RItem("tools.planner", "Analyze Performance", "speedometer"), RItem("tools.analyzetable", "Analyze Table", "rectangle.split.2x1")]), .smalls([RItem("tools.stats", "Database Statistics", "chart.bar"), RItem("tools.integrity", "Integrity Check", "checkmark.shield")])]),
                 RGroup(title: "Move Data", cols: [.large(RItem("tools.split", "Access Database", "square.split.2x1"))]),
-                RGroup(title: "Analyze", cols: [.large(RItem("tools.analyzetable", "Analyze Table", "rectangle.split.2x1")), .smalls([RItem("tools.documenter", "Database Documenter", "doc.text"), RItem("tools.planner", "Analyze Performance", "speedometer"), RItem("tools.stats", "Database Statistics", "chart.bar")])]),
-                RGroup(title: "Maintain", cols: [.smalls([RItem("tools.integrity", "Integrity Check", "checkmark.shield"), RItem("tools.indexes", "Indexes", "list.number"), RItem("tools.duplicates", "Find Duplicates", "square.on.square")]),
+                RGroup(title: "Maintain", cols: [.smalls([RItem("tools.indexes", "Indexes", "list.number"), RItem("tools.duplicates", "Find Duplicates", "square.on.square")]),
                                                  .smalls([RItem("tools.backup", "Back Up Database", "externaldrive.badge.plus"), RItem("tools.restore", "Restore Backup", "externaldrive.badge.checkmark")])]),
             ]
         case "Table Fields":
