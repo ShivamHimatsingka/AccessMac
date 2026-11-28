@@ -111,3 +111,10 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 * **Themes** (Office, Facet, Ion, Retrospect, Slate, Wisp) for forms and reports; form **Data Entry** property.
 * Datasheet **Zoom box** (⇧F2) and **Pick Date…** (unit-built, not hand-tested: modal dialogs).
 * **Date and custom display formats** (Short/Medium/Long Date, times, Yes/No, picture strings like `dd/mm/yyyy`) for form controls.
+
+## Rounds 12–16
+- **Labels**: Avery 5160/5161/5163/5167 and A4 L7160 sheets, `[Field]` templates, skip, preview/print (Create ▸ Reports ▸ Labels).
+- **Query wizards**: Find Duplicates and Find Unmatched queries (Create ▸ Queries ▸ Query Wizard menu); saved as SQL queries.
+- **Database properties**: title/author/company/comments + compact-on-close, stored in the .accdb (File ▸ Info).
+- **Reports**: Narrow/Normal/Wide margin presets and Export HTML (Report Design ▸ Output).
+- 75 unit tests (74 run + 1 seed test skipped by default).

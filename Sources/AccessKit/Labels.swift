@@ -88,3 +88,25 @@ public enum QueryWizards {
         "SELECT \(quoteIdent(table)).* FROM \(quoteIdent(table)) LEFT JOIN \(quoteIdent(other)) ON \(quoteIdent(table)).\(quoteIdent(field)) = \(quoteIdent(other)).\(quoteIdent(otherField)) WHERE \(quoteIdent(other)).\(quoteIdent(otherField)) IS NULL"
     }
 }
+
+/// Report page-margin presets (points), like Print Preview ▸ Margins.
+public enum ReportMargins: String, CaseIterable, Sendable {
+    case narrow = "Narrow", normal = "Normal", wide = "Wide"
+    public var points: Double { switch self { case .narrow: return 20; case .normal: return 40; case .wide: return 72 } }
+    public static func preset(for points: Double) -> ReportMargins? { allCases.first { $0.points == points } }
+}
+
+public extension ReportEngine {
+    /// Exports a laid-out report as a standalone HTML page (group headers, detail rows, subtotals, grand total).
+    static func exportHTML(project: Project, report: ReportDef, filter: String = "", to url: URL) throws {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
+        let lines = try layout(project: project, report: report, filter: filter)
+        var h = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>\(esc(report.title))</title><style>body{font-family:Calibri,Helvetica,sans-serif;margin:\(Int(report.margin))px}table{border-collapse:collapse;width:100%}th,td{padding:2px 8px;text-align:left}th{border-bottom:2px solid #333}tr.group td{font-weight:bold;background:#eee}tr.total td{font-weight:bold;border-top:1px solid #333}</style></head><body>\n<h1>\(esc(report.title))</h1>\n<table>\n<tr>" + report.columns.map { "<th>\(esc($0.header.isEmpty ? $0.field : $0.header))</th>" }.joined() + "</tr>\n"
+        for l in lines {
+            let cls: String; switch l.kind { case .groupHeader: cls = "group"; case .detail: cls = "detail"; case .groupFooter, .grandTotal: cls = "total"; case .pageBreak: continue }
+            h += "<tr class=\"\(cls)\">" + l.cells.map { "<td>\(esc($0))</td>" }.joined() + "</tr>\n"
+        }
+        h += "</table>\n</body></html>\n"
+        try h.write(to: url, atomically: true, encoding: .utf8)
+    }
+}

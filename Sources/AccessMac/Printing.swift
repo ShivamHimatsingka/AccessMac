@@ -40,6 +40,13 @@ extension AppState {
         default: return nil
         }
     }
+    /// Export the active report as a standalone HTML page.
+    func exportReportHTML() {
+        guard let p = project, case .report(let n)? = activeDoc?.kind, let o = try? p.object(.report, n) else { info("Open a report first.", title: "Export HTML"); return }
+        let s = NSSavePanel(); s.title = "Export Report as HTML"; s.nameFieldStringValue = n + ".html"
+        guard s.runModal() == .OK, let u = s.url else { return }
+        do { try ReportEngine.exportHTML(project: p, report: ReportDef.from(json: o.definition), to: u); statusText = "Exported \(n) to \(u.lastPathComponent)." } catch { showError(error) }
+    }
     func printActive(preview: Bool) {
         do {
             guard let (url, title, landscape) = try printablePDF() else { info("Open a table, query, form or report first, then use File ▸ Print.", title: "Print"); return }

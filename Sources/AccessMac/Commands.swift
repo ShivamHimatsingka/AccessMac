@@ -100,6 +100,7 @@ extension AppState {
         case "new.reportwizard": sheet = .wizard("report")
         case "new.labels": sheet = .labels
         case "new.querywizard": sheet = .wizard("query")
+        case "report.html": exportReportHTML()
         case "tools.properties":
             guard let p = project else { break }
             var pr = p.properties

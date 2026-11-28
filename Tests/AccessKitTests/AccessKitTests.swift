@@ -1253,4 +1253,16 @@ final class AccessKitTests: XCTestCase {
         try p.setProperties(d)
         XCTAssertEqual(p.properties.title, "Sales"); XCTAssertTrue(p.properties.compactOnClose)
     }
+
+    func testReportHTMLExportAndMargins() throws {
+        XCTAssertEqual(ReportMargins.preset(for: 72), .wide); XCTAssertNil(ReportMargins.preset(for: 33))
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accrh-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "Items", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "Name", type: .shortText)]))
+        try p.db.execute("INSERT INTO Items(Name) VALUES ('Bolt & Nut'),('<Gear>')")
+        var r = ReportDef.generate(for: try p.loadTable("Items")); r.title = "Items Report"; r.margin = 72
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("rep-\(UUID().uuidString).html")
+        try ReportEngine.exportHTML(project: p, report: r, to: u)
+        let h = try String(contentsOf: u, encoding: .utf8)
+        XCTAssertTrue(h.contains("<h1>Items Report</h1>")); XCTAssertTrue(h.contains("Bolt &amp; Nut")); XCTAssertTrue(h.contains("&lt;Gear&gt;")); XCTAssertTrue(h.contains("margin:72px"))
+    }
 }

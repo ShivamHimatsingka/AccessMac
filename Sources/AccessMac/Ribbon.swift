@@ -236,7 +236,7 @@ struct RibbonView: View {
             if tab == "Page Setup" {
                 return [
                     RGroup(title: "Page Layout", cols: [.large(RItem("report.orient", "Orientation", "rectangle.landscape.rotate"))]),
-                    RGroup(title: "Output", cols: [.large(RItem("export.pdf", "Export PDF", "doc.richtext")), .large(RItem("report.print", "Print", "printer")), .large(RItem("save", "Save", "square.and.arrow.down"))]),
+                    RGroup(title: "Output", cols: [.large(RItem("export.pdf", "Export PDF", "doc.richtext")), .large(RItem("report.html", "Export HTML", "globe")), .large(RItem("report.print", "Print", "printer")), .large(RItem("save", "Save", "square.and.arrow.down"))]),
                 ]
             }
             return [
