@@ -1394,4 +1394,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(out.split(separator: "\n").map(String.init), ["6", "3\ttrue", "22", "7", "3", "2", "1024\t3\t1\tfalse\tfalse", "true", "done"])
     }
 
+
+    func testMacroObjectActions() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accmo-\(UUID().uuidString).sqlite"))
+        try p.createTable(TableDef(name: "A", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText)]))
+        try p.db.execute("INSERT INTO A(N) VALUES ('x'),('y')")
+        try p.saveObject(.form, name: "F1", definition: FormDef().json())
+        let m = MacroEngine(project: p)
+        try m.run(MacroDef(steps: [
+            MacroStep(.copyObject, ["type": "Table", "source": "A", "destination": "B"]), MacroStep(.copyObject, ["type": "Form", "source": "F1", "destination": "F2"]),
+            MacroStep(.renameObject, ["type": "Form", "name": "F2", "newname": "F3"]), MacroStep(.deleteObject, ["type": "Form", "name": "F1"]),
+            MacroStep(.setWarnings, ["on": "No"]), MacroStep(.delay, ["seconds": "0"])]))
+        XCTAssertEqual(try p.db.scalar("SELECT COUNT(*) FROM B").description, "2")
+        XCTAssertEqual(try p.objects(.form).map(\.name), ["F3"]); XCTAssertEqual(m.variables["_warnings"], "off")
+    }
 }

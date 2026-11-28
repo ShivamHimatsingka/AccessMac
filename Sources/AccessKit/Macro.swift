@@ -9,6 +9,7 @@ public enum MacroActionType: String, Codable, CaseIterable {
     case setProperty = "SetProperty", goToControl = "GoToControl"
     case setField = "SetField", raiseError = "RaiseError"       // data macros (table events)
     case runMenuCommand = "RunMenuCommand", beep = "Beep", quitAccess = "QuitAccess", closeWindow = "CloseWindow"
+    case copyObject = "CopyObject", deleteObject = "DeleteObject", renameObject = "Rename", delay = "Delay", setWarnings = "SetWarnings", hourglass = "Hourglass", echo = "Echo"
     public var hasChildren: Bool { self == .ifBlock || self == .loop || self == .onError }
 }
 
@@ -68,6 +69,18 @@ public extension MacroHost {
 }
 
 public final class MacroEngine {
+    static func objectKind(_ s: String) -> ObjectKind? {
+        switch s.lowercased() { case "table": return .table; case "query": return .query; case "form": return .form; case "report": return .report; case "macro": return .macro; case "module": return .module; default: return nil }
+    }
+    static func copy(_ p: Project, _ k: ObjectKind, _ src: String, _ dst: String) throws {
+        if k == .table {
+            var def = try p.loadTable(src); def.name = dst; try p.createTable(def)
+            let cols = def.fields.filter { $0.type != .calculated }.map { quoteIdent($0.name) }.joined(separator: ",")
+            try p.db.execute("INSERT INTO \(quoteIdent(dst))(\(cols)) SELECT \(cols) FROM \(quoteIdent(src))"); return
+        }
+        guard let o = try p.object(k, src) else { throw DBError("\(k.singular) '\(src)' was not found.") }
+        try p.saveObject(k, name: dst, definition: o.definition, folder: o.folder)
+    }
     public let project: Project
     public weak var host: MacroHost?
     public var variables: [String: String] = [:]
@@ -141,6 +154,19 @@ public final class MacroEngine {
             case .deleteRecord: host?.deleteRecord()
             case .cancelEvent: cancelled = true; stopped = true
             case .runMenuCommand: host?.runMenuCommand(expand(s.args["command"] ?? ""))
+            case .copyObject:
+                guard let k = Self.objectKind(s.args["type"] ?? ""), let src = s.args["source"], let dst = s.args["destination"] else { throw DBError("CopyObject needs type, source and destination.") }
+                try Self.copy(project, k, expand(src), expand(dst))
+            case .deleteObject:
+                guard let k = Self.objectKind(s.args["type"] ?? ""), let n = s.args["name"] else { throw DBError("DeleteObject needs type and name.") }
+                try project.deleteObject(k, expand(n))
+            case .renameObject:
+                guard let k = Self.objectKind(s.args["type"] ?? ""), let o = s.args["name"], let n = s.args["newname"] else { throw DBError("Rename needs type, name and newname.") }
+                try project.renameObject(k, expand(o), expand(n))
+            case .delay: Thread.sleep(forTimeInterval: min(60, max(0, Double(expand(s.args["seconds"] ?? "0")) ?? 0)))
+            case .setWarnings: variables["_warnings"] = (s.args["on"] ?? "Yes").lowercased() == "no" ? "off" : "on"
+            case .hourglass: variables["_hourglass"] = (s.args["on"] ?? "Yes").lowercased() == "no" ? "off" : "on"
+            case .echo: variables["_echo"] = (s.args["on"] ?? "Yes").lowercased() == "no" ? "off" : "on"
             case .beep: host?.beep()
             case .quitAccess: host?.quitApplication(); stopped = true
             case .closeWindow: host?.closeWindow(type: s.args["type"] ?? "", name: expand(s.args["name"] ?? ""))

@@ -65,6 +65,8 @@ struct StepList: View {
         .ifBlock: [("condition", "Condition")], .loop: [("count", "Repeat Count"), ("var", "Counter variable"), ("while", "While condition (optional)")], .onError: [],
         .comment: [("text", "Comment")], .setVariable: [("name", "Name"), ("value", "Value")], .stop: [], .runMacro: [("macro", "Macro Name")],
         .setProperty: [("item", "Control Name"), ("property", "Property (Visible, Enabled, Caption, ForeColor, BackColor)"), ("value", "Value")], .goToControl: [("control", "Control Name")],
+        .copyObject: [("type", "Object Type (Table, Query, Form, Report, Macro, Module)"), ("source", "Source Name"), ("destination", "New Name")], .deleteObject: [("type", "Object Type"), ("name", "Object Name")],
+        .renameObject: [("type", "Object Type"), ("name", "Old Name"), ("newname", "New Name")], .delay: [("seconds", "Seconds (0-60)")], .setWarnings: [("on", "Warnings On (Yes/No)")], .hourglass: [("on", "Hourglass On (Yes/No)")], .echo: [("on", "Echo On (Yes/No)")],
         .openTable: [("table", "Table Name")], .setField: [("field", "Field Name"), ("value", "Value (expression)")], .raiseError: [("message", "Error Message")], .requery: [], .saveRecord: [], .deleteRecord: [], .cancelEvent: [], .beep: [], .quitAccess: [],
         .runMenuCommand: [("command", "Command (Save, Undo, Redo, Copy, Paste, Select All, Refresh, New Record, Delete Record)")], .closeWindow: [("type", "Object Type (optional)"), ("name", "Object Name (blank = this window)")]]
 
