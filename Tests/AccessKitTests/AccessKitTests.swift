@@ -2079,4 +2079,35 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(FieldDef.self, from: JSONEncoder().encode(f)).decimalPlaces, nil)
         f.decimalPlaces = 3; XCTAssertEqual(try JSONDecoder().decode(FieldDef.self, from: JSONEncoder().encode(f)).decimalPlaces, 3)
     }
+
+    func testVBAFeatureProbe3() throws {
+        func tryRun(_ name: String, _ src: String, _ want: String) -> String? {
+            do { let out = try vba("' @permissions read\n" + src); return out == want ? nil : "\(name): got [\(out)] want [\(want)]" } catch { return "\(name): ERR \((error as? DBError)?.message ?? "\(error)")" }
+        }
+        var bad: [String] = []
+        let cases: [(String, String, String)] = [
+            ("enum", "Enum Color\n Red = 1\n Green\n Blue = 5\nEnd Enum\nSub Main()\n Debug.Print Red, Green, Blue\nEnd Sub", "1\t2\t5"),
+            ("static", "Function Counter() As Long\n Static n As Long\n n = n + 1\n Counter = n\nEnd Function\nSub Main()\n Counter\n Counter\n Debug.Print Counter()\nEnd Sub", "3"),
+            ("paramarray", "Function Total(ParamArray v() As Variant) As Long\n Dim i As Long, t As Long\n For i = 0 To UBound(v)\n t = t + v(i)\n Next i\n Total = t\nEnd Function\nSub Main()\n Debug.Print Total(1, 2, 3)\nEnd Sub", "6"),
+            ("optional", "Function Greet(Optional ByVal n As String = \"you\") As String\n Greet = \"hi \" & n\nEnd Function\nSub Main()\n Debug.Print Greet(), Greet(\"Bo\")\nEnd Sub", "hi you\thi Bo"),
+            ("ismissing", "Function F(Optional x As Variant) As String\n If IsMissing(x) Then F = \"none\" Else F = \"has\"\nEnd Function\nSub Main()\n Debug.Print F(), F(1)\nEnd Sub", "none\thas"),
+            ("selectstr", "Sub Main()\n Dim s As String: s = \"b\"\n Select Case s\n Case \"a\", \"c\": Debug.Print \"ac\"\n Case \"b\": Debug.Print \"bee\"\n Case Else: Debug.Print \"?\"\n End Select\nEnd Sub", "bee"),
+            ("foreach arr", "Sub Main()\n Dim v As Variant, t As Long\n For Each v In Array(1, 2, 3)\n t = t + v\n Next v\n Debug.Print t\nEnd Sub", "6"),
+            ("exitfor", "Sub Main()\n Dim i As Long\n For i = 1 To 10\n If i = 4 Then Exit For\n Next i\n Debug.Print i\nEnd Sub", "4"),
+            ("dountil", "Sub Main()\n Dim n As Long\n Do Until n >= 3\n n = n + 1\n Loop\n Debug.Print n\nEnd Sub", "3"),
+            ("mid stmt", "Sub Main()\n Dim s As String: s = \"hello\"\n Mid(s, 1, 1) = \"J\"\n Debug.Print s\nEnd Sub", "Jello"),
+            ("erase", "Sub Main()\n Dim a(1 To 3) As Long\n a(1) = 5\n Erase a\n Debug.Print a(1)\nEnd Sub", "0"),
+            ("public const", "Public Const PI2 As Double = 6.28\nSub Main()\n Debug.Print PI2\nEnd Sub", "6.28"),
+            ("string fns", "Sub Main()\n Debug.Print Replace(\"a-b\", \"-\", \"+\"), StrComp(\"a\", \"B\", 1), Left(Trim(\"  xy \"), 1), Format(5, \"00\"), LCase(\"AB\") & UCase(\"cd\")\nEnd Sub", "a+b\t-1\tx\t05\tabCD"),
+            ("date fns", "Sub Main()\n Debug.Print Year(DateSerial(2024, 2, 29)), Month(DateAdd(\"m\", 1, DateSerial(2024, 1, 31))), DateDiff(\"d\", DateSerial(2024, 1, 1), DateSerial(2024, 3, 1))\nEnd Sub", "2024\t2\t60"),
+            ("with", "Sub Main()\n Dim c As New Collection\n With c\n .Add \"a\"\n .Add \"b\"\n Debug.Print .Count\n End With\nEnd Sub", "2"),
+            ("typeof/nothing", "Sub Main()\n Dim o As Object\n Set o = Nothing\n Debug.Print o Is Nothing\nEnd Sub", "true"),
+            ("not/xor/eqv", "Sub Main()\n Debug.Print (True Xor False), Not False, 5 Mod 3, 2 ^ 3, 7 \\ 2\nEnd Sub", "true\ttrue\t2\t8\t3"),
+            ("function array", "Function Pair() As Variant\n Pair = Array(1, 2)\nEnd Function\nSub Main()\n Dim p As Variant: p = Pair()\n Debug.Print p(0) + p(1)\nEnd Sub", "3"),
+            ("ucase$ cstr", "Sub Main()\n Debug.Print CStr(12) & \"x\", CLng(\"7\") + 1, CDbl(\"1.5\") * 2, Int(-2.5), Fix(-2.5), Round(2.567, 1)\nEnd Sub", "12x\t8\t3\t-3\t-2\t2.6"),
+            ("instr", "Sub Main()\n Debug.Print InStr(\"hello\", \"l\"), InStr(4, \"hello\", \"l\"), InStrRev(\"hello\", \"l\")\nEnd Sub", "3\t4\t4"),
+        ]
+        for (n, src, want) in cases { if let b = tryRun(n, src, want) { bad.append(b) } }
+        XCTAssertTrue(bad.isEmpty, bad.joined(separator: "\n"))
+    }
 }
