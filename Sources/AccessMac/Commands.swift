@@ -100,6 +100,15 @@ extension AppState {
         case "new.reportwizard": sheet = .wizard("report")
         case "new.labels": sheet = .labels
         case "new.querywizard": sheet = .wizard("query")
+        case "tools.properties":
+            guard let p = project else { break }
+            var pr = p.properties
+            guard let t = promptText("Database Properties", "Title:", initial: pr.title) else { break }; pr.title = t
+            if let v = promptText("Database Properties", "Author:", initial: pr.author) { pr.author = v } else { break }
+            if let v = promptText("Database Properties", "Company:", initial: pr.company) { pr.company = v } else { break }
+            if let v = promptText("Database Properties", "Comments:", initial: pr.comments) { pr.comments = v } else { break }
+            if let v = promptText("Database Properties", "Compact on close (yes/no):", initial: pr.compactOnClose ? "yes" : "no") { pr.compactOnClose = ["yes", "y", "true", "1"].contains(v.lowercased()) } else { break }
+            try? p.setProperties(pr)
         case "new.dupquery":
             guard let p = project else { break }
             let tables = (try? p.tableNames()) ?? []

@@ -1245,4 +1245,12 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(try r.execute(sql: QueryWizards.duplicatesSQL(table: "Cust", fields: ["Email", "City"])).rows.map { $0[0].description }, ["1", "3"])     // both fields must match
         XCTAssertEqual(try r.execute(sql: QueryWizards.unmatchedSQL(table: "Cust", field: "ID", other: "Orders", otherField: "CustID")).rows.map { $0[0].description }, ["2", "3", "5"])
     }
+
+    func testDatabaseProperties() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdp-\(UUID().uuidString).sqlite"))
+        XCTAssertEqual(p.properties, DatabaseProperties())
+        var d = DatabaseProperties(); d.title = "Sales"; d.author = "Ann"; d.compactOnClose = true
+        try p.setProperties(d)
+        XCTAssertEqual(p.properties.title, "Sales"); XCTAssertTrue(p.properties.compactOnClose)
+    }
 }

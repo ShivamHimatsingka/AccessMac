@@ -255,6 +255,7 @@ struct Backstage: View {
             Divider()
             HStack(alignment: .top, spacing: 30) {
                 VStack(alignment: .leading, spacing: 4) { Button("Compact & Repair Database") { app.showBackstage = false; app.command("tools.compact") }; Text("Rewrites the database file and removes unused space.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
+                VStack(alignment: .leading, spacing: 4) { Button("Database Properties…") { app.showBackstage = false; app.command("tools.properties") }; Text("Title, author, company, comments and compact-on-close.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
                 VStack(alignment: .leading, spacing: 4) { Button("Database Statistics") { app.showBackstage = false; app.sheet = .stats }; Text("Tables, record counts, fields and indexes.").font(.system(size: 11)).foregroundColor(Theme.groupLabel) }
             }
         }

@@ -171,6 +171,7 @@ final class AppState: ObservableObject, MacroHost {
     @discardableResult func closeCurrent() -> Bool {
         guard let doc = document else { return true }
         for t in tabs { controllers[t.id]?.save?() }
+        if doc.project.properties.compactOnClose { try? DatabaseTools(project: doc.project).compactAndOptimize() }
         if doc.isDirty || !doc.foreignObjects.isEmpty && doc.mayDiscardForeignObjects {
             do { try doc.save() } catch {
                 let a = AccessAlert(); a.alertStyle = .critical; a.messageText = "Could not save \(doc.url.lastPathComponent)"; a.informativeText = "\((error as? DBError)?.message ?? error.localizedDescription)\n\nClose anyway? Your unsaved changes stay in a recovery copy and are offered the next time you open the file."
