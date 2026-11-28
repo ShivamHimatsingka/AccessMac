@@ -10,6 +10,25 @@ func promptText(_ title: String, _ message: String = "", initial: String = "") -
     return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
 }
 
+/// Access's Zoom box (Shift+F2): a large editor for a long text value. Returns the edited text, or nil if cancelled.
+func promptZoom(_ title: String, initial: String) -> String? {
+    let a = AccessAlert(); a.messageText = title; a.informativeText = ""
+    let sv = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 220)); sv.hasVerticalScroller = true; sv.borderType = .bezelBorder
+    let tv = NSTextView(frame: sv.bounds); tv.isRichText = false; tv.font = NSFont.systemFont(ofSize: 13); tv.string = initial; tv.autoresizingMask = [.width]; tv.isVerticallyResizable = true
+    sv.documentView = tv; a.accessoryView = sv; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+    return a.runModal() == .alertFirstButtonReturn ? tv.string : nil
+}
+/// The Date Picker shown beside date fields: pick a date (and optionally a time). Returns ISO text.
+func promptDate(_ title: String, initial: String) -> String? {
+    let a = AccessAlert(); a.messageText = title; a.informativeText = ""
+    let dp = NSDatePicker(frame: NSRect(x: 0, y: 0, width: 280, height: 170)); dp.datePickerStyle = .clockAndCalendar; dp.datePickerElements = [.yearMonthDay, .hourMinuteSecond]
+    dp.dateValue = AccessDates.parse(initial) ?? Date()
+    a.accessoryView = dp; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+    guard a.runModal() == .alertFirstButtonReturn else { return nil }
+    let withTime = initial.contains(":") || Calendar.current.dateComponents([.hour, .minute, .second], from: dp.dateValue) != Calendar.current.dateComponents([.hour, .minute, .second], from: AccessDates.parse(initial) ?? Date())
+    return AccessDates.iso(dp.dateValue, includeTime: withTime)
+}
+
 func promptSecret(_ title: String, _ message: String = "") -> String? {
     let a = AccessAlert(); a.messageText = title; a.informativeText = message
     let f = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); a.accessoryView = f

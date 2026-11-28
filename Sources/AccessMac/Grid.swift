@@ -57,8 +57,9 @@ protocol GridModel: AnyObject {
     func blobValue(_ row: Int, _ col: Int) -> Data?
     func setBlob(row: Int, col: Int, data: Data?) throws
     func isAttachment(_ col: Int) -> Bool
+    func isDate(_ col: Int) -> Bool
 }
-extension GridModel { func blobValue(_ row: Int, _ col: Int) -> Data? { nil }; func setBlob(row: Int, col: Int, data: Data?) throws {}; func isAttachment(_ col: Int) -> Bool { false }; func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? { nil };  var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
+extension GridModel { func isDate(_ col: Int) -> Bool { false }; func blobValue(_ row: Int, _ col: Int) -> Data? { nil }; func setBlob(row: Int, col: Int, data: Data?) throws {}; func isAttachment(_ col: Int) -> Bool { false }; func cellStyle(_ row: Int, _ col: Int) -> DatasheetRule? { nil };  var hasSubdatasheet: Bool { false }; func lookup(_ col: Int) -> (options: [LookupOption], limit: Bool)? { nil } }
 
 /// Lazy, chunk-cached model over a table (handles 100k+ rows).
 final class TableGridModel: GridModel {
@@ -70,6 +71,7 @@ final class TableGridModel: GridModel {
 
     init(td: TableData) { self.td = td; reload() }
     func isAttachment(_ col: Int) -> Bool { [.attachment, .blob].contains(td.def.fields[col].type) }
+    func isDate(_ col: Int) -> Bool { td.def.fields[col].type == .dateTime }
     func blobValue(_ row: Int, _ col: Int) -> Data? { if case .blob(let d) = value(row, col) { return d }; return nil }
     func setBlob(row: Int, col: Int, data: Data?) throws {
         guard let id = rowid(row) else { return }
@@ -210,7 +212,7 @@ final class GridTableView: NSTableView {
         let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift), ch = e.charactersIgnoringModifiers ?? ""
         if currentEditor() == nil || e.keyCode == 120 {
             var tag: String? = nil
-            if e.keyCode == 120 { tag = "f2" }
+            if e.keyCode == 120 { tag = shift ? "zoom" : "f2" }
             else if cmd, ch == ";" { tag = shift ? "time" : "date" } else if cmd, ch == ":" { tag = "time" }
             else if cmd, ch == "'" { tag = "above" } else if cmd, ch == "+" || (cmd && shift && ch == "=") || (cmd && ch == "=") { tag = "new" } else if cmd, ch == "-" { tag = "delete" }
             if let t = tag, onShortcut?(t) == true { return }
@@ -306,6 +308,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
             commit(row: row, col: col, text: model.rawText(row - 1, col)); return true
         case "new": if model.rowCount > 0 { let r = model.rowCount - 1; t.selectRowIndexes([r], byExtendingSelection: false); t.scrollRowToVisible(r) }; return true
         case "delete": if row >= 0, !model.isNewRow(row) { onDeleteRows?([row]); return true }; return false
+        case "zoom": guard row >= 0, !model.isNewRow(row), !model.isBool(col), !model.isAttachment(col) else { return false }; zoomBox(row, col); return true
         case "f2":
             guard row >= 0 else { return false }
             if let ci = (0..<t.tableColumns.count).first(where: { colIndex(t.tableColumns[$0]) == col }) { t.editColumn(ci, row: row, with: nil, select: true); return true }
@@ -486,6 +489,10 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
                   MenuEntry(title: "Save Attachment As…", icon: "square.and.arrow.down", enabled: model.blobValue(row, ci) != nil, action: { [weak self] in self?.saveAttachment(row, ci) }),
                   MenuEntry(title: "Remove Attachment", icon: "xmark", enabled: model.editable && model.blobValue(row, ci) != nil, action: { [weak self] in self?.removeAttachment(row, ci) }), .divider]
         }
+        if model.editable, row >= 0, col >= 0, let ci = colIndex(table?.tableColumns[col]), !model.isNewRow(row), !model.isBool(ci), !model.isAttachment(ci) {
+            if model.isDate(ci) { m += [.divider, MenuEntry(title: "Pick Date…", icon: "calendar", action: { [weak self] in self?.pickDate(row, ci) })] }
+            m += [.divider, MenuEntry(title: "Zoom…", icon: "text.magnifyingglass", shortcut: "⇧F2", action: { [weak self] in self?.zoomBox(row, ci) })]
+        }
         if model.editable {
             m += [MenuEntry(title: "Cut", icon: "scissors", shortcut: "⌘X", action: { [weak self] in self?.doCut() }), MenuEntry(title: "Copy", icon: "doc.on.doc", shortcut: "⌘C", action: { [weak self] in self?.doCopy() }),
                   MenuEntry(title: "Paste", icon: "doc.on.clipboard", shortcut: "⌘V", action: { [weak self] in self?.doPaste() }), .divider,
@@ -494,6 +501,14 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         return m
     }
     var ctxRow = 0, ctxCol = 0
+    func zoomBox(_ row: Int, _ ci: Int) {
+        guard let t = promptZoom(model.columnTitles[ci], initial: model.rawText(row, ci)) else { return }
+        commit(row: row, col: ci, text: t)
+    }
+    func pickDate(_ row: Int, _ ci: Int) {
+        guard let d = promptDate(model.columnTitles[ci], initial: model.rawText(row, ci)) else { return }
+        commit(row: row, col: ci, text: d)
+    }
     func attachFile(_ row: Int, _ ci: Int) {
         let o = NSOpenPanel(); o.title = "Attach File"; o.canChooseFiles = true; o.canChooseDirectories = false
         guard o.runModal() == .OK, let u = o.url, let d = try? Data(contentsOf: u) else { return }
