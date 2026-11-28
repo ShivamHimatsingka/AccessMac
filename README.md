@@ -6,6 +6,10 @@ Swift / SwiftUI / AppKit. **The database is a Microsoft Access file (`.accdb`/`.
 > but it is *not* a finished Access replacement. Read [docs/STATUS.md](docs/STATUS.md) for exactly what works,
 > what is approximate, and what is missing — including Access file compatibility (read + write via Jackcess; not yet verified in real Access).
 
+![Datasheet view](docs/screenshots/datasheet.png)
+
+![Form view](docs/screenshots/form.png)
+
 ## Build & run
 
 Requirements: macOS 14+, Xcode 15+ / Swift 5.9+, and a Java runtime (`brew install openjdk`) because Access files are read/written through the Jackcess library: run `./scripts/setup_access_bridge.sh` once (optional `brew install mdbtools` is only used by tests as an independent reader).
