@@ -15,6 +15,7 @@ final class DatasheetVM: ObservableObject {
     @Published var bold = false
     @Published var altRows = true
     @Published var gridlines = true
+    @Published var altColor = "#F4F4F4"
     @Published var rowHeight: CGFloat? = nil
     @Published var totalFn: [String: String] = [:]   // field -> SUM/AVG/COUNT/MIN/MAX
     @Published var search = ""
@@ -43,6 +44,7 @@ final class DatasheetVM: ObservableObject {
                 }
             }
             l.frozen = self.frozen; l.rowHeight = self.rowHeight.map { Double($0) }
+            l.altRows = self.altRows; l.gridlines = self.gridlines; l.bold = self.bold; l.altColor = self.altColor; l.fontSize = self.fontSize == 12 ? nil : Double(self.fontSize)
             if let s = self.model.td.sorts.first { l.sortField = s.field; l.sortAscending = s.ascending }
             if l != self.savedLayout { self.savedLayout = l; self.project.setDatasheetLayout(self.table, l) }
         }
@@ -56,6 +58,7 @@ final class DatasheetVM: ObservableObject {
         model = TableGridModel(td: try TableData(project: project, table: table))
         model.onEdit = { [weak self] id, f, old in self?.undoStack.append((id, f, old)); self?.redoStack = [] }
         if let l = project.datasheetLayout(table) {          // restore the saved layout
+            altRows = l.altRows; gridlines = l.gridlines; bold = l.bold; altColor = l.altColor; if let fs = l.fontSize { fontSize = CGFloat(fs) }
             savedLayout = l; frozen = l.frozen.filter { model.columnTitles.contains($0) }; rowHeight = l.rowHeight.map { CGFloat($0) }
             if !frozen.isEmpty { frozenWidth = CGFloat(22) + frozen.reduce(0) { $0 + CGFloat(l.widths[$1] ?? Double(max(96, CGFloat($1.count) * 6.6 + 26))) + 1 } }
             if let sf = l.sortField, model.td.def.fields.contains(where: { $0.name == sf }) { model.td.sorts = [SortSpec(field: sf, ascending: l.sortAscending)]; model.reload() }
@@ -134,7 +137,7 @@ struct DatasheetBody: View {
 
     var mainGrid: some View {
             GridRepresentable(model: vm.model, version: vm.version + vm.tick * 0, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
-                              fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
+                              fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, altColor: vm.altColor, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in
                                 vm.coord = c; c.onLayoutChange = { vm.persistLayout() }
                                 c.onDeleteRows = { rows in confirmDelete(rows) }
@@ -151,7 +154,7 @@ struct DatasheetBody: View {
         let all = vm.model.columnTitles; let fz = Set(vm.frozen)
         return HStack(spacing: 0) {
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
-                              hiddenColumns: Set(all.filter { !fz.contains($0) }), fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: false,
+                              hiddenColumns: Set(all.filter { !fz.contains($0) }), fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, altColor: vm.altColor, gridlines: vm.gridlines, addColumn: false,
                               coordinatorHook: { c in vm.coord = c; vm.coordL = c; c.onLayoutChange = { vm.persistLayout() }; c.onResize = { vm.updateFrozenWidth() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordR; vm.coordR?.peer = c; c.linkScroll(); vm.coordR?.linkScroll(); vm.updateFrozenWidth() },
@@ -159,7 +162,7 @@ struct DatasheetBody: View {
                 .id(vm.version).frame(width: max(vm.frozenWidth, 60))
             Rectangle().fill(Color(white: 0.55)).frame(width: 2)
             GridRepresentable(model: vm.model, version: vm.version, onSelect: { r, c in vm.selRow = r; vm.selCol = c; syncSelectedField() }, onError: { app.showError($0, title: "Microsoft Access Alternative") },
-                              hiddenColumns: fz, fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
+                              hiddenColumns: fz, fontSize: vm.fontSize * CGFloat(app.zoom), bold: vm.bold, altRows: vm.altRows, altColor: vm.altColor, gridlines: vm.gridlines, addColumn: true, onClickToAdd: { v in clickToAdd(v) },
                               coordinatorHook: { c in vm.coordR = c; c.onLayoutChange = { vm.persistLayout() }; c.onDeleteRows = { rows in confirmDelete(rows) }; c.onPasteRows = { rows in paste(rows) }
                                 c.onHeaderAction = { act, ci in vm.selCol = ci; switch act { case "rename": renameField(); case "insert": insertField(at: ci); case "freeze": vm.freeze(upTo: ci); case "unfreeze": vm.unfreeze(); default: deleteField() } }
                                 c.peer = vm.coordL; vm.coordL?.peer = c; c.linkScroll(); vm.coordL?.linkScroll() },
@@ -322,10 +325,11 @@ struct DatasheetBody: View {
                 case "field.expr": if let f = controller.selectedField, let v = promptText("Modify Expression", "SQL expression for the calculated field:", initial: f.calculation) { modifyField { $0.calculation = v } }
                 case "field.rule": if let f = controller.selectedField, let v = promptText("Field Validation Rule", "Condition that must be true, e.g.  \(f.name) > 0  (empty = none):", initial: f.validationRule) { modifyField { $0.validationRule = v } }
                 case "field.rulemsg": if let f = controller.selectedField, let v = promptText("Field Validation Message", "Message shown when the rule is violated:", initial: f.validationText) { modifyField { $0.validationText = v } }
-                case "fmt.bold": vm.bold.toggle(); vm.tick += 1
-                case "fmt.alt": vm.altRows.toggle(); vm.tick += 1
-                case "fmt.grid": vm.gridlines.toggle(); vm.tick += 1
-                case let z where z.hasPrefix("fmt.size:"): vm.fontSize = CGFloat(Double(z.dropFirst(9)) ?? 12); vm.tick += 1
+                case "fmt.bold": vm.bold.toggle(); vm.tick += 1; vm.persistLayout()
+                case "fmt.alt": vm.altRows.toggle(); vm.tick += 1; vm.persistLayout()
+                case let c where c.hasPrefix("fmt.altcolor:"): vm.altColor = String(c.dropFirst(13)); vm.altRows = true; vm.tick += 1; vm.persistLayout()
+                case "fmt.grid": vm.gridlines.toggle(); vm.tick += 1; vm.persistLayout()
+                case let z where z.hasPrefix("fmt.size:"): vm.fontSize = CGFloat(Double(z.dropFirst(9)) ?? 12); vm.tick += 1; vm.persistLayout()
                 case "select.all": vm.coord?.table?.selectAll(nil)
                 case "copy": vm.coord?.copySelection()
                 case "cut": vm.coord?.copySelection(); vm.coord?.clearSelectedCells()

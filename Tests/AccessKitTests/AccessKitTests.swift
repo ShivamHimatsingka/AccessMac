@@ -1515,4 +1515,13 @@ final class AccessKitTests: XCTestCase {
         XCTAssertEqual(g.timerInterval, 1500); XCTAssertEqual(g.controls.first?.events["OnDblClick"], "script:D"); XCTAssertEqual(g.events["OnTimer"], "macro:Tick")
         XCTAssertEqual(FormDef.from(json: "{\"controls\":[{\"name\":\"x\"}]}").controls.first?.events, [:])
     }
+
+    func testDatasheetFormattingPersists() throws {
+        let p = try Project(url: FileManager.default.temporaryDirectory.appendingPathComponent("accdf-\(UUID().uuidString).sqlite"))
+        var l = DatasheetLayout(); l.altRows = false; l.gridlines = false; l.bold = true; l.fontSize = 14; l.altColor = "#E8F1FA"
+        p.setDatasheetLayout("T", l)
+        let g = try XCTUnwrap(p.datasheetLayout("T"))
+        XCTAssertEqual(g, l); XCTAssertFalse(g.altRows); XCTAssertEqual(g.fontSize, 14); XCTAssertEqual(g.altColor, "#E8F1FA")
+        XCTAssertTrue(DatasheetLayout() == (try JSONDecoder().decode(DatasheetLayout.self, from: Data("{}".utf8))))
+    }
 }

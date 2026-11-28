@@ -188,10 +188,11 @@ final class AccessHeaderCell: NSTableHeaderCell {
 /// Alternating rows and the Access blue selection band.
 final class AccessRowView: NSTableRowView {
     var alt = false
+    var altHex = "#F4F4F4"
     override var isEmphasized: Bool { get { true } set {} }
     /// Stripes and the selection band stop at the last column; whatever is to the right stays plain white.
     var dataRect: (NSRect) -> NSRect { { r in guard let t = self.superview as? GridTableView else { return r }; return r.intersection(NSRect(x: 0, y: r.minY, width: t.dataWidth, height: r.height)) } }
-    override func drawBackground(in r: NSRect) { NSColor.white.setFill(); r.fill(); (alt ? Theme.ns(0xF4F4F4) : NSColor.white).setFill(); dataRect(r).fill() }
+    override func drawBackground(in r: NSRect) { NSColor.white.setFill(); r.fill(); (alt ? (NSColor(hexString: altHex) ?? Theme.ns(0xF4F4F4)) : NSColor.white).setFill(); dataRect(r).fill() }
     override func drawSelection(in r: NSRect) { Theme.ns(0xA5CFEF).setFill(); dataRect(r).fill() }
     override func drawSeparator(in r: NSRect) { super.drawSeparator(in: dataRect(r)) }
 }
@@ -240,6 +241,7 @@ struct GridRepresentable: NSViewRepresentable {
     var fontSize: CGFloat = 12
     var bold = false
     var altRows = true
+    var altColor = "#F4F4F4"
     var gridlines = true
     var addColumn = false
     var onClickToAdd: ((NSView) -> Void)? = nil
@@ -333,7 +335,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     var cellFont: NSFont { NSFont.systemFont(ofSize: parent.fontSize, weight: parent.bold ? .bold : .regular) }
     func applyStyle() {
         guard let t = table else { return }
-        let key = "\(parent.fontSize)|\(parent.bold)|\(parent.altRows)|\(parent.gridlines)"; if key == lastStyle { return }; lastStyle = key
+        let key = "\(parent.fontSize)|\(parent.bold)|\(parent.altRows)|\(parent.gridlines)|\(parent.altColor)"; if key == lastStyle { return }; lastStyle = key
         t.rowHeight = parent.rowHeight.map { max(12, $0 - 1) } ?? (parent.fontSize * 1.5).rounded()
         t.gridStyleMask = parent.gridlines ? [.solidVerticalGridLineMask, .solidHorizontalGridLineMask] : []
     }
@@ -363,7 +365,7 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
         if tc.identifier.rawValue == "add", let h = tv.headerView { parent.onClickToAdd?(h) }
     }
     func tableView(_ tv: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        let v = AccessRowView(); v.alt = parent.altRows && row % 2 == 1 && !model.isNewRow(row); return v
+        let v = AccessRowView(); v.alt = parent.altRows && row % 2 == 1 && !model.isNewRow(row); v.altHex = parent.altColor; return v
     }
     func colIndex(_ tc: NSTableColumn?) -> Int? { guard let id = tc?.identifier.rawValue, id.hasPrefix("c") else { return nil }; return Int(id.dropFirst()) }
 
@@ -530,4 +532,14 @@ final class GridCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     @objc func doCopy() { copySelection() }
     @objc func doPaste() { paste() }
     @objc func doDelete() { deleteSelected() }
+}
+
+
+extension NSColor {
+    /// "#RRGGBB" → color (nil when malformed).
+    convenience init?(hexString: String) {
+        var h = hexString.trimmingCharacters(in: .whitespaces); if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+    }
 }

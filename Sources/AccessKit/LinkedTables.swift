@@ -141,13 +141,18 @@ public struct DatasheetLayout: Codable, Equatable {
     public var rowHeight: Double? = nil
     public var sortField: String? = nil
     public var sortAscending = true
+    public var altRows = true, gridlines = true, bold = false
+    public var fontSize: Double? = nil
+    public var altColor = "#F4F4F4"          // alternate row background
     public init() {}
-    enum CodingKeys: String, CodingKey { case widths, hidden, frozen, rowHeight, sortField, sortAscending }
+    enum CodingKeys: String, CodingKey { case widths, hidden, frozen, rowHeight, sortField, sortAscending, altRows, gridlines, bold, fontSize, altColor }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         widths = try c.decodeIfPresent([String: Double].self, forKey: .widths) ?? [:]; hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         frozen = try c.decodeIfPresent([String].self, forKey: .frozen) ?? []; rowHeight = try c.decodeIfPresent(Double.self, forKey: .rowHeight)
         sortField = try c.decodeIfPresent(String.self, forKey: .sortField); sortAscending = try c.decodeIfPresent(Bool.self, forKey: .sortAscending) ?? true
+        altRows = try c.decodeIfPresent(Bool.self, forKey: .altRows) ?? true; gridlines = try c.decodeIfPresent(Bool.self, forKey: .gridlines) ?? true; bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize); altColor = try c.decodeIfPresent(String.self, forKey: .altColor) ?? "#F4F4F4"
     }
 }
 public extension Project {

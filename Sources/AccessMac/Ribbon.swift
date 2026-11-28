@@ -125,7 +125,7 @@ struct RibbonView: View {
                     RItem("goto.menu", "Go To", "arrow.right", menu: [RItem("goto:First", "First", "backward.end"), RItem("goto:Previous", "Previous", "arrowtriangle.left"), RItem("goto:Next", "Next", "arrowtriangle.right"), RItem("goto:Last", "Last", "forward.end"), RItem("goto:New", "New", "plus.rectangle")]),
                     RItem("select.all", "Select All", "checkmark.rectangle")])]),
                 RGroup(title: "Text Formatting", cols: [.smalls([RItem("fmt.bold", "Bold", "bold"), RItem("fmt.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 20].map { RItem("fmt.size:\($0)", "\($0)", "textformat") })]),
-                                                      .smalls([RItem("fmt.alt", "Alternate Row Color", "rectangle.grid.1x2"), RItem("fmt.grid", "Gridlines", "grid"), RItem("ds.condfmt", "Conditional Formatting", "paintpalette")])]),
+                                                      .smalls([RItem("fmt.altmenu", "Alternate Row Color", "rectangle.grid.1x2", menu: [RItem("fmt.alt", "Toggle Stripes", "rectangle.grid.1x2")] + [("Light Gray", "#F4F4F4"), ("Light Blue", "#E8F1FA"), ("Light Yellow", "#FFF9E0"), ("Light Green", "#EAF4E4"), ("Light Rose", "#FBEAEA")].map { RItem("fmt.altcolor:" + $0.1, $0.0, "circle.fill") }), RItem("fmt.grid", "Gridlines", "grid"), RItem("ds.condfmt", "Conditional Formatting", "paintpalette")])]),
                 RGroup(title: "Zoom", cols: [.large(RItem("zoom.menu", "Zoom", "magnifyingglass", menu: [50, 75, 100, 125, 150, 200].map { RItem("zoom:\($0)", "\($0)%", "magnifyingglass") }))]),
             ]
         case "Create":
