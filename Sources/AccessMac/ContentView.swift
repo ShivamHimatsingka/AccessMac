@@ -55,8 +55,8 @@ struct QuickAccessBar: View {
         let year = d.format.replacingOccurrences(of: "V", with: "")
         _ = app.navVersion                                              // refresh after File ▸ Info ▸ Database Properties
         let appTitle = d.project.properties.title.trimmingCharacters(in: .whitespaces)       // Application Title
-        if !appTitle.isEmpty { return "\(appTitle)  -  Access" }
-        return "\(d.url.deletingPathExtension().lastPathComponent) : Database- \(d.url.path) (Access \(year))  -  Access"
+        if !appTitle.isEmpty { return "\(appTitle)\(d.isReadOnly ? " (Read-Only)" : "")  -  Access" }
+        return "\(d.url.deletingPathExtension().lastPathComponent) : Database- \(d.url.path) (Access \(year))\(d.isReadOnly ? " [Read-Only]" : "")  -  Access"
     }
     var body: some View {
         HStack(spacing: 2) {
@@ -230,7 +230,7 @@ struct Backstage: View {
                         switch page {
                         case "home": HomeSections.newSection(app: app); HomeSections(page: "home", pills: true)
                         case "new": HomeSections.newSection(app: app)
-                        case "open": HomeSections(page: "open", pills: true)
+                        case "open": Button("Open Read-Only…") { app.showBackstage = false; DispatchQueue.main.async { app.openDatabaseReadOnly() } }; HomeSections(page: "open", pills: true)
                         case "info": infoPage
                         case "saveas":
                             HStack(spacing: 12) { Button("Save Object As…") { app.showBackstage = false; app.command("file.saveobjectas") }.disabled(app.activeDoc == nil); Button("Save Database As…") { app.showBackstage = false; app.saveAs() }; Button("Back Up Database…") { app.showBackstage = false; app.backupDatabase() }; Button("Restore Backup…") { app.showBackstage = false; app.restoreDatabase() } }

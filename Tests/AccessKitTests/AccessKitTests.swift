@@ -2161,4 +2161,18 @@ final class AccessKitTests: XCTestCase {
         XCTAssertNotNil(AccessDocument.pendingRecovery(for: file))
         try? FileManager.default.removeItem(at: AccessDocument.workingDir(for: file))
     }
+
+    func testReadOnlyDocumentRejectsWritesAndNeverSaves() throws {
+        try XCTSkipUnless(AccessBridge.isAvailable, AccessBridge.missingReason)
+        let d = try docDir(); let file = d.appendingPathComponent("RO.accdb")
+        let doc = try AccessDocument.create(at: file)
+        try doc.project.createTable(TableDef(name: "T", fields: [FieldDef(name: "ID", type: .autoNumber, isPrimaryKey: true), FieldDef(name: "N", type: .shortText)]))
+        try doc.project.db.execute("INSERT INTO T(N) VALUES ('keep')"); try doc.close()
+        let ro = try AccessDocument.open(url: file); ro.isReadOnly = true; ro.project.db.setReadOnly(true)
+        XCTAssertThrowsError(try ro.project.db.execute("INSERT INTO T(N) VALUES ('no')")) { XCTAssertTrue(($0 as? DBError)?.message.contains("read-only") == true) }
+        XCTAssertThrowsError(try TableData(project: ro.project, table: "T").insert(["N": "x"]))
+        XCTAssertFalse(ro.isDirty); try ro.close()
+        let again = try AccessDocument.open(url: file)
+        XCTAssertEqual(try again.project.db.scalar("SELECT COUNT(*) FROM T").description, "1"); try again.close()
+    }
 }

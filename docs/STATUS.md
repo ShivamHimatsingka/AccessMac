@@ -150,3 +150,8 @@ New: real **Options** dialog (default format/folder, autosave frequency, datashe
 Access DML (`UPDATE…INNER JOIN`, `DELETE *`, `SELECT…INTO`) · `LIKE` classes `[a-c]`, `[!x]`, `#` · report **Hide Duplicates** · control **Locked / ControlTip / Default Value** ·
 **Decimal Places** and custom number formats in datasheets · ribbon scroll arrows on narrow windows.
 Not click-tested: anything needing a row/cell selection (the background click tool cannot move focus into grid rows) and macOS save panels.
+
+## Rounds 69–78
+VBA: Enum, Static, ParamArray, IsMissing, Mid statement, Erase, Public Const, StrComp, `Is Nothing`, Variant arrays · fixed-width text import · report "% of total" column · macro ForEachRecord ·
+more Access functions (Str, Oct, Atn, TimeValue, Timer, Environ, `$`-suffix names) · ribbon arrows page by visible width · sheets no longer stack two Close buttons ·
+crash recovery only offered when changes were unsaved · wizards default to the open table · Open Read-Only.

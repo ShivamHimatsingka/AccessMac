@@ -88,7 +88,12 @@ public final class SQLiteDB {
         sqlite3_update_hook(handle, { ctx, _, _, _, _ in if let ctx = ctx { Unmanaged<HookBox>.fromOpaque(ctx).takeUnretainedValue().fire?() } }, Unmanaged.passUnretained(box).toOpaque())
     }
 
-    private var errorMessage: String { handle.map { String(cString: sqlite3_errmsg($0)) } ?? "closed" }
+    private var errorMessage: String {
+        let m = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "closed"
+        return m.contains("readonly database") ? "This database is open read-only. Close it and use Open to make changes." : m
+    }
+    /// Read-only mode (File ▸ Open ▸ Open Read-Only): every write fails.
+    public func setReadOnly(_ on: Bool) { _ = try? execute("PRAGMA query_only = \(on ? "ON" : "OFF")") }
 
     @discardableResult
     public func execute(_ sql: String, _ params: [DBValue] = []) throws -> Int {
@@ -101,7 +106,7 @@ public final class SQLiteDB {
             if rc != SQLITE_OK {
                 let m = err.map { String(cString: $0) } ?? errorMessage
                 sqlite3_free(err)
-                throw DBError(m, code: rc)
+                throw DBError(m.contains("readonly database") ? "This database is open read-only. Close it and use Open to make changes." : m, code: rc)
             }
         } else {
             _ = try run(sql, params)

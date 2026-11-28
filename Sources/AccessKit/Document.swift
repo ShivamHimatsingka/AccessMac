@@ -92,7 +92,9 @@ public final class AccessDocument {
     }
 
     // MARK: saving
-    public var isDirty: Bool { project.db.totalChanges != savedChangeCount }
+    /// Set when the database was opened read-only: nothing is ever written back to the file.
+    public var isReadOnly = false
+    public var isDirty: Bool { !isReadOnly && project.db.totalChanges != savedChangeCount }
     private var dirtyMarker: URL { workingDir.appendingPathComponent("dirty") }
     /// Called regularly by the app: leaves a marker next to the working copy while there are unsaved changes (so a crash is only reported when it matters).
     public func noteDirtyState() {
@@ -106,6 +108,7 @@ public final class AccessDocument {
     public func save(force: Bool = false) throws {
         try LinkedTables.flush(project)          // edits to back-end linked tables go to their own database first
         saveLock.lock(); defer { saveLock.unlock() }
+        if isReadOnly { return }
         guard force || isDirty else { return }
         if !foreignObjects.isEmpty && !mayDiscardForeignObjects {
             throw DBError("This file contains Access objects (\(foreignObjects.prefix(3).joined(separator: ", "))…) that this app can't preserve. Use Save As to write a copy instead.")

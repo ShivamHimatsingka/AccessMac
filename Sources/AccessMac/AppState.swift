@@ -89,6 +89,13 @@ final class AppState: ObservableObject, MacroHost {
         guard closeCurrent() else { return }
         do { try? FileManager.default.removeItem(at: url); attach(try AccessDocument.create(at: url)); createObject(.table) } catch { showError(error, title: "Cannot create database") }   // like Access: a new blank database opens with Table1 in Datasheet view
     }
+    /// Opens a database that cannot be changed (the working copy rejects writes and nothing is saved back).
+    func openDatabaseReadOnly() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database Read-Only"; p.allowsMultipleSelection = false; p.directoryURL = AppOptions.defaultFolder
+        guard p.runModal() == .OK, let url = p.url else { return }
+        open(url: url)
+        if let d = document, d.url.standardizedFileURL == url.standardizedFileURL { d.project.db.setReadOnly(true); d.isReadOnly = true; statusText = "Opened \(url.lastPathComponent) read-only."; navVersion += 1 }
+    }
     func openDatabase() {
         let p = NSOpenPanel(); p.allowedContentTypes = [Self.accdbType, Self.mdbType]; p.title = "Open Database"; p.allowsMultipleSelection = false; p.directoryURL = AppOptions.defaultFolder
         if p.runModal() == .OK, let url = p.url { open(url: url) }
