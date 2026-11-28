@@ -2140,4 +2140,12 @@ final class AccessKitTests: XCTestCase {
         try m.run(MacroDef(steps: [MacroStep(.forEachRecord, ["table": "Src", "where": "Qty > 2", "order": "Qty"], children: [MacroStep(.createRecord, ["table": "Dst", "values": "Label=[N]-[Qty]"])])]))
         XCTAssertEqual(try p.db.query("SELECT Label FROM Dst ORDER BY ID").rows.map { $0[0].description }, ["b-5", "c-9"])
     }
+
+    func testAccessFunctionCoverage() throws {
+        let db = try SQLiteDB(path: ":memory:"); AccessFunctions.register(on: db)
+        func v(_ e: String) -> String { (try? db.scalar(AccessSQL.translate("SELECT \(e)").sql).description) ?? "ERR" }
+        XCTAssertEqual(v("Left$('abc',2)"), "ab"); XCTAssertEqual(v("Format$(5,'00')"), "05"); XCTAssertEqual(v("Str(5)"), " 5"); XCTAssertEqual(v("Oct(8)"), "10"); XCTAssertEqual(v("Atn(0)"), "0")
+        XCTAssertEqual(v("TimeValue('2024-03-05 10:20:30')"), "10:20:30"); XCTAssertEqual(v("Trim$('  x ')"), "x"); XCTAssertNotEqual(v("Timer()"), "ERR"); XCTAssertEqual(v("CDec('1.5')"), "1.5")
+        XCTAssertNotEqual(v("Date$()"), "ERR")
+    }
 }

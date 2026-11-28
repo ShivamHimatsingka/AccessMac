@@ -13,6 +13,8 @@ public enum AccessSQL {
     public struct Result { public var sql: String; public var parameters: [String] }
 
     public static func translate(_ sql: String, knownColumns: Set<String>? = nil, bracketsAreColumns: Bool = false) -> Result {
+        // VBA string functions written with a type-declaration suffix: Left$(…), Format$(…), Date$ …
+        let sql = sql.replacingOccurrences(of: "(?i)\\b(left|right|mid|ucase|lcase|trim|ltrim|rtrim|format|chr|space|str|string|date|time|hex|oct|instr|strreverse|replace)\\$", with: "$1", options: .regularExpression)
         let chars = Array(sql)
         // aliases introduced with AS [Name] count as identifiers
         var known = Set((knownColumns ?? []).map { $0.lowercased() })

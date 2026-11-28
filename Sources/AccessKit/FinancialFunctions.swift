@@ -70,6 +70,20 @@ extension AccessFunctions {
         for n in Int32(4)...5 { f("DDB", n) { a in real(FinancialMath.ddb(cost: d(a[0]), salvage: d(a[1]), life: d(a[2]), period: d(a[3]), factor: a.count > 4 ? d(a[4], 2) : 2)) } }
         f("AccPow", 2) { a in guard let x = num(a[0]), let y = num(a[1]) else { return .null }; return number(pow(x, y)) }
         f("AccIDiv", 2) { a in guard let x = num(a[0]), let y = num(a[1]) else { return .null }; let d = y.rounded(.toNearestOrEven); if d == 0 { return .null }; return number((x.rounded(.toNearestOrEven) / d).rounded(.towardZero)) }
+        f("Atn", 1) { a in num(a[0]).map { .real(atan($0)) } ?? .null }
+        f("Str", 1) { a in guard let x = num(a[0]) else { return .null }; let t = x == x.rounded() && abs(x) < 1e15 ? String(Int64(x)) : String(x); return .text(x >= 0 ? " " + t : t) }
+        f("CVar", 1) { a in a[0] }
+        f("CDec", 1) { a in num(a[0]).map { .real($0) } ?? .null }
+        f("Oct", 1) { a in num(a[0]).map { .text(String(Int64($0), radix: 8)) } ?? .null }
+        f("TimeValue", 1) { a in guard let d = AccessDates.parse(str(a[0])) else { return .null }; let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "HH:mm:ss"; return .text(f.string(from: d)) }
+        f("IsEmpty", 1) { a in .int(a[0].isNull ? 1 : 0) }
+        f("IsArray", 1) { _ in .int(0) }
+        f("IsError", 1) { _ in .int(0) }
+        f("LBound", 1) { _ in .int(0) }
+        f("Environ", 1) { a in .text(ProcessInfo.processInfo.environment[str(a[0])] ?? "") }
+        f("Timer", 0) { _ in let t = Date().timeIntervalSince1970; return .real(t.truncatingRemainder(dividingBy: 86400)) }
+        f("CurDir", 0) { _ in .text(FileManager.default.currentDirectoryPath) }
+        f("Randomize", 0) { _ in .null }
         // --- conversion / inspection
         f("StrConv", 2) { a in
             if a[0].isNull { return .null }
