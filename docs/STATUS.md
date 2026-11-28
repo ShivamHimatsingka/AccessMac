@@ -136,3 +136,9 @@ Known limits: division by zero in VBA yields Infinity (no runtime error), `GoTo`
 - **Find and Replace** dialog: Find Next, Replace, Replace All, Match (any part/whole/start), search direction, Look in field.
 - **Hand-testing** found and fixed: tab pages in forms (e.g. Navigation Form) did not switch content; prompt text fields truncated long values; duplicate Close button.
 - Still not supported: API declares, GoSub, real file encryption.
+
+## Rounds 47–58
+GoSub/Return and ignored `Declare` · Table Analyzer (Database Tools ▸ Analyze Table) · Switchboard Manager (Create ▸ Forms) · Saved Exports (External Data) ·
+Relationship Report PDF · report "Page Break Every N rows" · Pass-Through queries · Format(): `;` sections, text pictures (`> < @`), `w`/`ww`/`q`/`y` tokens ·
+macro actions CreateRecord/EditRecords/LookUpRecord · Name AutoCorrect (renaming a table or field updates forms, reports, queries, macros and settings that use it) ·
+hand-test fixes: form buttons now fill their frame, narrower prompt fields.
