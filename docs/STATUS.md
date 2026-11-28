@@ -118,3 +118,14 @@ The UI interaction paths (clicking through ribbon commands, typing in cells, dra
 - **Database properties**: title/author/company/comments + compact-on-close, stored in the .accdb (File ▸ Info).
 - **Reports**: Narrow/Normal/Wide margin presets and Export HTML (Report Design ▸ Output).
 - 75 unit tests (74 run + 1 seed test skipped by default).
+
+## Rounds 17–36 (20 further runs)
+Financial functions (Pmt/IPmt/PPmt/FV/PV/NPer/Rate/SLN/SYD/DDB, StrConv, TypeName, VarType) · Navigation Form · Format Painter (form controls) ·
+VBA: arrays/ReDim Preserve/multi-dim, Split/Join/UBound, Collection, Scripting.Dictionary, Err, user Types, ByRef (statement calls), `\` division, `$` suffixes, Debug.Print semantics, On Error GoTo handlers ·
+Macro actions CopyObject/DeleteObject/Rename/Delay/SetWarnings/Hourglass/Echo · Export fixed-width text and Rich Text (Word) · SQL `^` power operator, `TOP n PERCENT`, `\` integer division ·
+Table properties: table-level validation rule/text and multi-field indexes · Allow Zero Length · Number Field Size (Byte/Integer/Long Integer, round-trips through .accdb) ·
+Report page header/footer text tokens · Paste Append · Save Object As · control events (After Update, On Dbl Click) and form Timer Interval/On Timer ·
+Datasheet formatting persisted per table (stripes + colour, gridlines, bold, font size) · bug fixes: quoted text default values, input mask/caption lost on reopen ·
+Link to another Access database · styled Excel export (header, widths, frozen row, filter, real dates, currency).
+Known limits: division by zero in VBA yields Infinity (no runtime error), `GoTo` other than `On Error GoTo`, VBA classes/ADO, true file encryption, Database Splitter (linked tables here are read-only snapshots).
+98 tests (97 run + 1 seed test skipped by default).

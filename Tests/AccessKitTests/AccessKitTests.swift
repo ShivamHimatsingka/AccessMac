@@ -1613,4 +1613,28 @@ final class AccessKitTests: XCTestCase {
         let back = try ImportExport.readXLSX(url: u)
         XCTAssertEqual(back[0], ["ID", "Name", "On", "Amt"]); XCTAssertEqual(back[1][1], "a&b")
     }
+
+    func testVBAOnErrorGoToHandler() throws {
+        let out = try vba("""
+        ' @permissions read
+        Function Safe(ByVal n As Long) As String
+            On Error GoTo Fail
+            If n < 0 Then Err.Raise 53, , "negative"
+            Safe = "ok " & n
+            Exit Function
+        Fail:
+            Safe = "failed: " & Err.Description & " (" & Err.Number & ")"
+        End Function
+        Sub Main()
+            Debug.Print Safe(3)
+            Debug.Print Safe(-1)
+            On Error Resume Next
+            Err.Raise 7
+            Debug.Print Err.Number
+            Err.Clear
+            Debug.Print Err.Number
+        End Sub
+        """)
+        XCTAssertEqual(out.split(separator: "\n").map(String.init), ["ok 3", "failed: negative (53)", "7", "0"])
+    }
 }

@@ -137,6 +137,7 @@ public enum VBA {
             }
         }
         var curRefs: [String] = []
+        var errLabel: String? = nil; var errOpen = false; var errInHandler = false
         // 2. declared names (for case-normalisation) and arrays
         var canon: [String: String] = [:]; var arrays = Set<String>()
         for n in builtins + extraBuiltins { canon[n.lowercased()] = n }
@@ -259,8 +260,8 @@ public enum VBA {
             if starts("end") {
                 let k = after("end").lowercased()
                 switch k {
-                case "sub": js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
-                case "function": js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
+                case "sub": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; js.append(curRefs.isEmpty ? "}" : "} finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); resumeNext = false
+                case "function": if errOpen { js.append(errInHandler ? "}" : "} catch (_e) {}"); errOpen = false; errInHandler = false; errLabel = nil }; js.append(curRefs.isEmpty ? "return _r; }" : "return _r; } finally { VBA_refs = [\(curRefs.joined(separator: ", "))]; } }"); curRefs = []; closeBlock(); currentFn = nil; resumeNext = false
                 case "if": js.append("}"); closeBlock()
                 case "select": js.append("} }"); closeBlock()
                 case "with": js.append("}"); closeBlock()
@@ -272,7 +273,14 @@ public enum VBA {
                 switch after("exit").lowercased() { case "sub": js.append("return;"); case "function": js.append("return _r;"); default: js.append("break;") }
                 return
             }
-            if starts("on") { let a = after("on").lowercased(); if a.hasPrefix("error resume next") { resumeNext = true; js.append("Err.Clear();") } else if a.hasPrefix("error goto 0") { resumeNext = false }; return }
+            if starts("on") {
+                let a = after("on").lowercased()
+                if a.hasPrefix("error resume next") { resumeNext = true; js.append("Err.Clear();") }
+                else if a.hasPrefix("error goto 0") || a.hasPrefix("error goto -1") { resumeNext = false }
+                else if a.hasPrefix("error goto "), !errOpen { errLabel = String(after("on").dropFirst("error goto ".count)).trimmingCharacters(in: .whitespaces).lowercased(); errOpen = true; js.append("Err.Clear(); try {") }
+                return
+            }
+            if starts("resume") { if errInHandler, line.lowercased().hasSuffix("next") || low == "resume" { js.append("/* resume */") }; return }
             if starts("dim") || starts("static") || starts("redim") || (starts("private") || starts("public")) && !restLow.hasPrefix("sub") {
                 let kw = line.split(separator: " ").first.map(String.init) ?? ""
                 let isRedim = kw.lowercased() == "redim"
@@ -389,7 +397,7 @@ public enum VBA {
             }
             // call without parentheses:  Name arg1, arg2
             if let sp = line.firstIndex(of: " "), !line[..<sp].contains("("), let first = line[..<sp].first, first.isLetter || first == "_" || (first == "." && !line[line.index(after: sp)...].trimmingCharacters(in: .whitespaces).hasPrefix("=")) {
-                let name = String(line[..<sp]); let args = splitTop(String(line[line.index(after: sp)...]), ",").map { ex($0) }
+                let name = String(line[..<sp]); let args = splitTop(String(line[line.index(after: sp)...]), ",").map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? "undefined" : ex($0) }
                 emit("\(ex(name))(\(args.joined(separator: ", ")));"); return
             }
             if line.range(of: "^\\.?[A-Za-z_][\\w\\.]*$", options: .regularExpression) != nil { emit("\(ex(line))();"); return }      // Name / obj.Method with no arguments
@@ -400,6 +408,8 @@ public enum VBA {
         for l in logical {
             let lt = l.lowercased().trimmingCharacters(in: .whitespaces)
             if inType { if lt.hasPrefix("end type") { inType = false }; continue }
+            if let el = errLabel, errOpen, !errInHandler, lt == el + ":" {          // the On Error GoTo handler label: everything below runs when an error is raised
+                js.append("} catch (_e) { Err.Number = _e.vbNumber || 5; Err.Description = String(_e.message || _e);"); errInHandler = true; continue }
             if lt.range(of: "^(public |private )?type \\w+", options: .regularExpression) != nil { inType = true; continue }
             if l.lowercased().hasPrefix("if ") { try statement(l); continue }       // single-line If keeps its own ':' separators
             for part in splitTop(l, ":") where !part.trimmingCharacters(in: .whitespaces).isEmpty { try statement(part) }
