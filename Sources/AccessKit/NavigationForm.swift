@@ -14,3 +14,18 @@ public extension FormDef {
         return f
     }
 }
+
+/// Format Painter: the copyable formatting of a control (font, colors, alignment, number format).
+public struct ControlStyle: Equatable {
+    public var fontName: String, fontSize: Double, bold: Bool, italic: Bool, underline: Bool
+    public var foreColor: String, backColor: String, borderColor: String, textAlign: String?, format: String, decimals: Int?
+    public init(_ c: ControlDef) {
+        fontName = c.fontName; fontSize = c.fontSize; bold = c.bold; italic = c.italic; underline = c.underline
+        foreColor = c.foreColor; backColor = c.backColor; borderColor = c.borderColor; textAlign = c.textAlign; format = c.format; decimals = c.decimals
+    }
+    public func apply(to c: inout ControlDef) {
+        c.fontName = fontName; c.fontSize = fontSize; c.bold = bold; c.italic = italic; c.underline = underline
+        c.foreColor = foreColor; c.backColor = backColor; c.borderColor = borderColor; c.textAlign = textAlign
+        if c.type != .label && c.type != .button { c.format = format; c.decimals = decimals }
+    }
+}

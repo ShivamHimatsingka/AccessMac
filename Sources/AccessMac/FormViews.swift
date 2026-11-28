@@ -129,6 +129,7 @@ struct FormDocView: View {
     @State private var def = FormDef()
     @State private var rt: FormRuntime?
     @State private var sel: Set<UUID> = []
+    @State private var painter: ControlStyle? = nil
     @State private var loaded = false
     @State private var layoutMode = false
     @State private var showProps = true
@@ -342,6 +343,12 @@ struct FormDocView: View {
             else if key.hasPrefix("nf:") { let v = String(key.dropFirst(3)); each { $0.format = v; $0.decimals = nil } }
             else if key == "dec+" || key == "dec-" {
                 each { let base = $0.decimals ?? NumberFormat.defaultDecimals($0.format); $0.decimals = max(0, min(10, base + (key == "dec+" ? 1 : -1))); if $0.format.isEmpty { $0.format = "Fixed" } }
+            }
+            else if key == "painter" {
+                if let st = painter { each { st.apply(to: &$0) }; painter = nil; app.statusText = "Formatting applied." }
+                else if sel.count == 1, let c = def.controls.first(where: { sel.contains($0.id) }) { painter = ControlStyle(c); app.statusText = "Format Painter: click the controls to format, then choose Format Painter again." }
+                else { app.info("Select the control whose formatting you want to copy.") }
+                return
             }
             else if key == "selectall" { sel = Set(def.controls.map(\.id)) }
             else if key.hasPrefix("size:") { let n = Double(key.dropFirst(5)) ?? 12; each { $0.fontSize = n } }

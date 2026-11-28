@@ -1289,4 +1289,12 @@ final class AccessKitTests: XCTestCase {
         let subs = f.controls.filter { $0.type == .subform }; XCTAssertEqual(subs.map(\.page), ["Orders", "Customers"]); XCTAssertEqual(subs.map(\.subformName), ["Orders", "Customers"])
         XCTAssertEqual(FormDef.from(json: try f.json()).controls.count, f.controls.count)
     }
+
+    func testFormatPainterCopiesStyle() {
+        var a = ControlDef(type: .textBox, name: "a"); a.bold = true; a.fontSize = 18; a.foreColor = "#C00000"; a.textAlign = "right"; a.format = "Currency"
+        var b = ControlDef(type: .textBox, name: "b"); var l = ControlDef(type: .label, name: "l"); l.format = "keep"
+        let st = ControlStyle(a); st.apply(to: &b); st.apply(to: &l)
+        XCTAssertTrue(b.bold); XCTAssertEqual(b.fontSize, 18); XCTAssertEqual(b.foreColor, "#C00000"); XCTAssertEqual(b.textAlign, "right"); XCTAssertEqual(b.format, "Currency")
+        XCTAssertEqual(l.format, "keep"); XCTAssertEqual(l.fontSize, 18)
+    }
 }

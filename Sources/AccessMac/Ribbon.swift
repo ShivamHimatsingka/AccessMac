@@ -249,7 +249,7 @@ struct RibbonView: View {
         case "Format":
             let swatches: [(String, String)] = [("Black", "#000000"), ("Dark Gray", "#595959"), ("Red", "#C00000"), ("Orange", "#ED7D31"), ("Green", "#548235"), ("Blue", "#2F5597"), ("Purple", "#7030A0"), ("White", "#FFFFFF"), ("Light Gray", "#F2F2F2"), ("Light Blue", "#DDEBF7"), ("Light Yellow", "#FFF2CC")]
             return [
-                RGroup(title: "Selection", cols: [.large(RItem("fmt.ctl.selectall", "Select All", "checkmark.rectangle"))]),
+                RGroup(title: "Selection", cols: [.large(RItem("fmt.ctl.selectall", "Select All", "checkmark.rectangle")), .large(RItem("fmt.ctl.painter", "Format Painter", "paintbrush"))]),
                 RGroup(title: "Font", cols: [.smalls([RItem("fmt.ctl.fontmenu", "Font", "textformat", menu: ["Helvetica", "Helvetica Neue", "Arial", "Georgia", "Verdana", "Times New Roman", "Courier New", "Menlo"].map { RItem("fmt.ctl.font:" + $0, $0, "textformat") }),
                                                        RItem("fmt.ctl.sizemenu", "Font Size", "textformat.size", menu: [9, 10, 11, 12, 14, 16, 18, 22, 28].map { RItem("fmt.ctl.size:\($0)", "\($0)", "textformat") }),
                                                        RItem("fmt.ctl.bold", "Bold", "bold")]),
