@@ -13,9 +13,15 @@ struct RItem: Identifiable {
 enum RCol { case large(RItem), smalls([RItem]), gallery([RItem]), custom(AnyView) }
 struct RGroup: Identifiable { var title: String; var cols: [RCol]; var id: String { title } }
 
+struct RibbonWidthKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
+struct RibbonViewKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
+
 struct RibbonView: View {
     @EnvironmentObject var app: AppState
     @State private var query = ""
+    @State private var ribbonStart = 0
+    @State private var ribbonContentWidth: CGFloat = 0
+    @State private var ribbonViewWidth: CGFloat = 0
     @State private var showResults = false
 
     var allTabs: [(String, Bool)] {
@@ -50,6 +56,7 @@ struct RibbonView: View {
             .padding(.leading, 12).frame(height: 38)
 
             // Ribbon body: white rounded panel (scrolls horizontally when the window is narrow)
+            ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(groups(for: app.ribbonTab).enumerated()), id: \.element.id) { idx, g in
                     VStack(spacing: 0) {
@@ -68,11 +75,19 @@ struct RibbonView: View {
                         Spacer(minLength: 0)
                         Text(g.title).font(.system(size: 11)).foregroundColor(Theme.groupLabel).padding(.bottom, 3)
                     }
-                    .frame(minWidth: CGFloat(g.title.count) * 6.4 + 14, maxHeight: .infinity)
+                    .frame(minWidth: CGFloat(g.title.count) * 6.4 + 14, maxHeight: .infinity).id(idx)
                     Rectangle().fill(Theme.ribbonBorder).frame(width: 1).padding(.vertical, 6)
                 }
                 Spacer(minLength: 0)
-            } }
+            }.background(GeometryReader { g in Color.clear.preference(key: RibbonWidthKey.self, value: g.size.width) }) }
+            .background(GeometryReader { g in Color.clear.preference(key: RibbonViewKey.self, value: g.size.width) })
+            .onPreferenceChange(RibbonWidthKey.self) { ribbonContentWidth = $0 }.onPreferenceChange(RibbonViewKey.self) { ribbonViewWidth = $0 }
+            .onChange(of: app.ribbonTab) { _ in ribbonStart = 0; proxy.scrollTo(0, anchor: .leading) }
+            .overlay(alignment: .trailing) { if ribbonContentWidth > ribbonViewWidth + 4 && ribbonStart < groups(for: app.ribbonTab).count - 1 {
+                Button { ribbonStart += 1; withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show more commands") } }
+            .overlay(alignment: .leading) { if ribbonStart > 0 {
+                Button { ribbonStart -= 1; withAnimation { proxy.scrollTo(ribbonStart, anchor: .leading) } } label: { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).frame(width: 18, height: 80).background(Color.white.opacity(0.9)).overlay(Rectangle().stroke(Theme.ribbonBorder, lineWidth: 1)) }.buttonStyle(.plain).help("Show previous commands") } }
+            }
             .frame(height: 115)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.08), lineWidth: 1))
