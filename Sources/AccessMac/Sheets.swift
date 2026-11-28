@@ -494,7 +494,7 @@ struct DatabasePropertiesSheet: View {
             }
             Toggle("Compact on Close", isOn: $p.compactOnClose)
             if let d = app.document { Text("\(d.url.path)\n\(ByteCountFormatter.string(fromByteCount: ((try? FileManager.default.attributesOfItem(atPath: d.url.path))?[.size] as? Int64) ?? 0, countStyle: .file))  •  Access \(d.format.replacingOccurrences(of: "V", with: ""))").font(.system(size: 11)).foregroundColor(.secondary) }
-            HStack { Button("OK") { if let pr = app.project { try? pr.setProperties(p) }; dismiss() }.keyboardShortcut(.defaultAction); Spacer() }
+            HStack { Button("OK") { if let pr = app.project { try? pr.setProperties(p) }; app.navVersion += 1; dismiss() }.keyboardShortcut(.defaultAction); Spacer() }
             Spacer().frame(height: 14)
         }.padding(16).frame(width: 430, height: 400)
         .onAppear { if let pr = app.project { p = pr.properties } }

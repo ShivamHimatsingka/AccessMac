@@ -53,6 +53,9 @@ struct QuickAccessBar: View {
     var titleText: String {
         guard let d = app.document else { return "Access" }
         let year = d.format.replacingOccurrences(of: "V", with: "")
+        _ = app.navVersion                                              // refresh after File ▸ Info ▸ Database Properties
+        let appTitle = d.project.properties.title.trimmingCharacters(in: .whitespaces)       // Application Title
+        if !appTitle.isEmpty { return "\(appTitle)  -  Access" }
         return "\(d.url.deletingPathExtension().lastPathComponent) : Database- \(d.url.path) (Access \(year))  -  Access"
     }
     var body: some View {
