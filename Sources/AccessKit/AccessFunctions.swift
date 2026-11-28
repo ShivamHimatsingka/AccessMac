@@ -113,6 +113,7 @@ public enum AccessFunctions {
 
     public static func register(on db: SQLiteDB) {
         func f(_ name: String, _ n: Int32, deterministic: Bool = true, _ fn: @escaping ([DBValue]) -> DBValue) { db.createFunction(name, args: n, deterministic: deterministic, fn) }
+        registerFinancial(on: db)
         // --- logic / conversion
         f("IIf", 3) { a in truthy(a[0]) ? a[1] : a[2] }
         f("Nz", 1) { a in a[0].isNull ? .text("") : a[0] }

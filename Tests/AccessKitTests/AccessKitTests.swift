@@ -1265,4 +1265,21 @@ final class AccessKitTests: XCTestCase {
         let h = try String(contentsOf: u, encoding: .utf8)
         XCTAssertTrue(h.contains("<h1>Items Report</h1>")); XCTAssertTrue(h.contains("Bolt &amp; Nut")); XCTAssertTrue(h.contains("&lt;Gear&gt;")); XCTAssertTrue(h.contains("margin:72px"))
     }
+
+    func testFinancialAndConversionFunctions() throws {
+        let db = try SQLiteDB(path: ":memory:"); AccessFunctions.register(on: db)
+        func v(_ sql: String) throws -> Double { try db.scalar("SELECT \(sql)").doubleValue ?? .nan }
+        XCTAssertEqual(try v("Pmt(0.05/12, 360, 200000)"), -1073.64, accuracy: 0.01)
+        XCTAssertEqual(try v("FV(0.06/12, 120, -100)"), 16387.93, accuracy: 0.01)
+        XCTAssertEqual(try v("PV(0.08/12, 60, -500)"), 24659.22, accuracy: 0.01)
+        XCTAssertEqual(try v("NPer(0.01, -100, 1000)"), 10.59, accuracy: 0.01)
+        XCTAssertEqual(try v("Rate(48, -200, 8000)"), 0.007701, accuracy: 0.00001)
+        XCTAssertEqual(try v("IPmt(0.1/12, 1, 36, 8000)"), -66.67, accuracy: 0.01)
+        XCTAssertEqual(try v("PPmt(0.1/12, 1, 36, 8000) + IPmt(0.1/12, 1, 36, 8000) - Pmt(0.1/12, 36, 8000)"), 0, accuracy: 1e-9)
+        XCTAssertEqual(try v("SLN(30000, 7500, 10)"), 2250, accuracy: 0.001)
+        XCTAssertEqual(try v("SYD(30000, 7500, 10, 1)"), 4090.91, accuracy: 0.01)
+        XCTAssertEqual(try v("DDB(2400, 300, 10, 1)"), 480, accuracy: 0.001)
+        XCTAssertEqual(try db.scalar("SELECT StrConv('hello wORLD', 3)").description, "Hello World")
+        XCTAssertEqual(try db.scalar("SELECT TypeName(1.5)").description, "Double"); XCTAssertEqual(try db.scalar("SELECT VarType(NULL)").description, "1")
+    }
 }
